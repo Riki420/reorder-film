@@ -113,9 +113,26 @@ class MainWindow(QMainWindow):
         bl.setSpacing(14)
         outer.addWidget(body, 1)
 
-        # --- cartella
+        # --- cartella, con l'interruttore Cineportale / Riorganizza
         row = QHBoxLayout()
         row.setSpacing(10)
+        mode_box = QFrame(objectName="segmentBox")
+        ml = QHBoxLayout(mode_box)
+        ml.setContentsMargins(3, 3, 3, 3)
+        ml.setSpacing(2)
+        mode_group = QButtonGroup(self)
+        mode_group.setExclusive(True)
+        self.cinema_btn = QPushButton("🎬  Cineportale", objectName="segment", checkable=True)
+        self.cinema_btn.setToolTip("Sfoglia e guarda la collezione")
+        self.organize_btn = QPushButton("🛠  Riorganizza", objectName="segment", checkable=True)
+        self.organize_btn.setToolTip("Numeri, opzioni e «Ciak, si gira!» per sistemare i file sul disco")
+        for b, mode in ((self.cinema_btn, "cinema"), (self.organize_btn, "organize")):
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
+            b.setMinimumHeight(38)
+            b.clicked.connect(lambda _c=False, m=mode: self._set_mode(m))
+            mode_group.addButton(b)
+            ml.addWidget(b)
+        row.addWidget(mode_box)
         self.path_edit = QLineEdit(objectName="pathEdit")
         self.path_edit.setPlaceholderText("Percorso della cartella con i tuoi film, es.  D:\\Film")
         self.path_edit.returnPressed.connect(self.analyze)
@@ -152,7 +169,10 @@ class MainWindow(QMainWindow):
         self.stat_genres = StatCard("Generi", theme.GOLD)
         for card in (self.stat_total, self.stat_matched, self.stat_unmatched, self.stat_genres):
             stats.addWidget(card)
-        bl.addLayout(stats)
+        self.stats_box = QWidget()
+        self.stats_box.setLayout(stats)
+        stats.setContentsMargins(0, 0, 0, 0)
+        bl.addWidget(self.stats_box)
 
         # --- barra strumenti della collezione
         tools = QHBoxLayout()
@@ -356,7 +376,7 @@ class MainWindow(QMainWindow):
         bl.addWidget(splitter, 1)
 
         # --- barra azioni
-        bar = QFrame(objectName="actionBar")
+        bar = self.action_bar = QFrame(objectName="actionBar")
         al = QHBoxLayout(bar)
         al.setContentsMargins(24, 14, 24, 14)
         al.setSpacing(22)
@@ -402,6 +422,7 @@ class MainWindow(QMainWindow):
             self.settings.extra["home_presentata"] = True
             self.settings.save()
         self._set_view(self.settings.view_mode, save=False)
+        self._set_mode(self.settings.extra.get("modalita", "cinema"), save=False)
         self._set_collection_enabled(False)
         QShortcut(QKeySequence("Ctrl+F"), self, activated=self.search_edit.setFocus)
         QShortcut(QKeySequence(Qt.Key.Key_Space), self.grid, activated=self._toggle_current,
@@ -1218,7 +1239,25 @@ class MainWindow(QMainWindow):
             f"{renames} rinomine · {moves} spostamenti"
         )
         self.action_btn.setEnabled(bool(changes) and not self.busy)
+        self.organize_btn.setText(f"🛠  Riorganizza  ·  {len(changes)}" if changes else "🛠  Riorganizza")
         self._show_detail(self._current_movie())
+
+    def _set_mode(self, mode: str, save: bool = True) -> None:
+        """Cineportale: solo la collezione, a tutto schermo. Riorganizza: numeri, opzioni,
+        riepilogo e «Ciak, si gira!», con l'Elenco che mostra dove finirà ogni file."""
+        organize = mode == "organize"
+        (self.organize_btn if organize else self.cinema_btn).setChecked(True)
+        self.stats_box.setVisible(organize)
+        self.action_bar.setVisible(organize)
+        if organize and not self.list_btn.isChecked():
+            self._view_before_organize = self._view_mode()
+            self._set_view("list", save=False)
+        elif not organize and getattr(self, "_view_before_organize", None):
+            self._set_view(self._view_before_organize, save=False)
+            self._view_before_organize = None
+        if save:
+            self.settings.extra["modalita"] = mode
+            self.settings.save()
 
     def _update_stats(self) -> None:
         # una scheda per film e una per serie (non per episodio)

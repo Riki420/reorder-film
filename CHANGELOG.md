@@ -7,6 +7,14 @@ Le versioni seguono lo schema `MAGGIORE.MINORE.CORREZIONE`:
 
 Ogni versione ha il suo exe nella pagina **Releases** del repository GitHub.
 
+## 3.2.0 — 17 dicembre 2026
+
+### Cineportale e Riorganizza
+- Due schede in alto a sinistra: **🎬 Cineportale** per sfogliare e guardare la collezione, a tutto schermo, e **🛠 Riorganizza** per sistemare i file sul disco.
+- Nel Cineportale spariscono i numeri della collezione e la barra con opzioni e «Ciak, si gira!»: più spazio per la Home.
+- In Riorganizza tornano numeri, opzioni, riepilogo, «Annulla» e «Ciak, si gira!», e si passa all'Elenco, che mostra dove finirà ogni file.
+- Il pulsante Riorganizza indica quanti file sono da sistemare (es. «Riorganizza · 9»). L'app ricorda l'ultima scheda usata.
+
 ## 3.1.0 — 17 dicembre 2026
 
 ### Scheda della serie
