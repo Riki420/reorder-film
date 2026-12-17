@@ -12,7 +12,7 @@ from pathlib import Path
 from PySide6.QtCore import QItemSelectionModel, QModelIndex, QSize, Qt, QTimer
 from PySide6.QtGui import QAction, QFont, QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (
-    QAbstractItemView, QButtonGroup, QCheckBox, QComboBox, QCompleter, QFileDialog, QFrame, QGridLayout, QHBoxLayout,
+    QAbstractItemView, QButtonGroup, QCheckBox, QComboBox, QCompleter, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QInputDialog,
     QHeaderView, QLabel, QLineEdit, QListView, QMainWindow, QMenu, QMessageBox, QProgressBar,
     QPushButton, QScrollArea, QSizePolicy, QSplitter, QStackedWidget, QTableView, QVBoxLayout, QWidget,
 )
@@ -492,7 +492,8 @@ class MainWindow(QMainWindow):
             self.analyze()
 
     def open_settings(self, first_run: bool = False) -> bool:
-        dlg = SettingsDialog(self.settings, self, first_run=first_run)
+        dlg = SettingsDialog(self.settings, self, first_run=first_run,
+                             on_backups=None if first_run else self.manage_backups)
         if dlg.exec():
             self.client = TMDbClient(self.settings.api_key)
             self.loader.client = self.client
@@ -537,6 +538,7 @@ class MainWindow(QMainWindow):
         worker.failed.connect(self._on_analysis_failed)
         worker.offline.connect(self._on_offline)
         worker.write_blocked.connect(self._on_write_blocked)
+        worker.backup_available.connect(self._on_backup_available)
         worker.done.connect(self._on_analysis_done)
         self._set_busy(True, "Scansione della cartella…")
         self._stats_timer.start()
@@ -554,6 +556,49 @@ class MainWindow(QMainWindow):
         QMessageBox.critical(self, APP_NAME, f"Problema con TMDb:\n\n{message}")
         if "chiave" in message.lower():
             self.open_settings()
+
+    def _on_backup_available(self, info) -> None:
+        self._pending_backup = info  # si chiede alla fine dell'analisi
+
+    def _offer_backup(self) -> None:
+        info = getattr(self, "_pending_backup", None)
+        self._pending_backup = None
+        if info is None or self.library is None:
+            return
+        when = time.strftime("%d/%m/%Y alle %H:%M", time.localtime(info.created))
+        answer = QMessageBox.question(
+            self, "Copia di sicurezza trovata",
+            f"L'archivio di questa collezione mancava o era rovinato, ma sul PC c'è una copia di sicurezza "
+            f"del {when} con {info.films} film (comprese le scelte fatte a mano).\n\n"
+            "Vuoi ripristinarla? Trame e locandine verranno riscaricate da TMDb.",
+        )
+        if answer == QMessageBox.StandardButton.Yes:
+            self._restore_backup(info)
+
+    def _restore_backup(self, info) -> None:
+        n = self.library.restore(info)
+        self.progress_label.setText(f"Copia di sicurezza ripristinata: {n} film.")
+        QTimer.singleShot(0, self.analyze)
+
+    def manage_backups(self) -> None:
+        """Elenco delle copie di sicurezza della collezione aperta, per ripristinarne una."""
+        if self.busy:
+            return
+        if self.library is None or not self.library.available:
+            QMessageBox.information(self, APP_NAME, "Apri prima una collezione con «Analizza».")
+            return
+        backups = self.library.backups()
+        if not backups:
+            QMessageBox.information(self, APP_NAME, "Per questa collezione non ci sono ancora copie di sicurezza.\n"
+                                    "Ne viene salvata una a ogni analisi.")
+            return
+        labels = [f"{time.strftime('%d/%m/%Y  %H:%M', time.localtime(b.created))}   ·   {b.films} film" for b in backups]
+        choice, ok = QInputDialog.getItem(
+            self, "Copie di sicurezza",
+            "Scegli la copia da ripristinare (le scelte attuali vengono salvate prima, quindi si può tornare indietro):",
+            labels, 0, False)
+        if ok and choice:
+            self._restore_backup(backups[labels.index(choice)])
 
     def _on_write_blocked(self, reason: str) -> None:
         """La cartella dei film non è modificabile: lo si dice subito, non dopo gli errori."""
@@ -611,6 +656,7 @@ class MainWindow(QMainWindow):
         else:
             self.progress_label.setText(f"Analisi completata: {ok} film riconosciuti su {n}." if n else "")
         self._show_detail(self._current_movie())
+        QTimer.singleShot(0, self._offer_backup)
 
     def apply(self) -> None:
         self._replan()
@@ -659,6 +705,7 @@ class MainWindow(QMainWindow):
             self.client.save_cache()
         if self.library is not None:
             self.library.save(self.model.movies)
+            self.library.backup()
         self._replan()
         self._refresh_genres()
         if errors:
@@ -1132,6 +1179,7 @@ class MainWindow(QMainWindow):
         if self.client:
             self.client.save_cache()
         if self.library is not None:
+            self.library.backup()
             self.library.close()
         super().closeEvent(event)
 

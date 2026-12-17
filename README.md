@@ -119,6 +119,7 @@ Nella cartella dei film l'app crea `.reorderfilm\` (nascosta), con `collezione.d
 - I **dati tuoi** (quale film è ogni file, scelte manuali) restano per sempre.
 - I **dati di TMDb** (trame, locandine, regia, saghe…) **scadono dopo 6 mesi**, come chiedono i termini d'uso di TMDb. Appena sei online vengono riscaricati in automatico tramite l'ID del film, senza doverlo riconoscere di nuovo.
 - **Offline**, i film mai riconosciuti prima restano dove sono (stato «Offline») e vengono sistemati alla prima analisi online.
+- **Copia di sicurezza sul PC**: a ogni analisi, dopo «Ciak, si gira!» e alla chiusura, l'app copia in `%APPDATA%\ReorderFilm\backup\` i tuoi dati (quale film è ogni file e le scelte fatte a mano), non i video né i dati TMDb. Pesa pochi KB, viene salvata solo se è cambiato qualcosa e si tengono le ultime 10. Se l'archivio sull'hard disk sparisce o si rovina, alla prossima analisi l'app propone di ripristinarla. Puoi ripristinare una copia a scelta anche da *Impostazioni → Ripristina una copia di sicurezza…*: le scelte attuali vengono salvate prima, quindi si può tornare indietro.
 - Se il disco non permette di scrivere l'archivio (in sola lettura o protetto dall'antivirus), l'app funziona lo stesso, solo senza archivio.
 
 ## Sicurezza dei file
@@ -135,6 +136,7 @@ Nella cartella dei film l'app crea `.reorderfilm\` (nascosta), con `collezione.d
 | `%APPDATA%\ReorderFilm\config.json` | impostazioni e chiave TMDb |
 | `%APPDATA%\ReorderFilm\cache\` | cache di questo PC (riconoscimenti, saghe, locandine) |
 | `%APPDATA%\ReorderFilm\undo\` | registri per «Annulla ultima operazione» |
+| `%APPDATA%\ReorderFilm\backup\` | copie di sicurezza dell'archivio (ultime 10 per collezione) |
 | `%APPDATA%\ReorderFilm\errori.log` | registro degli errori |
 
 Su un altro PC basta copiare l'exe e reinserire la chiave TMDb, oppure copiare anche `%APPDATA%\ReorderFilm`. «Annulla» vale solo sul PC dove è stata fatta l'operazione.

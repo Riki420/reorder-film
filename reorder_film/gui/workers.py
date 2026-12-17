@@ -95,6 +95,7 @@ class AnalyzeWorker(QThread):
     failed = Signal(str)
     offline = Signal(int)               # film senza dati salvati
     write_blocked = Signal(str)         # "denied" / "readonly": i film non si potranno spostare
+    backup_available = Signal(object)   # BackupInfo: archivio nuovo/rovinato, ma c'è una copia sul PC
     done = Signal()
 
     def __init__(self, client: TMDbClient, root: Path, recursive: bool, existing: list[MovieFile] | None = None,
@@ -136,6 +137,10 @@ class AnalyzeWorker(QThread):
                 lib.open()
                 self.client.library_posters = lib.posters if lib.available else None
                 if self.existing is None and lib.available:
+                    if lib.is_empty():
+                        found = lib.find_backup_for(movies)
+                        if found is not None:
+                            self.backup_available.emit(found)
                     loaded, stale = lib.load_into(movies)
                     known = set(loaded)
                     for i in loaded:
@@ -216,6 +221,7 @@ class AnalyzeWorker(QThread):
         if self.library is not None and self.library.available and not self._stop.is_set():
             self.progress.emit(0, 0, "Salvo l'archivio della collezione…")
             self.library.save(movies, prune_missing=self.recursive and self.existing is None)
+            self.library.backup()  # copia dei dati dell'utente sul PC (solo se è cambiato qualcosa)
 
     def _fetch_posters(self, movies: list[MovieFile]) -> None:
         """Copia le locandine nell'archivio sull'hard disk, per vederle anche offline."""

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QSize, Qt, QUrl
+from PySide6.QtCore import QSize, Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices, QIcon, QImage, QPixmap
 from PySide6.QtWidgets import (
     QButtonGroup, QCheckBox, QDialog, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget,
@@ -21,7 +21,8 @@ TMDB_API_PAGE = "https://www.themoviedb.org/settings/api"
 
 
 class SettingsDialog(QDialog):
-    def __init__(self, settings: Settings, parent: QWidget | None = None, first_run: bool = False):
+    def __init__(self, settings: Settings, parent: QWidget | None = None, first_run: bool = False,
+                 on_backups=None):
         super().__init__(parent)
         self.settings = settings
         self.setWindowTitle("Impostazioni")
@@ -84,6 +85,25 @@ class SettingsDialog(QDialog):
         self.subfolders = QCheckBox("Cerca i film anche nelle sottocartelle")
         self.subfolders.setChecked(settings.include_subfolders)
         lay.addWidget(self.subfolders)
+
+        if on_backups is not None:
+            label = QLabel("COPIE DI SICUREZZA DELL'ARCHIVIO")
+            label.setObjectName("sectionTitle")
+            lay.addWidget(label)
+            note = QLabel("Ogni analisi salva sul PC una copia dei tuoi dati (quale film è ogni file e le scelte "
+                          "fatte a mano), non dei video. Si tengono le ultime 10.")
+            note.setObjectName("muted")
+            note.setWordWrap(True)
+            lay.addWidget(note)
+            backups_btn = QPushButton("🗂  Ripristina una copia di sicurezza…")
+            backups_btn.setObjectName("ghostButton")
+
+            def open_backups() -> None:
+                self.reject()
+                QTimer.singleShot(0, on_backups)
+
+            backups_btn.clicked.connect(open_backups)
+            lay.addWidget(backups_btn, 0, Qt.AlignmentFlag.AlignLeft)
 
         self.status = QLabel("")
         self.status.setWordWrap(True)

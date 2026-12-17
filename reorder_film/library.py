@@ -21,10 +21,15 @@ import logging
 import os
 import sqlite3
 import sys
+import hashlib
 import threading
 import time
+import uuid
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable
+
+from .config import app_data_dir
 
 from .organizer import MovieFile
 from .tmdb import CACHE_MAX_AGE, MovieMatch
@@ -34,6 +39,20 @@ _log = logging.getLogger(__name__)
 LIBRARY_DIR = ".reorderfilm"
 DB_NAME = "collezione.db"
 SCHEMA_VERSION = 1
+BACKUP_KEEP = 10  # copie di sicurezza conservate per ogni collezione
+
+
+def backup_root() -> Path:
+    return app_data_dir() / "backup"
+
+
+@dataclass
+class BackupInfo:
+    path: Path
+    collection_id: str
+    created: float
+    films: int
+    root: str
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);
@@ -88,9 +107,10 @@ class Library:
             self.posters.mkdir(parents=True, exist_ok=True)
             if created:
                 _hide(self.dir)
-            conn = sqlite3.connect(str(self.dir / DB_NAME), timeout=10, check_same_thread=False)
-            conn.executescript(_SCHEMA)
+            conn = self._connect()
             conn.execute("INSERT OR IGNORE INTO meta VALUES ('schema', ?)", (str(SCHEMA_VERSION),))
+            # Impronta della collezione: lega le copie di sicurezza a questo disco
+            conn.execute("INSERT OR IGNORE INTO meta VALUES ('collection_id', ?)", (uuid.uuid4().hex,))
             conn.commit()
             self._conn = conn
         except (sqlite3.Error, OSError) as exc:
@@ -99,6 +119,129 @@ class Library:
             return False
         self.purge_expired()
         return True
+
+    def _connect(self) -> sqlite3.Connection:
+        path = self.dir / DB_NAME
+        try:
+            conn = sqlite3.connect(str(path), timeout=10, check_same_thread=False)
+            conn.executescript(_SCHEMA)
+            return conn
+        except sqlite3.DatabaseError as exc:
+            if "not a database" not in str(exc) and "malformed" not in str(exc):
+                raise
+        # Archivio rovinato: lo si mette da parte e se ne crea uno nuovo (poi si può
+        # ripristinare una copia di sicurezza)
+        _log.warning("Archivio rovinato in %s: messo da parte", path)
+        try:
+            conn.close()
+        except (sqlite3.Error, UnboundLocalError):
+            pass
+        path.replace(path.with_name(f"collezione-rovinato-{time.strftime('%Y%m%d_%H%M%S')}.db"))
+        conn = sqlite3.connect(str(path), timeout=10, check_same_thread=False)
+        conn.executescript(_SCHEMA)
+        return conn
+
+    @property
+    def collection_id(self) -> str | None:
+        row = self._run(lambda c: c.execute("SELECT v FROM meta WHERE k = 'collection_id'").fetchone())
+        return row[0] if row else None
+
+    def is_empty(self) -> bool:
+        return not self._run(lambda c: c.execute("SELECT COUNT(*) FROM film").fetchone()[0])
+
+    # ------------------------------------------------------ copie di sicurezza
+    def _film_rows(self) -> list[tuple]:
+        return self._run(lambda c: c.execute(
+            "SELECT key, path, size, tmdb_id, manual_title, manual_year, manual_genre, updated "
+            "FROM film ORDER BY key").fetchall()) or []
+
+    def backup(self) -> Path | None:
+        """Copia sul PC i dati dell'utente (quali film sono i file, scelte manuali).
+
+        Niente dati TMDb (si riscaricano dall'ID e scadono dopo 6 mesi), niente video.
+        Una nuova copia solo se qualcosa è cambiato; si tengono le ultime BACKUP_KEEP.
+        """
+        cid = self.collection_id
+        rows = self._film_rows()
+        if not cid or not rows:
+            return None
+        digest = hashlib.sha1(repr([r[:7] for r in rows]).encode("utf-8")).hexdigest()
+        folder = backup_root() / cid
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+            existing = sorted(folder.glob("collezione-*.db"))
+            if existing and _backup_digest(existing[-1]) == digest:
+                return existing[-1]  # niente di nuovo da salvare
+            # data e millisecondi: l'ordine alfabetico dei nomi è quello cronologico
+            ms = int(time.time() * 1000)
+            while True:
+                stamp = time.strftime("%Y%m%d-%H%M%S", time.localtime(ms / 1000))
+                dest = folder / f"collezione-{stamp}-{ms % 1000:03d}.db"
+                if not dest.exists() and (not existing or dest.name > existing[-1].name):
+                    break
+                ms += 1
+            with sqlite3.connect(str(dest)) as out:
+                out.executescript(_SCHEMA)
+                out.executemany("INSERT INTO meta VALUES (?, ?)", [
+                    ("collection_id", cid), ("root", str(self.root)), ("created", str(time.time())),
+                    ("digest", digest), ("schema", str(SCHEMA_VERSION)),
+                ])
+                out.executemany("INSERT INTO film VALUES (?, ?, ?, ?, ?, ?, ?, ?)", rows)
+            out.close()
+            for old in sorted(folder.glob("collezione-*.db"))[:-BACKUP_KEEP]:
+                old.unlink(missing_ok=True)
+            return dest
+        except (sqlite3.Error, OSError) as exc:
+            _log.warning("Copia di sicurezza non riuscita: %s", exc)
+            return None
+
+    def backups(self) -> list[BackupInfo]:
+        """Le copie di questa collezione, dalla più recente."""
+        cid = self.collection_id
+        return [b for b in list_backups() if b.collection_id == cid] if cid else []
+
+    def find_backup_for(self, movies: list[MovieFile]) -> BackupInfo | None:
+        """Per un archivio nuovo o rovinato: la copia (di qualsiasi collezione) che
+        conosce la maggior parte dei file presenti, se almeno metà."""
+        present = {rel.lower() for m in movies if (rel := self._rel(m.path))}
+        sizes = {m.size for m in movies}
+        best, best_score = None, 0.0
+        seen: set[str] = set()
+        for info in list_backups():  # dalla più recente: per collezione basta la prima
+            if info.collection_id in seen:
+                continue
+            seen.add(info.collection_id)
+            try:
+                with sqlite3.connect(str(info.path)) as con:
+                    rows = con.execute("SELECT key, size FROM film").fetchall()
+                con.close()
+            except sqlite3.Error:
+                continue
+            if not rows:
+                continue
+            known = sum(1 for key, size in rows if key in present or size in sizes)
+            score = known / len(rows)
+            if known and score > best_score:
+                best, best_score = info, score
+        return best if best is not None and best_score >= 0.5 else None
+
+    def restore(self, info: BackupInfo) -> int:
+        """Rimette i dati dell'utente di una copia. Prima salva quelli attuali, così
+        anche il ripristino si può annullare. Ritorna quanti film ha ripristinato."""
+        self.backup()
+        with sqlite3.connect(str(info.path)) as src:
+            rows = src.execute(
+                "SELECT key, path, size, tmdb_id, manual_title, manual_year, manual_genre, updated FROM film"
+            ).fetchall()
+        src.close()
+
+        def write(c: sqlite3.Connection):
+            c.execute("DELETE FROM film")
+            c.executemany("INSERT INTO film VALUES (?, ?, ?, ?, ?, ?, ?, ?)", rows)
+            c.execute("INSERT OR REPLACE INTO meta VALUES ('collection_id', ?)", (info.collection_id,))
+
+        self._run(write)
+        return len(rows)
 
     def close(self) -> None:
         with self._lock:
@@ -272,3 +415,31 @@ class Library:
             "tmdb": c.execute("SELECT COUNT(*) FROM tmdb").fetchone()[0],
         })
         return result or {"film": 0, "tmdb": 0}
+
+
+def _backup_digest(path: Path) -> str | None:
+    try:
+        with sqlite3.connect(str(path)) as con:
+            row = con.execute("SELECT v FROM meta WHERE k = 'digest'").fetchone()
+        con.close()
+        return row[0] if row else None
+    except sqlite3.Error:
+        return None
+
+
+def list_backups() -> list[BackupInfo]:
+    """Tutte le copie di sicurezza sul PC, dalla più recente."""
+    result = []
+    for path in backup_root().glob("*/collezione-*.db"):
+        try:
+            with sqlite3.connect(str(path)) as con:
+                meta = dict(con.execute("SELECT k, v FROM meta").fetchall())
+                films = con.execute("SELECT COUNT(*) FROM film").fetchone()[0]
+            con.close()
+            result.append(BackupInfo(path=path, collection_id=meta.get("collection_id", path.parent.name),
+                                     created=float(meta.get("created", path.stat().st_mtime)),
+                                     films=films, root=meta.get("root", "")))
+        except (sqlite3.Error, OSError, ValueError):
+            continue
+    result.sort(key=lambda b: b.created, reverse=True)
+    return result
