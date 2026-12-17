@@ -26,35 +26,59 @@ Nulla viene modificato prima di «Ciak, si gira!», e **Annulla ultima operazion
 
 Se Windows o l'antivirus impediscono di modificare la cartella, o il disco è in sola lettura, l'app **lo dice subito** all'analisi, con le istruzioni per sbloccarla (anche su misura per Avast, AVG e altri).
 
-## Il risultato sull'hard disk
+## La collezione: Film e Serie TV
+La collezione è la cartella che contiene **due cartelle principali**, `Film` e `Serie TV`: di solito l'intero hard disk (per esempio `E:\`).
+- Se scegli proprio la cartella `Film` (per esempio `E:\Film`), l'app propone di usare quella sopra (`E:\`).
+- Nella collezione l'app guarda **solo** `Film`, `Serie TV` e i file video sciolti nella cartella principale (per esempio appena scaricati). Le altre cartelle del disco (programmi, giochi, backup…) **non vengono mai toccate**.
+- Se l'archivio stava in `E:\Film\.reorderfilm` (versioni precedenti), viene trasferito da solo in `E:\.reorderfilm`.
+
 ```
-Film/
-├── Animazione/
-│   └── Cars - Motori ruggenti (2006).mp4
-├── Avventura/
-│   └── Il Signore degli Anelli/                      ← saga
-│       ├── Il Signore degli Anelli - La Compagnia dell'Anello (2001).mkv
-│       ├── Il Signore degli Anelli - Le due torri (2002).mkv
-│       └── Il Signore degli Anelli - Il ritorno del re (2003).mkv
-├── Fantascienza/
-│   └── Avatar (2009)/                                ← film diviso in più file
-│       ├── Avatar (2009) - CD1.avi
-│       └── Avatar (2009) - CD2.avi
-├── Sportivo/
-│   ├── Rocky/
-│   │   ├── Rocky (1976).mkv
-│   │   └── Rocky II (1979).mkv
-│   └── Creed II (2018).mp4   (+ Creed II (2018).ita.srt)
-├── Da verificare/                                    ← non riconosciuti
-└── .reorderfilm/                                     ← archivio della collezione (nascosto)
+E:\
+├── Film\
+│   ├── Animazione\
+│   │   └── Cars - Motori ruggenti (2006).mp4
+│   ├── Avventura\
+│   │   └── Il Signore degli Anelli\                       ← saga
+│   │       ├── Il Signore degli Anelli - La Compagnia dell'Anello (2001).mkv
+│   │       └── Il Signore degli Anelli - Le due torri (2002).mkv
+│   ├── Fantascienza\
+│   │   └── Avatar (2009)\                                 ← film diviso in più file
+│   │       ├── Avatar (2009) - CD1.avi
+│   │       └── Avatar (2009) - CD2.avi
+│   ├── Sportivo\
+│   │   └── Creed II (2018).mp4   (+ Creed II (2018).ita.srt)
+│   └── Da verificare\                                     ← film non riconosciuti
+├── Serie TV\
+│   ├── Animazione\                                        ← i cartoni animati
+│   │   └── Mucca e Pollo (1997)\
+│   │       └── Stagione 04\
+│   │           ├── Mucca e Pollo - S04E01 - Una foca di chewing gum.mkv
+│   │           └── Mucca e Pollo - S04E02 - La pecora nera di famiglia.mkv
+│   └── Dramma\
+│       └── Breaking Bad (2008)\
+│           ├── Stagione 01\
+│           │   └── Breaking Bad - S01E01 - Questione di chimica.mkv
+│           └── Stagione 02\
+└── .reorderfilm\                                          ← archivio della collezione (nascosto)
 ```
 
 ## Serie TV
-Per ora Reorder Film gestisce **solo i film**. Gli episodi di serie TV vengono riconosciuti e **lasciati intatti**, senza rinominarli né spostarli:
-- dal nome, per esempio `Breaking.Bad.S01E02`, `La Casa di Carta 1x03`, «Stagione 2 Episodio 4»;
-- dalla cartella, per esempio «Season 1», «Stagione 01», o qualsiasi cosa dentro una cartella «Serie TV»/«Serie».
+**Come riconosce gli episodi**
+- dal nome: `Breaking.Bad.S01E02`, `La Casa di Carta 1x03`, `4x01.Mucca.E.Pollo` (codice all'inizio), `Friends S05E14E15` (episodio doppio), «Stagione 2 Episodio 4»;
+- dalla cartella: «Season 1», «Stagione 01», o qualsiasi cosa dentro `Serie TV`, anche se il file si chiama solo `03.mkv` (la serie è la cartella sopra la stagione).
 
-Dopo l'analisi in basso compare «… episodi di serie TV lasciati intatti».
+**Come li sistema**
+- La serie viene cercata su TMDb **come serie TV**, con lo stesso aiuto dei film: nome ripulito, anno, lettere camuffate, nome scritto a mano.
+- Nome del file nel formato standard, comprensibile e riconosciuto da Kodi, Plex e Jellyfin: **`Serie - S01E02 - Titolo dell'episodio`**. Il titolo è in italiano da TMDb; se TMDb ha solo «Episodio 2», viene omesso. Gli episodi doppi diventano `S05E14-E15`.
+- Cartelle: `Serie TV\<Genere>\<Serie (Anno)>\Stagione 01\` (gli speciali in `Speciali`). Tutta la serie sta nello stesso genere; i **cartoni animati** finiscono in `Animazione`.
+- I sottotitoli seguono il loro episodio. Una serie **non riconosciuta resta dov'è**, finché non la cerchi a mano («Non è questa serie? Cerca…»).
+
+**Nell'app**
+- Pulsanti **Tutti / 🎬 Film / 📺 Serie TV** nella seconda riga: valgono per Home, Locandine ed Elenco.
+- Nella Home e nelle Locandine una serie è **una sola scheda**, con l'etichetta blu «SERIE · 24 EP · 3 ST». Nell'Elenco ogni episodio ha la sua riga («📺 Breaking Bad · S01E02 · Senza ritorno»).
+- Filtri, ordinamenti e Home funzionano anche per le serie: genere, anno, «Ideata da» al posto della regia, qualità.
+- Nella scheda della serie: ideatori, trama, trailer, serie simili, e soprattutto **stagioni ed episodi**: «Stagione 1: 7/7 ✓ completa», «Stagione 2: 10/13 · mancano 4, 7, 12», «Stagione 3: nessun episodio (ne esistono 13)». Contano solo gli episodi già usciti.
+- La spunta, il genere e la ricerca manuale di una scheda serie valgono per **tutti i suoi episodi**.
 
 ## Come riconosce i film
 **1. Pulisce il nome del file.** Toglie risoluzione, codec, lingue e sorgente (`1080p`, `x264`, `ITA`, `WEBDL`…), tag tra parentesi quadre, indirizzi web, nomi di **siti e canali di streaming** (altadefinizione, CB01, Cineblog01, StreamingCommunity, IlGenioDelloStreaming, `@NetfluzFilm`…) e parole come «streaming». Esempio:
@@ -133,7 +157,7 @@ Le scelte manuali vengono ricordate, anche nell'archivio sull'hard disk.
 
 ## Le opzioni in basso
 - **Rinomina i file** con il titolo italiano: `Titolo (Anno)`.
-- **Organizza in cartelle per genere.**
+- **Organizza in «Film» e «Serie TV», per genere.**
 - **Raggruppa le saghe in una cartella.**
 - **Metti i film non riconosciuti in «Da verificare».**
 

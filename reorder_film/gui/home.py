@@ -26,7 +26,16 @@ class Section:
 
 
 def _film_key(m: MovieFile):
+    if m.kind == "episode":  # una scheda per serie
+        return ("serie", m.match.tmdb_id) if m.match else ("serie", m.display_title().lower())
     return ("tmdb", m.match.tmdb_id) if m.match else ("file", str(m.path).lower())
+
+
+def _added(m: MovieFile) -> float:
+    """Per una serie conta l'ultimo episodio arrivato."""
+    if m.kind == "episode" and m.series_group:
+        return max((e.added or 0) for e in m.series_group)
+    return m.added or 0
 
 
 def saga_ids(movies: list[MovieFile]) -> set[int]:
@@ -38,14 +47,18 @@ def saga_ids(movies: list[MovieFile]) -> set[int]:
     return {cid for cid, ids in films.items() if len(ids) > 1}
 
 
-def build_sections(movies: list[MovieFile]) -> list[Section]:
+def build_sections(movies: list[MovieFile], content: str = "") -> list[Section]:
     """Le righe della Home: «Aggiunti di recente» e poi un decennio per riga.
     Una locandina per film: niente CD2 né doppioni ripetuti."""
     seen: set = set()
     films: list[int] = []  # una riga del modello per film (la prima: CD1 o il file intero)
-    order = sorted(range(len(movies)), key=lambda i: (split_part(movies[i]) or 0, movies[i].path.name.lower()))
+    order = sorted(range(len(movies)), key=lambda i: (not movies[i].series_rep, split_part(movies[i]) or 0,
+                                                      movies[i].path.name.lower()))
     for i in order:
-        key = _film_key(movies[i])
+        m = movies[i]
+        if (content == "film" and m.kind != "film") or (content == "tv" and m.kind != "episode"):
+            continue
+        key = _film_key(m)
         if key not in seen:
             seen.add(key)
             films.append(i)
@@ -57,7 +70,7 @@ def build_sections(movies: list[MovieFile]) -> list[Section]:
 
     by = movies.__getitem__
     sections: list[Section | None] = []
-    recent = sorted(films, key=lambda i: -(by(i).added or 0))
+    recent = sorted(films, key=lambda i: -_added(by(i)))
     sections.append(section("Aggiunti di recente", recent, {"sort": "added"}))
 
     # Poi un decennio per riga, dal più recente; dentro, dal film più vecchio al più nuovo

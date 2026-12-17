@@ -61,6 +61,8 @@ def lookup_movie(client: TMDbClient, movie: MovieFile, offline: bool = False):
     film che si chiama così (es. "… - Parte 1") è quello giusto, non un pezzo di file.
     """
     p = movie.parsed
+    if movie.kind == "episode":
+        return _lookup_series(client, movie, offline)
     if p.ambiguous_part:
         if offline:
             found, match = client.cached_match(p.title_with_part, p.year)
@@ -87,6 +89,30 @@ def lookup_movie(client: TMDbClient, movie: MovieFile, offline: bool = False):
             break
         match = client.best_match(title, year)
     return match
+
+
+def _lookup_series(client: TMDbClient, movie: MovieFile, offline: bool):
+    """La serie di un episodio: nome dal file o dalle cartelle, poi senza anno, lettere
+    camuffate e infine il nome scritto a mano."""
+    p = movie.parsed
+    tries = []
+    if p.title:
+        tries.append((p.title, p.year))
+        if p.year:
+            tries.append((p.title, None))
+        tries += [(alt, p.year) for alt in deleet_variants(p.title)]
+    if movie.manual_title and movie.manual_title.strip().lower() != (p.title or "").lower():
+        tries.append((movie.manual_title.strip(), movie.manual_year))
+    found_any = False
+    for title, year in tries:
+        if offline:
+            found, match = client.cached_match(title, year, media="tv")
+            found_any = found_any or found
+        else:
+            match = client.best_match(title, year, media="tv")
+        if match is not None:
+            return (True, match) if offline else match
+    return (found_any, None) if offline else None
 
 
 class AnalyzeWorker(QThread):
@@ -154,7 +180,9 @@ class AnalyzeWorker(QThread):
                 self.client.genres(attempts=2)  # verifica la chiave prima di partire
             except OfflineError:
                 self._run_offline(movies, known)
+                self._unify_series(movies)
                 self._fill_collections(movies, offline=True)
+                self._episode_titles(movies, offline=True)
                 self._save_library(movies)
                 self._read_video(movies)
                 return
@@ -186,7 +214,9 @@ class AnalyzeWorker(QThread):
                         self.progress.emit(completed, total, f"Riconoscimento film {completed}/{total}")
                     if completed % 250 == 0:
                         self.client.save_cache()  # un'analisi interrotta non perde il lavoro fatto
+            self._unify_series(movies)
             self._fill_collections(movies)
+            self._episode_titles(movies)
             self.client.save_cache()
             self._save_library(movies)
             self._read_video(movies)
@@ -195,6 +225,47 @@ class AnalyzeWorker(QThread):
             self.failed.emit(str(exc) or exc.__class__.__name__)
         finally:
             self.done.emit()
+
+    @staticmethod
+    def _unify_series(movies: list[MovieFile]) -> None:
+        """Tutti gli episodi di una serie condividono gli stessi dati (una chiamata a TMDb
+        per serie, non per episodio), unendo le stagioni già note."""
+        shows: dict[int, object] = {}
+        for m in movies:
+            if m.kind != "episode" or not m.match:
+                continue
+            canon = shows.setdefault(m.match.tmdb_id, m.match)
+            if canon is not m.match:
+                if m.match.seasons:
+                    canon.seasons = {**(m.match.seasons or {}), **(canon.seasons or {})}
+                if m.match.similar is not None and canon.similar is None:
+                    canon.directors, canon.similar, canon.trailer = m.match.directors, m.match.similar, m.match.trailer
+                    canon.trailer_lang, canon.sport = m.match.trailer_lang, m.match.sport
+                    canon.collection_checked, canon.season_counts = True, m.match.season_counts
+                m.match = canon
+
+    def _episode_titles(self, movies: list[MovieFile], offline: bool = False) -> None:
+        """Titoli italiani degli episodi: una richiesta per stagione, poi salvati."""
+        needed: dict[tuple[int, int], list[MovieFile]] = {}
+        for m in movies:
+            if m.kind == "episode" and m.match and m.episode and m.episode.season is not None and m.episode.episodes:
+                needed.setdefault((m.match.tmdb_id, m.episode.season), []).append(m)
+        if not needed or self._stop.is_set():
+            return
+        throttle = _Throttle()
+        for n, ((_, season), eps) in enumerate(needed.items(), 1):
+            if self._stop.is_set():
+                break
+            try:
+                listing = self.client.season_episodes(eps[0].match, season, offline=offline)
+            except InvalidKeyError:
+                break
+            if listing is not None:
+                titles = {num: name for num, name, _ in listing}
+                for m in eps:
+                    m.episode_title = titles.get(m.episode.episodes[0])
+            if throttle.ready(n, len(needed)):
+                self.progress.emit(n, len(needed), f"Titoli degli episodi {n}/{len(needed)}")
 
     def _fill_collections(self, movies: list[MovieFile], offline: bool = False) -> None:
         """Saghe: una chiamata a TMDb per film, una volta sola (poi resta in cache/archivio)."""
@@ -288,7 +359,7 @@ class AnalyzeWorker(QThread):
         """Film già riconosciuto in passato: si riscaricano i dati tramite l'ID."""
         if self._stop.is_set():
             return
-        match = self.client.details(tmdb_id)
+        match = self.client.tv_details(-tmdb_id) if tmdb_id < 0 else self.client.details(tmdb_id)
         if match is None:
             self._lookup(movie)
             return

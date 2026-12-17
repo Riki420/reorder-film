@@ -60,6 +60,14 @@ class MovieMatch:
     similar: list[dict] | None = None   # consigliati da TMDb: [{"id", "title", "year"}]
     trailer: str | None = None          # video YouTube ("" = nessun trailer, None = non ancora cercato)
     trailer_lang: str | None = None
+    media: str = "movie"                # "movie" film, "tv" serie TV
+    # Solo serie: episodi per stagione {"1": 7, ...} e titoli {"1": [[numero, titolo, data], ...]}
+    season_counts: dict | None = None
+    seasons: dict | None = None
+
+    @property
+    def is_tv(self) -> bool:
+        return self.media == "tv"
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -80,6 +88,12 @@ def _norm(text: str) -> str:
 def _similarity(a: str, b: str) -> float:
     return SequenceMatcher(None, _norm(a), _norm(b)).ratio()
 
+
+# Generi delle serie: TMDb ne lascia alcuni in inglese
+TV_GENRE_NAMES = {
+    "Action & Adventure": "Azione e avventura", "Sci-Fi & Fantasy": "Fantascienza e fantasy",
+    "War & Politics": "Guerra e politica", "Kids": "Bambini", "News": "Notiziari", "Talk": "Talk show",
+}
 
 # TMDb non ha un genere "sportivo": lo si ricava dalle parole chiave dei film
 SPORT_GENRE = "Sportivo"
@@ -135,6 +149,9 @@ class TMDbClient:
         # Saghe: {tmdb_id: {"t": data, "id": id_saga | None, "name": nome | None}}
         self._coll_path = cache_dir() / "saghe.json"
         self._collections: dict[str, dict] = self._load_collections()
+        self._tv_genres: dict[int, str] | None = None
+        self._seasons_path = cache_dir() / "stagioni.json"
+        self._seasons: dict[str, dict] = self._load_json_cache(self._seasons_path)
 
     # ------------------------------------------------------------------ HTTP
     @property
@@ -200,6 +217,15 @@ class TMDbClient:
                 fresh[key] = entry
         return fresh
 
+    @staticmethod
+    def _load_json_cache(path: Path) -> dict:
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        now = time.time()
+        return {k: v for k, v in raw.items() if isinstance(v, dict) and now - float(v.get("t", 0)) < CACHE_MAX_AGE}
+
     def _load_collections(self) -> dict:
         try:
             raw = json.loads(self._coll_path.read_text(encoding="utf-8"))
@@ -213,15 +239,22 @@ class TMDbClient:
         coll = item.get("belongs_to_collection") or {}
         crew = (item.get("credits") or {}).get("crew", [])
         directors = list(dict.fromkeys(p["name"] for p in crew if p.get("job") == "Director" and p.get("name")))
-        keywords = {k.get("name", "").lower() for k in (item.get("keywords") or {}).get("keywords", [])}
+        if "created_by" in item:  # serie: gli ideatori al posto della regia
+            directors = [p["name"] for p in item.get("created_by", []) if p.get("name")] or directors[:3]
+        kw = item.get("keywords") or {}
+        keywords = {k.get("name", "").lower() for k in kw.get("keywords", kw.get("results", []))}
         similar = []
         for rec in (item.get("recommendations") or {}).get("results", [])[:20]:
-            date = rec.get("release_date") or ""
-            similar.append({"id": rec.get("id"), "title": rec.get("title") or rec.get("original_title") or "",
+            date = rec.get("release_date") or rec.get("first_air_date") or ""
+            similar.append({"id": rec.get("id"),
+                            "title": rec.get("title") or rec.get("name") or rec.get("original_title") or "",
                             "year": int(date[:4]) if date[:4].isdigit() else None})
         trailer, lang = best_trailer((item.get("videos") or {}).get("results", []))
+        counts = {str(s["season_number"]): s.get("episode_count") or 0
+                  for s in item.get("seasons", []) if s.get("season_number") is not None}
         return {"t": time.time(), "id": coll.get("id"), "name": coll.get("name"), "dirs": directors,
-                "sport": bool(keywords & SPORT_KEYWORDS), "sim": similar, "trl": trailer, "trl_lang": lang}
+                "sport": bool(keywords & SPORT_KEYWORDS), "sim": similar, "trl": trailer, "trl_lang": lang,
+                "seasons_n": counts or None}
 
     @staticmethod
     def _apply_extra(match: MovieMatch, info: dict) -> None:
@@ -232,6 +265,8 @@ class TMDbClient:
         match.similar = list(info.get("sim") or [])
         match.trailer = info.get("trl") or ""
         match.trailer_lang = info.get("trl_lang")
+        if match.is_tv:
+            match.season_counts = info.get("seasons_n") or {}
         apply_sport_genre(match)
 
     def fill_collection(self, match: MovieMatch, offline: bool = False) -> bool:
@@ -239,13 +274,15 @@ class TMDbClient:
         if (match.collection_checked and match.directors is not None and match.sport is not None
                 and match.similar is not None and match.trailer is not None):
             return True
+        key = f"tv{match.tmdb_id}" if match.is_tv else str(match.tmdb_id)
         with self._cache_lock:
-            info = self._collections.get(str(match.tmdb_id))
+            info = self._collections.get(key)
         if info is None or "trl" not in info:  # voci vecchie: mancano regia, sport, simili o trailer
             if offline:
                 return False
             try:
-                item = self._get(f"/movie/{int(match.tmdb_id)}", _attempts=3, language=LANGUAGE,
+                kind = "tv" if match.is_tv else "movie"
+                item = self._get(f"/{kind}/{int(match.tmdb_id)}", _attempts=3, language=LANGUAGE,
                                  append_to_response="credits,keywords,recommendations,videos",
                                  include_video_language="it,en,null")
             except InvalidKeyError:
@@ -254,9 +291,85 @@ class TMDbClient:
                 return False
             info = self._extra_info(item)
             with self._cache_lock:
-                self._collections[str(match.tmdb_id)] = info
+                self._collections[key] = info
         self._apply_extra(match, info)
         return True
+
+    # ---------------------------------------------------------------- Serie TV
+    def tv_genres(self, attempts: int = 5) -> dict[int, str]:
+        if self._tv_genres is None:
+            data = self._get("/genre/tv/list", _attempts=attempts, language=LANGUAGE)
+            self._tv_genres = {g["id"]: TV_GENRE_NAMES.get(g["name"], g["name"][:1].upper() + g["name"][1:])
+                               for g in data.get("genres", [])}
+        return self._tv_genres
+
+    def _to_tv_match(self, item: dict) -> MovieMatch:
+        names = [self.tv_genres().get(gid) for gid in item.get("genre_ids", [])]
+        names = [g for g in names if g]
+        date = item.get("first_air_date") or ""
+        return MovieMatch(
+            tmdb_id=item["id"], title=item.get("name") or item.get("original_name") or "",
+            original_title=item.get("original_name") or "", year=int(date[:4]) if date[:4].isdigit() else None,
+            genre=names[0] if names else None, genres=names, poster_path=item.get("poster_path"),
+            overview=item.get("overview") or "", vote=float(item.get("vote_average") or 0), media="tv",
+        )
+
+    def search_tv(self, query: str, year: int | None = None) -> list[MovieMatch]:
+        params = {"query": query, "language": LANGUAGE, "include_adult": "false"}
+        if year:
+            params["first_air_date_year"] = year
+        data = self._get("/search/tv", **params)
+        return [self._to_tv_match(item) for item in data.get("results", [])]
+
+    def tv_details(self, tmdb_id: int) -> MovieMatch | None:
+        """Riscarica una serie già riconosciuta tramite l'ID (dati scaduti dopo 6 mesi)."""
+        try:
+            item = self._get(f"/tv/{int(tmdb_id)}", _attempts=3, language=LANGUAGE,
+                             append_to_response="credits,keywords,recommendations,videos",
+                             include_video_language="it,en,null")
+        except InvalidKeyError:
+            raise
+        except TMDbError:
+            return None
+        names = [TV_GENRE_NAMES.get(g.get("name", ""), g.get("name", "")) for g in item.get("genres", [])]
+        item["genre_ids"] = []
+        match = self._to_tv_match(item)
+        match.genres = [n[:1].upper() + n[1:] for n in names if n]
+        match.genre = match.genres[0] if match.genres else None
+        match.fetched = time.time()
+        info = self._extra_info(item)
+        info["t"] = match.fetched
+        self._apply_extra(match, info)
+        with self._cache_lock:
+            self._collections[f"tv{match.tmdb_id}"] = info
+        return match
+
+    def season_episodes(self, match: MovieMatch, season: int, offline: bool = False) -> list | None:
+        """Titoli italiani degli episodi di una stagione: [[numero, titolo, data], ...].
+        Restano anche nel film/serie (e quindi nell'archivio sull'hard disk)."""
+        if match.seasons and str(season) in match.seasons:
+            return match.seasons[str(season)]
+        key = f"{match.tmdb_id}:{season}"
+        with self._cache_lock:
+            entry = self._seasons.get(key)
+        if entry is None:
+            if offline:
+                return None
+            try:
+                data = self._get(f"/tv/{int(match.tmdb_id)}/season/{int(season)}", _attempts=3, language=LANGUAGE)
+            except InvalidKeyError:
+                raise
+            except TMDbError:
+                return None
+            eps = [[e.get("episode_number"), e.get("name") or "", e.get("air_date") or ""]
+                   for e in data.get("episodes", []) if e.get("episode_number") is not None]
+            entry = {"t": time.time(), "eps": eps}
+            with self._cache_lock:
+                self._seasons[key] = entry
+        if match.seasons is None:
+            match.seasons = {}
+        match.seasons[str(season)] = entry["eps"]
+        return entry["eps"]
 
     @staticmethod
     def purge_expired_posters() -> int:
@@ -280,9 +393,11 @@ class TMDbClient:
         with self._cache_lock:
             data = json.dumps(self._cache, ensure_ascii=False)
             colls = json.dumps(self._collections, ensure_ascii=False)
+            seasons = json.dumps(self._seasons, ensure_ascii=False)
         try:
             self._cache_path.write_text(data, encoding="utf-8")
             self._coll_path.write_text(colls, encoding="utf-8")
+            self._seasons_path.write_text(seasons, encoding="utf-8")
         except OSError:
             pass
 
@@ -346,9 +461,14 @@ class TMDbClient:
         data = self._get("/search/movie", **params)
         return [self._to_match(item) for item in data.get("results", [])]
 
-    def cached_match(self, title: str, year: int | None) -> tuple[bool, MovieMatch | None]:
-        """Solo dalla cache su disco, senza internet: (trovato in cache, film)."""
+    @staticmethod
+    def _key(title: str, year: int | None, media: str) -> str:
         key = f"{_norm(title)}|{year or ''}"
+        return f"tv|{key}" if media == "tv" else key
+
+    def cached_match(self, title: str, year: int | None, media: str = "movie") -> tuple[bool, MovieMatch | None]:
+        """Solo dalla cache su disco, senza internet: (trovato in cache, film)."""
+        key = self._key(title, year, media)
         with self._cache_lock:
             entry = self._cache.get(key)
             if entry is None or time.time() - entry["t"] >= CACHE_MAX_AGE:
@@ -372,8 +492,8 @@ class TMDbClient:
             if entry is not None and new_key not in self._cache:
                 self._cache[new_key] = dict(entry)
 
-    def best_match(self, title: str, year: int | None) -> MovieMatch | None:
-        key = f"{_norm(title)}|{year or ''}"
+    def best_match(self, title: str, year: int | None, media: str = "movie") -> MovieMatch | None:
+        key = self._key(title, year, media)
         with self._cache_lock:
             entry = self._cache.get(key)
             if entry is not None and time.time() - entry["t"] < CACHE_MAX_AGE:
@@ -384,20 +504,21 @@ class TMDbClient:
                 match.fetched = entry["t"]
                 return match
 
-        result = self._find(title, year)
+        result = self._find(title, year, self.search_tv if media == "tv" else self.search)
         if result:
             result.fetched = time.time()
         with self._cache_lock:
             self._cache[key] = {"t": time.time(), "v": result.to_dict() if result else None}
         return result
 
-    def _find(self, title: str, year: int | None) -> MovieMatch | None:
+    def _find(self, title: str, year: int | None, search=None) -> MovieMatch | None:
+        search = search or self.search
         candidates: list[MovieMatch] = []
         if year:
-            candidates = self.search(title, year)
+            candidates = search(title, year)
         if not candidates:
             # Senza filtro anno: le date di uscita italiane possono differire di un anno
-            candidates = self.search(title)
+            candidates = search(title)
             if year:
                 near = [m for m in candidates if m.year and abs(m.year - year) <= 1]
                 candidates = near or candidates
@@ -405,7 +526,7 @@ class TMDbClient:
             # Ultimo tentativo: togliamo l'ultima parola (spesso residuo del gruppo)
             words = title.split()
             if len(words) > 2:
-                candidates = self.search(" ".join(words[:-1]), year)
+                candidates = search(" ".join(words[:-1]), year)
         if not candidates:
             return None
 

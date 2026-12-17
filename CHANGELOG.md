@@ -7,6 +7,20 @@ Le versioni seguono lo schema `MAGGIORE.MINORE.CORREZIONE`:
 
 Ogni versione ha il suo exe nella pagina **Releases** del repository GitHub.
 
+## 3.0.0 — 17 dicembre 2026
+
+### Serie TV
+- **Gestione completa delle serie TV** (compresi i cartoni animati): riconoscimento con TMDb come serie, titoli italiani degli episodi, nomi nel formato standard `Serie - S01E02 - Titolo`, cartelle `Serie TV\<Genere>\<Serie (Anno)>\Stagione 01`.
+- Episodi riconosciuti anche con il codice all'inizio (`4x01.Mucca.E.Pollo`), doppi (`S05E14E15`), dentro cartelle «Stagione N»/«Season N».
+- **Stagioni ed episodi mancanti** nella scheda della serie.
+- Pulsanti **Tutti / Film / Serie TV**; una scheda per serie nella Home e nelle Locandine, ogni episodio nell'Elenco.
+- Ricerca manuale, genere e spunta di una serie valgono per tutti i suoi episodi.
+
+### Nuova struttura della collezione
+- Due cartelle principali, **`Film`** e **`Serie TV`**, ognuna divisa per genere. La collezione è la cartella che le contiene (di solito il disco, per esempio `E:\`); scegliendo `E:\Film` l'app propone `E:\`.
+- Sul disco l'app guarda solo `Film`, `Serie TV` e i file sciolti: le altre cartelle non vengono toccate.
+- L'archivio viene trasferito da solo da `E:\Film\.reorderfilm` a `E:\.reorderfilm`.
+
 ## 2.1.0 — 17 dicembre 2026
 
 ### Serie TV protette

@@ -145,7 +145,7 @@ class MainWindow(QMainWindow):
         # --- statistiche
         stats = QHBoxLayout()
         stats.setSpacing(12)
-        self.stat_total = StatCard("Film trovati", theme.TEXT)
+        self.stat_total = StatCard("Film e serie", theme.TEXT)
         self.stat_matched = StatCard("Riconosciuti", theme.GREEN)
         self.stat_unmatched = StatCard("Da verificare", theme.ORANGE)
         self.stat_genres = StatCard("Generi", theme.GOLD)
@@ -183,6 +183,22 @@ class MainWindow(QMainWindow):
         # seconda riga: i filtri
         filters = QHBoxLayout()
         filters.setSpacing(10)
+        kind_box = QFrame(objectName="segmentBox")
+        kl = QHBoxLayout(kind_box)
+        kl.setContentsMargins(3, 3, 3, 3)
+        kl.setSpacing(2)
+        kind_group = QButtonGroup(self)
+        kind_group.setExclusive(True)
+        self.content_btns = {}
+        for key, label in (("", "Tutti"), ("film", "🎬  Film"), ("tv", "📺  Serie TV")):
+            b = QPushButton(label, objectName="segment", checkable=True)
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
+            b.clicked.connect(lambda _c=False, k=key: self._set_content(k))
+            kind_group.addButton(b)
+            kl.addWidget(b)
+            self.content_btns[key] = b
+        self.content_btns[""].setChecked(True)
+        filters.addWidget(kind_box)
         self.genre_combo = QComboBox()
         self.genre_combo.setMinimumWidth(190)
         self.genre_combo.addItem("Tutti i generi", "")
@@ -347,7 +363,7 @@ class MainWindow(QMainWindow):
         opts.setHorizontalSpacing(28)
         opts.setVerticalSpacing(6)
         self.opt_rename = QCheckBox("Rinomina i file con il titolo italiano  —  Titolo (Anno)")
-        self.opt_organize = QCheckBox("Organizza in cartelle per genere")
+        self.opt_organize = QCheckBox("Organizza in «Film» e «Serie TV», per genere")
         self.opt_unmatched = QCheckBox("Metti i film non riconosciuti in «Da verificare»")
         self.opt_sagas = QCheckBox("Raggruppa le saghe in una cartella")
         self.opt_sagas.setToolTip("Es. Fantasy\\Il Signore degli Anelli\\… — tutta la saga nello stesso genere")
@@ -429,6 +445,10 @@ class MainWindow(QMainWindow):
         self.d_video.setWordWrap(True)
         self.d_video.setTextFormat(Qt.TextFormat.RichText)
         lay.addWidget(self.d_video)
+        self.d_series = QLabel("")
+        self.d_series.setWordWrap(True)
+        self.d_series.setTextFormat(Qt.TextFormat.RichText)
+        lay.addWidget(self.d_series)
         self.d_overview = QLabel("")
         self.d_overview.setWordWrap(True)
         self.d_overview.setStyleSheet(f"color: #cfcbd8; line-height: 140%;")
@@ -500,6 +520,10 @@ class MainWindow(QMainWindow):
     def _set_view(self, mode: str, save: bool = True) -> None:
         mode = mode if mode in ("home", "grid", "list") else "home"
         {"home": self.home_btn, "grid": self.grid_btn, "list": self.list_btn}[mode].setChecked(True)
+        cards = mode != "list"  # nell'Elenco ogni episodio ha la sua riga
+        if self.proxy.cards != cards:
+            self.proxy.cards = cards
+            self.proxy.invalidateFilter()
         if self.model.movies:
             if mode == "home" and self._home_dirty:
                 self._refresh_home()
@@ -521,7 +545,7 @@ class MainWindow(QMainWindow):
     def _refresh_home(self) -> None:
         self.proxy.saga_ids = home_saga_ids(self.model.movies)
         if self._in_home() or self.stack.currentWidget() is self.home:
-            self.home.rebuild(self.model, build_sections(self.model.movies))
+            self.home.rebuild(self.model, build_sections(self.model.movies, self.proxy.content))
             self._home_dirty = False
         else:
             self._home_dirty = True
@@ -625,6 +649,9 @@ class MainWindow(QMainWindow):
             return
         if not self.client and not self.open_settings(first_run=True):
             return
+        folder = self._collection_root(folder)
+        if folder is None:
+            return
         self.root = folder
         self._episodes = 0
         self.settings.last_folder = str(folder)
@@ -674,15 +701,6 @@ class MainWindow(QMainWindow):
 
     def _on_episodes_found(self, count: int) -> None:
         self._episodes = count
-        if count and str(self.root).lower() not in self.settings.extra.get("serie_avvisate", []):
-            # la prima volta per questa cartella lo si spiega; poi basta la riga in basso
-            self.settings.extra.setdefault("serie_avvisate", []).append(str(self.root).lower())
-            self.settings.save()
-            QTimer.singleShot(0, lambda: QMessageBox.information(
-                self, "Serie TV trovate",
-                f"In questa cartella ci sono {count} episodi di serie TV (per esempio «Nome S01E02» "
-                "o cartelle «Stagione 1»).\n\nReorder Film per ora gestisce solo i film: gli episodi "
-                "vengono lasciati esattamente dove sono, senza rinominarli né spostarli."))
 
     def _on_backup_available(self, info) -> None:
         self._pending_backup = info  # si chiede alla fine dell'analisi
@@ -771,8 +789,9 @@ class MainWindow(QMainWindow):
         self._update_stats()
         self._refresh_genres()
         self._replan()
-        n = len(self.model.movies)
-        ok = sum(1 for m in self.model.movies if m.match)
+        films = [m for m in self.model.movies if m.kind == "film"]
+        n = len(films)
+        ok = sum(1 for m in films if m.match)
         missing = getattr(self, "_offline_missing", None)
         self._offline_missing = None
         if missing is not None:
@@ -781,11 +800,17 @@ class MainWindow(QMainWindow):
                 + (f", {missing} da riconoscere quando torni online (non verranno spostati)." if missing else ".")
             )
         else:
-            self.progress_label.setText(f"Analisi completata: {ok} film riconosciuti su {n}." if n else "")
+            self.progress_label.setText(f"Analisi completata: {ok} film riconosciuti su {n}." if n
+                                        else "Analisi completata.")
         episodes = getattr(self, "_episodes", 0)
         if episodes:
-            self.progress_label.setText(self.progress_label.text().rstrip(".")
-                                        + f" · {episodes} episodi di serie TV lasciati intatti.")
+            eps = [m for m in self.model.movies if m.kind == "episode"]
+            series = len({organizer.series_key(m) for m in eps if m.match})
+            unknown = len({organizer.series_key(m) for m in eps if not m.match})
+            text = f" · {series} serie TV riconosciute ({episodes} episodi)"
+            if unknown:
+                text += f", {unknown} da verificare"
+            self.progress_label.setText(self.progress_label.text().rstrip(".") + text + ".")
         self._show_detail(self._current_movie())
         QTimer.singleShot(0, self._offer_backup)
 
@@ -826,7 +851,7 @@ class MainWindow(QMainWindow):
         done = sum(1 for m in self.model.movies if m.status == "Fatto")
         if self.client:
             for m in self.model.movies:
-                if m.status == "Fatto" and m.match:
+                if m.status == "Fatto" and m.match and m.kind == "film":
                     new = parse_filename(m.path.stem)
                     for old in (m.parsed.title_with_part, m.parsed.title):
                         if old:
@@ -896,21 +921,42 @@ class MainWindow(QMainWindow):
     def manual_search(self, movie: MovieFile | None) -> None:
         if movie is None or self.busy or not self.client:
             return
-        dlg = ManualSearchDialog(movie, self.client, self.loader, self)
+        group = movie.series_group if movie.kind == "episode" and movie.series_group else [movie]
+        dlg = ManualSearchDialog(movie, self.client, self.loader, self,
+                                 media="tv" if movie.kind == "episode" else "movie")
         if dlg.exec():
-            if dlg.cleared:
-                movie.match = None
-                movie.status = "Non trovato"
-            elif dlg.chosen:
-                movie.match = dlg.chosen
-                movie.status = "Riconosciuto"
-                # TMDb ora sa cos'è: titolo e anno manuali non servono più
-                movie.manual_title = movie.manual_year = None
-                organizer.remember_manual([movie])
-            self._after_movie_edit([movie])
+            for m in group:  # una serie si corregge tutta insieme
+                if dlg.cleared:
+                    m.match = None
+                    m.status = "Non trovato"
+                    m.episode_title = None
+                elif dlg.chosen:
+                    m.match = dlg.chosen
+                    m.status = "Riconosciuto"
+                    # TMDb ora sa cos'è: titolo e anno manuali non servono più
+                    m.manual_title = m.manual_year = None
+            if dlg.chosen and not dlg.cleared:
+                organizer.remember_manual(group)
+                if movie.kind == "episode":
+                    self._load_episode_titles(group)
+            self._after_movie_edit(group)
+
+    def _load_episode_titles(self, group: list[MovieFile]) -> None:
+        """Dopo aver scelto la serie a mano: saga/ideatori e titoli degli episodi."""
+        show = group[0].match
+        try:
+            self.client.fill_collection(show)
+            for season in {m.episode.season for m in group if m.episode and m.episode.season is not None}:
+                listing = self.client.season_episodes(show, season) or []
+                titles = {num: name for num, name, _ in listing}
+                for m in group:
+                    if m.episode and m.episode.season == season and m.episode.episodes:
+                        m.episode_title = titles.get(m.episode.episodes[0])
+        except Exception:  # noqa: BLE001 - offline o TMDb non risponde: restano senza titoli
+            pass
 
     def edit_genre(self, movies: list[MovieFile]) -> None:
-        movies = [m for m in movies if m is not None]
+        movies = _expand_series([m for m in movies if m is not None])
         if not movies or self.busy:
             return
         dlg = GenreDialog(movies, self._genre_choices(), self)
@@ -1041,7 +1087,8 @@ class MainWindow(QMainWindow):
             menu.addAction("🎬  Trailer", lambda: self.open_trailer(movie))
         menu.addSeparator()
         menu.addAction(label, lambda: self.edit_genre(chosen))
-        menu.addAction("🔎  Cerca il film giusto…", lambda: self.manual_search(movie))
+        menu.addAction("🔎  Cerca la serie giusta…" if movie.kind == "episode" else "🔎  Cerca il film giusto…",
+                       lambda: self.manual_search(movie))
         menu.addAction("Escludi dall'operazione" if movie.selected else "Includi nell'operazione",
                        lambda: self.proxy.setData(self.proxy.index(idx.row(), 0),
                                                   Qt.CheckState.Unchecked if movie.selected else Qt.CheckState.Checked,
@@ -1144,7 +1191,13 @@ class MainWindow(QMainWindow):
         self._show_detail(self._current_movie())
 
     def _update_stats(self) -> None:
-        movies = self.model.movies
+        # una scheda per film e una per serie (non per episodio)
+        organizer.mark_series(self.model.movies)
+        movies = [m for m in self.model.movies if m.kind == "film" or m.series_rep]
+        if self.proxy.content == "film":
+            movies = [m for m in movies if m.kind == "film"]
+        elif self.proxy.content == "tv":
+            movies = [m for m in movies if m.kind == "episode"]
         self.stat_total.set_value(len(movies))
         if not movies:
             for card in (self.stat_matched, self.stat_unmatched, self.stat_genres):
@@ -1168,7 +1221,11 @@ class MainWindow(QMainWindow):
                 item.widget().deleteLater()
         similar = movie.match.similar if movie is not None and movie.match and movie.match.similar else []
         owned_by_id: dict[int, MovieFile] = {}
+        tv = movie is not None and movie.kind == "episode"
         for m in self.model.movies:
+            # i consigliati di un film sono film, quelli di una serie sono serie
+            if (m.kind == "episode") != tv or (tv and not m.series_rep):
+                continue
             if m.match and m.match.tmdb_id not in owned_by_id and not (split_part(m) or 0) > 1:
                 owned_by_id[m.match.tmdb_id] = m
         owned = [owned_by_id[s["id"]] for s in similar if s.get("id") in owned_by_id][:8]
@@ -1192,7 +1249,7 @@ class MainWindow(QMainWindow):
                 btn.clicked.connect(lambda _c=False, target=m: self._go_to_movie(target))
                 self.d_similar_lay.addWidget(btn)
         if others:
-            links = "<br>".join(_similar_link(s) for s in others)
+            links = "<br>".join(_similar_link(s, "tv" if tv else "movie") for s in others)
             label = QLabel(f"<span style='color:{theme.MUTED}'>Da scoprire (su TMDb)</span><br>{links}")
             label.setTextFormat(Qt.TextFormat.RichText)
             label.setOpenExternalLinks(True)
@@ -1216,7 +1273,38 @@ class MainWindow(QMainWindow):
         view.setCurrentIndex(index)
         view.scrollTo(index)
 
+    def _collection_root(self, folder: Path) -> Path | None:
+        """La collezione è la cartella che contiene «Film» e «Serie TV». Se si sceglie
+        proprio «Film» (per esempio E:\\Film) si propone il disco (E:\\), altrimenti si
+        creerebbe E:\\Film\\Film."""
+        name = folder.name.strip().lower()
+        parent = folder.parent
+        if name not in (organizer.FILM_DIR.lower(), organizer.SERIES_DIR.lower()) or parent == folder:
+            return folder
+        answer = QMessageBox.question(
+            self, "Cartella della collezione",
+            f"Reorder Film ora organizza film e serie TV insieme, in due cartelle:\n\n"
+            f"   {parent / organizer.FILM_DIR}\n   {parent / organizer.SERIES_DIR}\n\n"
+            f"La collezione quindi è «{parent}». Lì l'app guarda solo le cartelle «Film» e «Serie TV» "
+            "e i file video sciolti: le altre cartelle non vengono toccate.\n\nUsare «"
+            f"{parent}» come collezione?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return None
+        self.path_edit.setText(str(parent))
+        return parent
+
+    def _set_content(self, content: str) -> None:
+        """Tutti / solo Film / solo Serie TV: vale per Home, Locandine ed Elenco."""
+        self.content_btns[content].setChecked(True)
+        self.proxy.set_filters(content=content)
+        self._home_dirty = True
+        self._refresh_home()
+        self._update_stats()
+
     def _refresh_genres(self) -> None:
+        organizer.mark_series(self.model.movies)
         organizer.mark_duplicates(self.model.movies)
         self.model.refresh_all()
         current = self.genre_combo.currentData()
@@ -1312,6 +1400,9 @@ class MainWindow(QMainWindow):
         if has:
             self.d_trailer.setText(_trailer_label(movie))
         self.d_search.setVisible(has)
+        if has:
+            self.d_search.setText("🔎  Non è questa serie? Cerca…" if movie.kind == "episode"
+                                  else "🔎  Non è questo film? Cerca…")
         self.d_open.setVisible(has)
         self.d_genre.setVisible(has)
         others = organizer.duplicates_of(movie, self.model.movies) if has else []
@@ -1344,7 +1435,7 @@ class MainWindow(QMainWindow):
                 f"background: {theme.SURFACE_2}; border-radius: 12px; color: {theme.BORDER}; font-size: 64px;")
             self.d_title.setText("Nessun film selezionato")
             self.d_meta.setText("Seleziona una locandina per vedere i dettagli.")
-            for w in (self.d_genres, self.d_video, self.d_overview, self.d_file, self.d_target):
+            for w in (self.d_genres, self.d_video, self.d_series, self.d_overview, self.d_file, self.d_target):
                 w.setText("")
             return
 
@@ -1369,7 +1460,8 @@ class MainWindow(QMainWindow):
             if movie.match.vote:
                 meta.append(f"★ {movie.match.vote:.1f}")
             if movie.match.directors:
-                meta.append("Regia: " + ", ".join(movie.match.directors))
+                who = "Ideata da" if movie.kind == "episode" else "Regia"
+                meta.append(f"{who}: " + ", ".join(movie.match.directors))
         elif movie.manual_title:
             meta.append("Inserito a mano")
         else:
@@ -1397,11 +1489,22 @@ class MainWindow(QMainWindow):
         else:
             self.d_genres.setText("")
         self.d_video.setText(_video_html(movie))
+        self.d_series.setText(_series_html(movie, cards=self.proxy.cards))
+        self.d_play.setText("▶   GUARDA IL FILM" if movie.kind == "film" else
+                            f"▶   GUARDA {movie.episode.code}" if movie.episode and movie.episode.code
+                            else "▶   GUARDA L'EPISODIO")
         self._show_similar(movie)
         overview = movie.match.overview if movie.match else ""
         self.d_overview.setText(overview[:600] + ("…" if len(overview) > 600 else ""))
-        self.d_file.setText(_breakable(movie.path.name))
-        self.d_target.setText(_breakable(self.model.target_text(movie) or "—"))
+        if movie.series_rep and self.proxy.cards and len(movie.series_group) > 1:
+            group = movie.series_group
+            todo = sum(1 for m in group if m.selected and m.target and str(m.target) != str(m.path))
+            self.d_file.setText(f"{len(group)} episodi · primo: {_breakable(movie.path.name)}")
+            target = self.model.target_text(movie) or "—"
+            self.d_target.setText(_breakable(target) + (f"<br>{todo} episodi da sistemare" if todo else ""))
+        else:
+            self.d_file.setText(_breakable(movie.path.name))
+            self.d_target.setText(_breakable(self.model.target_text(movie) or "—"))
 
     def closeEvent(self, event) -> None:  # noqa: N802
         if isinstance(self.worker, (ApplyWorker, UndoWorker)) and self.worker.isRunning():
@@ -1438,10 +1541,36 @@ def _trailer_label(movie: MovieFile) -> str:
     return "🔎  Cerca il trailer su YouTube"
 
 
-def _similar_link(item: dict) -> str:
+def _similar_link(item: dict, media: str = "movie") -> str:
     year = f" ({item['year']})" if item.get("year") else ""
     return (f"<a style='color:{theme.TEXT}; text-decoration:none' "
-            f"href='https://www.themoviedb.org/movie/{item['id']}'>{item['title']}{year}</a>")
+            f"href='https://www.themoviedb.org/{media}/{item['id']}'>{item['title']}{year}</a>")
+
+
+def _series_html(movie: MovieFile, cards: bool) -> str:
+    """Serie: episodio scelto, stagioni presenti ed episodi mancanti (secondo TMDb)."""
+    if movie.kind != "episode":
+        return ""
+    lines = []
+    ep = movie.episode
+    if not cards or not movie.series_rep:
+        title = f" · {movie.episode_title}" if movie.episode_title else ""
+        lines.append(f"<b>Episodio {ep.code if ep and ep.code else '?'}</b>{title}")
+    group = movie.series_group or [movie]
+    summary = organizer.season_summary(group)
+    if summary:
+        lines.append(f"<span style='color:{theme.MUTED}'>📺 SERIE TV · {len(group)} episodi sul disco</span>")
+    for row in summary:
+        name = "Speciali" if row["season"] == 0 else f"Stagione {row['season']}"
+        have, total, missing = len(row["present"]), row["total"], row["missing"]
+        if not have:
+            lines.append(f"<span style='color:{theme.MUTED}'>{name}: nessun episodio (ne esistono {total})</span>")
+        elif not missing:
+            lines.append(f"{name}: {have}/{total} <span style='color:{theme.GREEN}'>✓ completa</span>")
+        else:
+            shown = ", ".join(str(n) for n in missing[:12]) + ("…" if len(missing) > 12 else "")
+            lines.append(f"{name}: {have}/{total} <span style='color:{theme.ORANGE}'>· mancano {shown}</span>")
+    return "<br>".join(lines)
 
 
 def _video_html(movie: MovieFile) -> str:
@@ -1483,7 +1612,20 @@ def _human_size(size: int) -> str:
     return f"{size:.1f} GB"
 
 
+def _expand_series(movies: list[MovieFile]) -> list[MovieFile]:
+    """La scheda di una serie vale per tutti i suoi episodi."""
+    result, seen = [], set()
+    for m in movies:
+        for x in (m.series_group if m.series_rep and m.series_group else [m]):
+            if id(x) not in seen:
+                seen.add(id(x))
+                result.append(x)
+    return result
+
+
 def _film_key(movie: MovieFile):
+    if movie.kind == "episode":  # una serie conta una volta sola
+        return ("serie", movie.match.tmdb_id) if movie.match else ("serie", movie.display_title().lower())
     return ("tmdb", movie.match.tmdb_id) if movie.match else ("file", str(movie.path).lower())
 
 

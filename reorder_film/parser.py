@@ -322,3 +322,91 @@ def is_tv_episode(path, root=None) -> bool:
             return True
     return False
 
+
+@dataclass
+class EpisodeInfo:
+    series: str              # nome della serie ripulito ("" se non si ricava)
+    year: int | None         # anno della serie, se scritto nel nome
+    season: int | None       # None: episodio di una serie, ma numeri non ricavabili
+    episodes: list[int]      # di solito uno; due o più per gli episodi doppi (S01E01E02)
+
+    @property
+    def code(self) -> str:
+        """"S01E02", "S01E01-E02"."""
+        if self.season is None or not self.episodes:
+            return ""
+        code = f"S{self.season:02d}E{self.episodes[0]:02d}"
+        if len(self.episodes) > 1:
+            code += f"-E{self.episodes[-1]:02d}"
+        return code
+
+
+_MORE_EPISODES_RE = re.compile(r"^(?:[\s._-]*(?:e|ep|-)[\s._]?(\d{1,3}))+", re.IGNORECASE)
+_EPISODE_IN_NAME_RE = re.compile(r"(?:^|[\s._-])(?:e|ep|episodio|episode|puntata)[\s._-]*(\d{1,3})(?!\d)", re.IGNORECASE)
+_LEADING_NUMBER_RE = re.compile(r"^\s*(\d{1,3})(?!\d)")
+_SEASON_NUMBER_RE = re.compile(r"(\d{1,2})\s*$")
+
+
+# Cartelle "contenitore": non sono mai il nome di una serie
+GENERIC_FOLDERS = SERIES_FOLDERS | {
+    "film", "films", "movies", "download", "downloads", "scaricati", "nuovi", "da verificare", "altro",
+    "azione", "avventura", "animazione", "commedia", "crime", "documentario", "dramma", "famiglia", "fantasy",
+    "fantascienza", "guerra", "horror", "musica", "mistero", "romance", "storia", "thriller", "western",
+    "sportivo", "televisione film", "azione e avventura", "fantascienza e fantasy", "guerra e politica",
+    "bambini", "reality", "soap", "talk show", "notiziari", "cartoni", "cartoni animati", "anime",
+}
+
+
+def _series_from_folders(path, root) -> tuple[str, int | None]:
+    """Nome della serie dalle cartelle: quella sopra «Stagione N», altrimenti la prima
+    sotto una cartella «Serie TV» o di genere."""
+    folder = path.parent
+    if SEASON_FOLDER_RE.match(folder.name.strip()):
+        folder = folder.parent
+    if (root is not None and folder == root) or folder.name.strip().lower() in GENERIC_FOLDERS:
+        return "", None
+    parsed = _parse(folder.name, None)
+    return parsed.title, parsed.year
+
+
+def parse_episode(path, root=None) -> EpisodeInfo | None:
+    """Serie, stagione ed episodi di un file; None se non è un episodio."""
+    if not is_tv_episode(path, root):
+        return None
+    stem = path.stem
+    m = EPISODE_RE.search(stem)
+    if m:
+        nums = [int(g) for g in m.groups() if g is not None]
+        season, episodes = nums[0], [nums[1]]
+        more = _MORE_EPISODES_RE.match(stem[m.end():])
+        if more:  # "S01E01E02", "S01E01-E02", "S01E01-02"
+            extra = [int(x) for x in re.findall(r"(\d{1,3})", more.group(0))]
+            episodes += [n for n in extra if n > episodes[-1]]
+        before = stem[: m.start()]
+        parsed = _parse(before, None) if before.strip(" ._-[(") else None
+        series, year = (parsed.title, parsed.year) if parsed and parsed.title else ("", None)
+        if not series:
+            # codice all'inizio: "4x01.Mucca.E.Pollo.@CartoonAnimeITA" -> la serie è dopo
+            after = stem[m.end() + (more.end() if more else 0):]
+            after = re.split(r"\s+-\s+", _normalize_separators(after).strip(" -_"), maxsplit=1)[0]
+            parsed_after = _parse(after, None) if after.strip(" ._-") else None
+            if parsed_after and parsed_after.title:
+                series, year = parsed_after.title, parsed_after.year
+        folder_series, folder_year = _series_from_folders(path, root)
+        if not series:
+            series, year = folder_series, folder_year
+        elif year is None and folder_year and folder_series.lower() == series.lower():
+            year = folder_year  # "Lost (2004)\Stagione 02\Lost - S02E05.mkv"
+        return EpisodeInfo(series, year, season, episodes)
+
+    # Senza codice nel nome: stagione dalla cartella, episodio dal nome ("05 - Titolo", "Ep 5")
+    series, year = _series_from_folders(path, root)
+    season = None
+    season_match = _SEASON_NUMBER_RE.search(path.parent.name) if SEASON_FOLDER_RE.match(path.parent.name.strip()) else None
+    if season_match:
+        season = int(season_match.group(1))
+    ep = _EPISODE_IN_NAME_RE.search(stem) or _LEADING_NUMBER_RE.match(stem)
+    if season is None or not ep:
+        return EpisodeInfo(series, year, None, [])
+    return EpisodeInfo(series, year, season, [int(ep.group(1))])
+

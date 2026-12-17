@@ -96,3 +96,19 @@ def test_dopo_lo_spostamento_resta_una_voce_sola(tmp_path):
     with sqlite3.connect(tmp_path / LIBRARY_DIR / DB_NAME) as con:
         assert con.execute("SELECT path FROM film").fetchall() == [("Thriller/Pulp Fiction (1994).mkv",)]
     lib.close()
+
+
+def test_archivio_trasferito_dalla_cartella_film(tmp_path):
+    """Prima la collezione era E:\\Film; ora è E:\\ con dentro Film e Serie TV."""
+    film_root = tmp_path / "Film"
+    lib, movies = _saved(film_root, ["Thriller/pulp.mkv"])
+    movies[0].match = PULP
+    lib.save(movies)
+    lib.close()
+
+    disk = Library(tmp_path)
+    assert disk.open()
+    again = scan_folder(tmp_path)
+    loaded, _ = disk.load_into(again)
+    assert loaded == [0] and again[0].match.tmdb_id == 680
+    disk.close()

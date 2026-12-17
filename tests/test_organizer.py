@@ -22,13 +22,13 @@ def targets(movies, root):
 def test_film_normale_va_nella_cartella_del_genere(tmp_path):
     m = movie(tmp_path / "pulp.fiction.1994.mkv", match(680, "Pulp Fiction", 1994, ["Thriller", "Crime"]))
     plan([m], tmp_path, rename=True, organize=True, unmatched_folder=True)
-    assert targets([m], tmp_path) == {"pulp.fiction.1994.mkv": r"Thriller\Pulp Fiction (1994).mkv"}
+    assert targets([m], tmp_path) == {"pulp.fiction.1994.mkv": r"Film\Thriller\Pulp Fiction (1994).mkv"}
 
 
 def test_non_riconosciuto_va_in_da_verificare(tmp_path):
     m = movie(tmp_path / "Filmino 2019.mp4")
     plan([m], tmp_path, True, True, unmatched_folder=True)
-    assert m.target == tmp_path / UNMATCHED_FOLDER / "Filmino 2019.mp4"
+    assert m.target == tmp_path / "Film" / UNMATCHED_FOLDER / "Filmino 2019.mp4"
     plan([m], tmp_path, True, True, unmatched_folder=False)
     assert m.target == m.path
 
@@ -53,29 +53,29 @@ def test_saga_con_almeno_due_film_nello_stesso_genere(tmp_path):
                                              ["Fantasy", "Avventura"], collection=LOTR))
     plan([a, b], tmp_path, True, True, True)
     # tutta la saga nel genere del primo film uscito, anche se il secondo dice Fantasy
-    assert a.target.parent == b.target.parent == tmp_path / "Avventura" / "Il Signore degli Anelli"
+    assert a.target.parent == b.target.parent == tmp_path / "Film" / "Avventura" / "Il Signore degli Anelli"
 
 
 def test_saga_con_un_solo_film_non_crea_cartella(tmp_path):
     a = movie(tmp_path / "avatar.mkv", match(19995, "Avatar", 2009, ["Fantascienza"],
                                              collection=(87096, "Avatar - Collezione")))
     plan([a], tmp_path, True, True, True)
-    assert a.target.parent == tmp_path / "Fantascienza"
+    assert a.target.parent == tmp_path / "Film" / "Fantascienza"
 
 
 def test_saghe_disattivate(tmp_path):
     a = movie(tmp_path / "a.mkv", match(120, "LOTR 1", 2001, ["Avventura"], collection=LOTR))
     b = movie(tmp_path / "b.mkv", match(121, "LOTR 2", 2002, ["Fantasy"], collection=LOTR))
     plan([a, b], tmp_path, True, True, True, group_sagas=False)
-    assert a.target.parent == tmp_path / "Avventura"
-    assert b.target.parent == tmp_path / "Fantasy"
+    assert a.target.parent == tmp_path / "Film" / "Avventura"
+    assert b.target.parent == tmp_path / "Film" / "Fantasy"
 
 
 def test_genere_a_mano_vale_per_tutta_la_saga(tmp_path):
     a = movie(tmp_path / "a.mkv", match(120, "LOTR 1", 2001, ["Avventura"], collection=LOTR))
     b = movie(tmp_path / "b.mkv", match(121, "LOTR 2", 2002, ["Avventura"], collection=LOTR), manual_genre="Fantasy")
     plan([a, b], tmp_path, True, True, True)
-    assert a.target.parent == b.target.parent == tmp_path / "Fantasy" / "Il Signore degli Anelli"
+    assert a.target.parent == b.target.parent == tmp_path / "Film" / "Fantasy" / "Il Signore degli Anelli"
 
 
 @pytest.mark.parametrize("name, expected", [
@@ -94,8 +94,8 @@ def test_cd1_cd2_in_una_cartella_propria(tmp_path):
     cds = [movie(tmp_path / f"Avatar CD{i}.avi", avatar) for i in (1, 2)]
     plan(cds, tmp_path, True, True, True)
     assert targets(cds, tmp_path) == {
-        "Avatar CD1.avi": r"Fantascienza\Avatar (2009)\Avatar (2009) - CD1.avi",
-        "Avatar CD2.avi": r"Fantascienza\Avatar (2009)\Avatar (2009) - CD2.avi",
+        "Avatar CD1.avi": r"Film\Fantascienza\Avatar (2009)\Avatar (2009) - CD1.avi",
+        "Avatar CD2.avi": r"Film\Fantascienza\Avatar (2009)\Avatar (2009) - CD2.avi",
     }
 
 
@@ -147,7 +147,7 @@ def test_sposta_rinomina_e_annulla(tmp_path):
     m.match = match(680, "Pulp Fiction", 1994, ["Thriller"])
     plan([m], tmp_path, True, True, True)
     log = apply([m], tmp_path)
-    dest = tmp_path / "Thriller"
+    dest = tmp_path / "Film" / "Thriller"
     assert sorted(p.name for p in dest.iterdir()) == ["Pulp Fiction (1994).ita.srt", "Pulp Fiction (1994).mkv"]
     assert not video.exists() and not sub.exists()
 
@@ -158,7 +158,7 @@ def test_sposta_rinomina_e_annulla(tmp_path):
 
 
 def test_file_gia_esistente_non_viene_sovrascritto(tmp_path):
-    make_files(tmp_path, ["Thriller/Pulp Fiction (1994).mkv", "pulp.fiction.mkv"])
+    make_files(tmp_path, ["Film/Thriller/Pulp Fiction (1994).mkv", "pulp.fiction.mkv"])
     m = movie(tmp_path / "pulp.fiction.mkv", match(680, "Pulp Fiction", 1994, ["Thriller"]))
     plan([m], tmp_path, True, True, True)
     assert m.target.name == "Pulp Fiction (1994) [2].mkv"

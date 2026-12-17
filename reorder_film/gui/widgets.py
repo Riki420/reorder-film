@@ -252,7 +252,15 @@ class PosterDelegate(QStyledItemDelegate):
             if self.check_rect(option.rect).contains(event.position()):
                 state = index.data(Qt.ItemDataRole.CheckStateRole)
                 new = Qt.CheckState.Unchecked if state == Qt.CheckState.Checked else Qt.CheckState.Checked
-                model.setData(index, new, Qt.ItemDataRole.CheckStateRole)
+                movie = index.data(MOVIE_ROLE)
+                source = model
+                while hasattr(source, "sourceModel"):
+                    source = source.sourceModel()
+                if movie is not None and movie.series_rep and hasattr(source, "set_selected"):
+                    # la scheda di una serie vale per tutti i suoi episodi
+                    source.set_selected(movie.series_group, new == Qt.CheckState.Checked)
+                else:
+                    model.setData(index, new, Qt.ItemDataRole.CheckStateRole)
                 return True
         # Niente gestione predefinita: la spunta la disegniamo (e gestiamo) noi
         return False
@@ -422,6 +430,23 @@ class PosterDelegate(QStyledItemDelegate):
             p.setPen(c(theme.GOLD))
             p.drawText(tag, Qt.AlignmentFlag.AlignCenter, text)
 
+        # serie TV: etichetta con il numero di episodi (in alto a sinistra)
+        if movie.series_rep:
+            tv_font = QFont("Segoe UI")
+            tv_font.setPixelSize(11)
+            tv_font.setBold(True)
+            p.setFont(tv_font)
+            seasons = len({m.episode.season for m in movie.series_group if m.episode and m.episode.season is not None})
+            n = len(movie.series_group)
+            text = f"SERIE · {n} EP" + (f" · {seasons} ST" if seasons > 1 else "")
+            x = poster_rect.x() + (38 if movie.status == "Fatto" else 8)
+            tag = QRectF(x, poster_rect.y() + 8, p.fontMetrics().horizontalAdvance(text) + 16, 22)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(c("#2a7de1", 235))
+            p.drawRoundedRect(tag, 6, 6)
+            p.setPen(c("#ffffff"))
+            p.drawText(tag, Qt.AlignmentFlag.AlignCenter, text)
+
         # doppione: etichetta rossa sotto l'eventuale CD
         if movie.copies > 1:
             dup_font = QFont("Segoe UI")
@@ -429,7 +454,7 @@ class PosterDelegate(QStyledItemDelegate):
             dup_font.setBold(True)
             p.setFont(dup_font)
             text = f"DOPPIONE ×{movie.copies}"
-            if part:  # sotto l'etichetta CD
+            if part or movie.series_rep:  # sotto l'etichetta CD o SERIE
                 dx, dy = 8, 38
             elif movie.status == "Fatto":  # accanto alla spunta verde
                 dx, dy = 38, 8

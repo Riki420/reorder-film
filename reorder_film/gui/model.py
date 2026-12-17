@@ -39,6 +39,15 @@ class MovieModel(QAbstractTableModel):
         self.reindex_posters()
         self.endResetModel()
 
+    def set_selected(self, movies: list[MovieFile], value: bool) -> None:
+        """Spunta o toglie la spunta a più file insieme (tutti gli episodi di una serie)."""
+        ids = {id(m) for m in movies}
+        for row, m in enumerate(self.movies):
+            if id(m) in ids:
+                m.selected = value
+                self.dataChanged.emit(self.index(row, 0), self.index(row, len(COLUMNS) - 1),
+                                      [Qt.ItemDataRole.CheckStateRole])
+
     def remove_movie(self, movie: MovieFile) -> None:
         """Toglie un film dall'elenco (file eliminato)."""
         try:
@@ -139,6 +148,10 @@ class MovieModel(QAbstractTableModel):
         if role == POSTER_ROLE:
             return self.poster_pixmap(movie)
         if role == Qt.ItemDataRole.DisplayRole:
+            if col == 0 and movie.kind == "episode":
+                code = movie.episode.code if movie.episode and movie.episode.code else "episodio"
+                text = f"📺 {movie.display_title()}  ·  {code}"
+                return text + (f"  ·  {movie.episode_title}" if movie.episode_title else "")
             if col == 0:
                 year = movie.display_year()
                 text = f"{movie.display_title()} ({year})" if year else movie.display_title()
@@ -223,7 +236,7 @@ _QUALITY_RANK = {"4K": 4, "1080p": 3, "720p": 2, "SD": 1}
 # Ordinamenti: chiave crescente; per "recenti", voto, qualità si inverte nel proxy
 SORTS = {
     "title": lambda m: m.display_title().lower(),
-    "added": lambda m: -(m.added or 0),
+    "added": lambda m: -max([m.added or 0] + [e.added or 0 for e in m.series_group]),
     "year_desc": lambda m: -(m.display_year() or 0),
     "year_asc": lambda m: m.display_year() or 9999,
     "vote": lambda m: -(m.match.vote if m.match else 0),
@@ -239,6 +252,9 @@ class MovieFilter(QSortFilterProxyModel):
         self.genre = ""
         self.director = ""
         self.quality = ""  # "" | 4K | 1080p | 720p | SD | noita | unknown
+        self.content = ""  # "" tutto | "film" | "tv"
+        # Locandine e Home: una scheda per serie (il primo episodio); l'Elenco mostra ogni file
+        self.cards = True
         self.sort_mode = "column"  # "column" = clic sull'intestazione dell'elenco
         self.saga_ids: set[int] = set()  # saghe con almeno 2 film (filtro «Saghe»)
         self.period = ""  # "" tutti | "d1990" decennio | "y1994" anno | "none" anno sconosciuto
@@ -246,7 +262,10 @@ class MovieFilter(QSortFilterProxyModel):
         self.setSortCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
 
     def set_filters(self, text: str | None = None, genre: str | None = None, status: str | None = None,
-                    director: str | None = None, period: str | None = None, quality: str | None = None) -> None:
+                    director: str | None = None, period: str | None = None, quality: str | None = None,
+                    content: str | None = None) -> None:
+        if content is not None:
+            self.content = content
         if quality is not None:
             self.quality = quality
         if period is not None:
@@ -263,6 +282,12 @@ class MovieFilter(QSortFilterProxyModel):
 
     def filterAcceptsRow(self, row, parent) -> bool:  # noqa: N802
         movie: MovieFile = self.sourceModel().movies[row]
+        if self.cards and movie.kind == "episode" and movie.series_group and not movie.series_rep:
+            return False
+        if self.content == "film" and movie.kind != "film":
+            return False
+        if self.content == "tv" and movie.kind != "episode":
+            return False
         if self.status == "matched" and (movie.needs_review or movie.status == "Ricerca…"):
             return False
         if self.status == "unmatched" and not movie.needs_review:

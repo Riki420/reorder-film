@@ -158,22 +158,25 @@ class SettingsDialog(QDialog):
 class ManualSearchDialog(QDialog):
     """Permette di correggere a mano il film associato a un file."""
 
-    def __init__(self, movie: MovieFile, client: TMDbClient, loader: PosterLoader, parent: QWidget | None = None):
+    def __init__(self, movie: MovieFile, client: TMDbClient, loader: PosterLoader, parent: QWidget | None = None,
+                 media: str = "movie"):
         super().__init__(parent)
         self.movie = movie
         self.client = client
+        self.media = media
+        noun = "la serie" if media == "tv" else "il film"
         self.loader = loader
         self.chosen: MovieMatch | None = None
         self.cleared = False
         self._worker: CallWorker | None = None
         self._results: list[MovieMatch] = []
-        self.setWindowTitle("Cerca il film")
+        self.setWindowTitle(f"Cerca {noun}")
         self.resize(760, 600)
 
         lay = QVBoxLayout(self)
         lay.setContentsMargins(24, 20, 24, 20)
         lay.setSpacing(12)
-        t = QLabel("Cerca il film giusto")
+        t = QLabel(f"Cerca {noun} giust{'a' if media == 'tv' else 'o'}")
         t.setFont(theme.display_font(22))
         lay.addWidget(t)
         f = QLabel(f"File: {movie.path.name}")
@@ -183,7 +186,7 @@ class ManualSearchDialog(QDialog):
 
         row = QHBoxLayout()
         self.query = QLineEdit(movie.parsed.title)
-        self.query.setPlaceholderText("Titolo del film")
+        self.query.setPlaceholderText("Titolo della serie" if media == "tv" else "Titolo del film")
         self.query.returnPressed.connect(self._search)
         self.year = QSpinBox()
         self.year.setRange(0, 2100)
@@ -241,7 +244,8 @@ class ManualSearchDialog(QDialog):
         self.status.setText("Ricerca…")
         self.results.clear()
         client = self.client
-        self._worker = CallWorker(lambda: client.search(q, year) or (client.search(q) if year else []))
+        search = client.search_tv if self.media == "tv" else client.search
+        self._worker = CallWorker(lambda: search(q, year) or (search(q) if year else []))
         self._worker.result.connect(self._show)
         self._worker.error.connect(self._on_error)
         start_thread(self._worker)

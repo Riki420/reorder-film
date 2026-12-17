@@ -22,6 +22,7 @@ import os
 import sqlite3
 import sys
 import hashlib
+import shutil
 import threading
 import time
 import uuid
@@ -31,7 +32,7 @@ from typing import Iterable
 
 from .config import app_data_dir
 
-from .organizer import MovieFile
+from .organizer import FILM_DIR, MovieFile
 from .tmdb import CACHE_MAX_AGE, MovieMatch
 
 _log = logging.getLogger(__name__)
@@ -89,6 +90,12 @@ def _hide(path: Path) -> None:
             pass
 
 
+def db_id(match: MovieMatch) -> int:
+    """Film e serie hanno numerazioni separate su TMDb: nell'archivio le serie sono
+    salvate con l'ID negativo, così Breaking Bad (serie 1396) non si confonde con il film 1396."""
+    return -match.tmdb_id if match.is_tv else match.tmdb_id
+
+
 class Library:
     def __init__(self, root: Path):
         self.root = root
@@ -108,10 +115,13 @@ class Library:
             return True
         try:
             created = not self.dir.exists()
+            new_db = not (self.dir / DB_NAME).exists()
             self.posters.mkdir(parents=True, exist_ok=True)
             if created:
                 _hide(self.dir)
             conn = self._connect()
+            if new_db:
+                self._migrate_from_film_folder(conn)
             conn.execute("INSERT OR IGNORE INTO meta VALUES ('schema', ?)", (str(SCHEMA_VERSION),))
             # Impronta della collezione: lega le copie di sicurezza a questo disco
             conn.execute("INSERT OR IGNORE INTO meta VALUES ('collection_id', ?)", (uuid.uuid4().hex,))
@@ -123,6 +133,40 @@ class Library:
             return False
         self.purge_expired()
         return True
+
+    def _migrate_from_film_folder(self, conn: sqlite3.Connection) -> None:
+        """Prima della 3.0 l'archivio stava nella cartella dei film (E:\\Film). Ora la
+        collezione è la cartella che contiene «Film» e «Serie TV» (E:\\): si portano
+        qui i dati, con i percorsi aggiornati, e anche le locandine."""
+        old_dir = self.root / FILM_DIR / LIBRARY_DIR
+        old_db = old_dir / DB_NAME
+        if not old_db.is_file():
+            return
+        try:
+            with sqlite3.connect(str(old_db)) as old:
+                meta = old.execute("SELECT k, v FROM meta").fetchall()
+                films = old.execute("SELECT key, path, size, tmdb_id, manual_title, manual_year, manual_genre, "
+                                    "updated FROM film").fetchall()
+                tmdb = old.execute("SELECT tmdb_id, data, fetched FROM tmdb").fetchall()
+                try:
+                    media = old.execute("SELECT mkey, data FROM media").fetchall()
+                except sqlite3.Error:
+                    media = []
+            old.close()
+            prefix = FILM_DIR + "/"
+            conn.executemany("INSERT OR REPLACE INTO meta VALUES (?, ?)", meta)
+            conn.executemany("INSERT OR REPLACE INTO film VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                             [((prefix + k).lower(), prefix + p, *rest) for k, p, *rest in films])
+            conn.executemany("INSERT OR REPLACE INTO tmdb VALUES (?, ?, ?)", tmdb)
+            conn.executemany("INSERT OR REPLACE INTO media VALUES (?, ?)", media)
+            conn.commit()
+            for poster in (old_dir / "posters").glob("*"):
+                dest = self.posters / poster.name
+                if not dest.exists():
+                    shutil.copy2(poster, dest)
+            _log.warning("Archivio trasferito da %s (%d film)", old_dir, len(films))
+        except (sqlite3.Error, OSError) as exc:
+            _log.warning("Trasferimento dell'archivio da %s non riuscito: %s", old_dir, exc)
 
     def _connect(self) -> sqlite3.Connection:
         path = self.dir / DB_NAME
@@ -374,12 +418,12 @@ class Library:
             current.add(rel.lower())
             if not (m.match or m.is_manual):
                 continue
-            rows.append((rel.lower(), rel, m.size, m.match.tmdb_id if m.match else None,
+            rows.append((rel.lower(), rel, m.size, db_id(m.match) if m.match else None,
                          m.manual_title, m.manual_year, m.manual_genre, now))
             if m.match:
                 fetched = m.match.fetched or now
                 data = {k: v for k, v in m.match.to_dict().items() if k != "fetched"}
-                tmdb_rows.append((m.match.tmdb_id, json.dumps(data, ensure_ascii=False), fetched))
+                tmdb_rows.append((db_id(m.match), json.dumps(data, ensure_ascii=False), fetched))
 
         def write(c: sqlite3.Connection):
             # Le voci rimaste al vecchio percorso dopo uno spostamento

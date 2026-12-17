@@ -14,7 +14,8 @@ from typing import Callable, Iterable
 
 from .config import app_data_dir, undo_dir
 from .parser import (
-    SIDECAR_EXTENSIONS, VIDEO_EXTENSIONS, ParsedName, is_tv_episode, parse_filename, safe_filename, title_has_part,
+    SIDECAR_EXTENSIONS, VIDEO_EXTENSIONS, EpisodeInfo, ParsedName, is_tv_episode, parse_episode, parse_filename,
+    safe_filename, title_has_part,
 )
 from .tmdb import MovieMatch
 from .videoinfo import VideoInfo, media_key
@@ -22,6 +23,9 @@ from .videoinfo import VideoInfo, media_key
 _log = logging.getLogger(__name__)
 
 UNMATCHED_FOLDER = "Da verificare"
+# Le due cartelle principali della collezione
+FILM_DIR = "Film"
+SERIES_DIR = "Serie TV"
 # Analizzato senza internet e mai riconosciuto prima: resta dov'è finché non si torna online
 OFFLINE_STATUS = "Offline"
 SAMPLE_MAX_BYTES = 150 * 1024 * 1024
@@ -44,6 +48,13 @@ class MovieFile:
     has_sibling_part: bool = False
     # Quante copie dello stesso film ci sono nella collezione (2+ = doppione)
     copies: int = 1
+    # "film" oppure "episode" (episodio di una serie TV: match è la serie)
+    kind: str = "film"
+    episode: EpisodeInfo | None = None
+    episode_title: str | None = None  # titolo italiano da TMDb (None = non noto)
+    # Nell'app una serie è una sola locandina: quella del primo episodio ("rappresentante")
+    series_rep: bool = False
+    series_group: list = field(default_factory=list, repr=False, compare=False)
     # Dal file: quando è arrivato sul disco, data di modifica, qualità/durata/lingue
     added: float = 0.0
     mtime: float = 0.0
@@ -115,16 +126,36 @@ def _is_sample(path: Path) -> bool:
     return False
 
 
+def is_collection_root(root: Path) -> bool:
+    """La cartella contiene già «Film» o «Serie TV»: è la radice della collezione."""
+    try:
+        return (root / FILM_DIR).is_dir() or (root / SERIES_DIR).is_dir()
+    except OSError:
+        return False
+
+
+def _walk(root: Path, recursive: bool):
+    """Le cartelle da esaminare. Nella radice di una collezione (per esempio un intero
+    disco con «Film» e «Serie TV») solo quelle due più i file sciolti nella radice:
+    le altre cartelle del disco (programmi, giochi…) non si toccano."""
+    if not recursive:
+        yield str(root), [], [e.name for e in os.scandir(root) if e.is_file()]
+        return
+    if not is_collection_root(root):
+        yield from os.walk(root)
+        return
+    yield str(root), [], [e.name for e in os.scandir(root) if e.is_file()]
+    for name in (FILM_DIR, SERIES_DIR):
+        if (root / name).is_dir():
+            yield from os.walk(root / name)
+
+
 def scan_folder(root: Path, recursive: bool = True, should_stop: Callable[[], bool] = lambda: False,
                 episodes: list[Path] | None = None) -> list[MovieFile]:
-    """I film della cartella. Gli episodi di serie TV non sono film: restano fuori
-    (e quindi intatti) e, se si passa una lista in `episodes`, vi vengono elencati."""
+    """Film ed episodi di serie TV della cartella. Se si passa una lista in `episodes`,
+    vi vengono elencati gli episodi trovati."""
     movies: list[MovieFile] = []
-    walker: Iterable = (
-        os.walk(root) if recursive
-        else [(str(root), [], [e.name for e in os.scandir(root) if e.is_file()])]
-    )
-    for dirpath, dirnames, filenames in walker:
+    for dirpath, dirnames, filenames in _walk(root, recursive):
         if should_stop():
             break
         # Le cartelle nascoste/di sistema non ci interessano
@@ -142,11 +173,14 @@ def scan_folder(root: Path, recursive: bool = True, should_stop: Callable[[], bo
             path = directory / fname
             if _is_sample(path):
                 continue
-            if is_tv_episode(path, root):
+            info = parse_episode(path, root)
+            if info is not None:
                 if episodes is not None:
                     episodes.append(path)
-                continue
-            movie = MovieFile(path=path, parsed=parse_filename(path.stem))
+                movie = MovieFile(path=path, parsed=ParsedName(title=info.series, year=info.year, part=None),
+                                  kind="episode", episode=info)
+            else:
+                movie = MovieFile(path=path, parsed=parse_filename(path.stem))
             try:
                 st = path.stat()
                 # su Windows st_ctime è la data di creazione: quando il file è stato copiato qui
@@ -295,7 +329,7 @@ def _sagas(movies: list[MovieFile]) -> dict[int, tuple[str, str]]:
     """
     groups: dict[int, list[MovieFile]] = {}
     for m in movies:
-        if m.match and m.match.collection_id and m.match.collection:
+        if m.kind == "film" and m.match and m.match.collection_id and m.match.collection:
             groups.setdefault(m.match.collection_id, []).append(m)
     result: dict[int, tuple[str, str]] = {}
     for cid, members in groups.items():
@@ -307,6 +341,79 @@ def _sagas(movies: list[MovieFile]) -> dict[int, tuple[str, str]]:
                  or "Altro")
         result[cid] = (safe_filename(genre), saga_folder_name(members[0].match.collection))
     return result
+
+
+def _plan_film(movie: MovieFile, root: Path, rename: bool, organize: bool, unmatched_folder: bool,
+               known: set[str], sagas: dict) -> tuple[Path, str]:
+    """Film: <radice>\\Film\\<Genere>[\\<Saga>][\\<Titolo (Anno)> se in più file]\\Titolo (Anno).ext"""
+    films = root / FILM_DIR
+    do_rename = rename and movie.identified
+    base = new_base_name(movie) if do_rename else movie.path.stem
+    genre = movie.genre()
+    parent = movie.path.parent
+    already_sorted = parent.parent in (root, films) and parent.name.lower() in known
+    saga = sagas.get(movie.match.collection_id) if movie.match and movie.match.collection_id else None
+    if not organize:
+        folder = parent
+    elif saga:
+        folder = films / saga[0] / saga[1]
+    elif genre:
+        folder = films / safe_filename(genre)
+    elif movie.identified:
+        folder = films / "Altro"
+    elif already_sorted:
+        folder = parent
+    elif unmatched_folder:
+        folder = films / UNMATCHED_FOLDER
+    else:
+        folder = parent
+    # Film diviso in più file: tutti i pezzi in una cartella propria
+    # (Fantascienza\Avatar (2009)\Avatar (2009) - CD1.avi, … - CD2.avi)
+    if split_part(movie) and movie.identified:
+        own_folder = film_name(movie)
+        if folder.name.lower() != own_folder.lower():
+            folder = folder / own_folder
+    return folder, base
+
+
+_GENERIC_EPISODE_TITLE = re.compile(r"^(?:episodio|episode|puntata)\s*\d+$", re.IGNORECASE)
+
+
+def season_folder_name(season: int) -> str:
+    return "Speciali" if season == 0 else f"Stagione {season:02d}"
+
+
+def episode_base_name(movie: MovieFile) -> str | None:
+    """"Breaking Bad - S01E01 - Questione di chimica"; None se mancano i numeri."""
+    info = movie.episode
+    if info is None or not info.code:
+        return None
+    base = f"{movie.display_title()} - {info.code}"
+    title = (movie.episode_title or "").strip()
+    if title and not _GENERIC_EPISODE_TITLE.match(title):
+        base += f" - {title}"
+    name = safe_filename(base)
+    return name[:150].rstrip(" .-") if len(name) > 150 else name
+
+
+def _plan_episode(movie: MovieFile, root: Path, rename: bool, organize: bool) -> tuple[Path, str] | None:
+    """Episodio: <radice>\\Serie TV\\<Genere>\\<Serie (Anno)>\\Stagione 01\\Serie - S01E01 - Titolo.ext"""
+    info = movie.episode
+    if info is None or info.season is None or not info.episodes or not movie.identified:
+        return None
+    base = movie.path.stem
+    if rename:
+        wanted = episode_base_name(movie)
+        current = movie.path.stem
+        # Titolo dell'episodio non noto (per esempio offline): non si toglie quello già nel nome
+        if movie.episode_title is None and current.lower().startswith(f"{movie.display_title()} - {info.code}".lower()):
+            wanted = current
+        base = wanted or base
+    if not organize:
+        return movie.path.parent, base
+    genre = movie.genre() or "Altro"
+    show = film_name(movie)
+    return root / SERIES_DIR / safe_filename(genre) / show / season_folder_name(info.season), base
 
 
 def plan(
@@ -340,37 +447,16 @@ def plan(
         movie.target = None
         if not movie.selected or (movie.status == OFFLINE_STATUS and not movie.is_manual):
             continue
-        if is_tv_episode(movie.path, root):  # per sicurezza: una serie TV non si tocca mai
-            continue
+        if movie.kind == "episode" or is_tv_episode(movie.path, root):
+            planned = _plan_episode(movie, root, rename, organize)
+            if planned is None:
+                continue  # serie non riconosciuta o numeri mancanti: resta dov'è
+            folder, base = planned
+        else:
+            folder, base = _plan_film(movie, root, rename, organize, unmatched_folder, known, sagas)
+
 
         do_rename = rename and movie.identified
-        base = new_base_name(movie) if do_rename else movie.path.stem
-
-        genre = movie.genre()
-        already_sorted = movie.path.parent.parent == root and movie.path.parent.name.lower() in known
-        saga = sagas.get(movie.match.collection_id) if movie.match and movie.match.collection_id else None
-        if not organize:
-            folder = movie.path.parent
-        elif saga:
-            folder = root / saga[0] / saga[1]
-        elif genre:
-            folder = root / safe_filename(genre)
-        elif movie.identified:
-            folder = root / "Altro"
-        elif already_sorted:
-            folder = movie.path.parent
-        elif unmatched_folder:
-            folder = root / UNMATCHED_FOLDER
-        else:
-            folder = movie.path.parent
-
-        # Film diviso in più file: tutti i pezzi in una cartella propria
-        # (Fantascienza\Avatar (2009)\Avatar (2009) - CD1.avi, … - CD2.avi)
-        if split_part(movie) and movie.identified:
-            own_folder = film_name(movie)
-            if folder.name.lower() != own_folder.lower():
-                folder = folder / own_folder
-
         ext = movie.path.suffix.lower() if do_rename else movie.path.suffix
         candidate = folder / f"{base}{ext}"
         counter = 2
@@ -538,7 +624,13 @@ def mark_duplicates(movies: list[MovieFile]) -> int:
     groups: dict[tuple, list[MovieFile]] = {}
     for m in movies:
         m.copies = 1
-        if m.match:
+        if m.kind == "episode":
+            # lo stesso episodio della stessa serie
+            if not (m.episode and m.episode.code):
+                continue
+            show = ("tv", m.match.tmdb_id) if m.match else ("serie", m.display_title().lower())
+            key = (*show, m.episode.season, tuple(m.episode.episodes))
+        elif m.match:
             key = ("tmdb", m.match.tmdb_id)
         elif m.manual_title:
             key = ("manuale", m.manual_title.strip().lower(), m.manual_year)
@@ -567,6 +659,10 @@ def duplicates_of(movie: MovieFile, movies: list[MovieFile]) -> list[MovieFile]:
     """Gli altri file dello stesso film (per mostrarli nella scheda)."""
     if movie.copies < 2:
         return []
+    if movie.kind == "episode":
+        code = movie.episode.code if movie.episode else None
+        return [m for m in movies if m is not movie and m.kind == "episode" and m.episode
+                and m.episode.code == code and m.display_title().lower() == movie.display_title().lower()]
     def same(m: MovieFile) -> bool:
         if movie.match and m.match:
             return m.match.tmdb_id == movie.match.tmdb_id
@@ -751,10 +847,69 @@ def undo(log_path: Path, progress: Callable[[int, int], None] | None = None) -> 
         if progress:
             progress(i, len(moves))
     for d in sorted(touched_dirs, key=lambda p: len(p.parts), reverse=True):
-        try:
-            if d.exists() and d != root and not any(d.iterdir()):
-                d.rmdir()
-        except OSError:
-            pass
+        _remove_empty_dirs(d, root)  # anche «Film\\Thriller» e poi «Film», se rimaste vuote
     log_path.rename(log_path.with_suffix(".done"))
     return restored, errors
+
+
+# ------------------------------------------------------------------ Serie TV
+def series_key(movie: MovieFile):
+    """Chiave della serie di un episodio (None per i film)."""
+    if movie.kind != "episode":
+        return None
+    if movie.match:
+        return ("tv", movie.match.tmdb_id)
+    return ("serie", (movie.manual_title or movie.parsed.title or str(movie.path.parent)).strip().lower())
+
+
+def mark_series(movies: list[MovieFile]) -> dict:
+    """Raggruppa gli episodi per serie: ognuno conosce il suo gruppo e il primo episodio
+    (per stagione ed episodio) fa da locandina della serie."""
+    groups: dict = {}
+    for m in movies:
+        m.series_rep = False
+        m.series_group = []
+        key = series_key(m)
+        if key is not None:
+            groups.setdefault(key, []).append(m)
+
+    def order(m: MovieFile):
+        e = m.episode
+        return (e.season if e and e.season is not None else 999, e.episodes[0] if e and e.episodes else 999,
+                m.path.name.lower())
+
+    for members in groups.values():
+        members.sort(key=order)
+        members[0].series_rep = True
+        for m in members:
+            m.series_group = members
+    return groups
+
+
+def season_summary(group: list[MovieFile], today: str | None = None) -> list[dict]:
+    """Per ogni stagione: episodi presenti, episodi usciti secondo TMDb e quelli che mancano.
+
+    [{"season": 1, "present": [1, 2, 3], "total": 7, "missing": [4, 5, 6, 7]}, ...]
+    Le stagioni di cui non c'è nessun episodio compaiono con present = [].
+    """
+    today = today or time.strftime("%Y-%m-%d")
+    present: dict[int, set[int]] = {}
+    for m in group:
+        if m.episode and m.episode.season is not None:
+            present.setdefault(m.episode.season, set()).update(m.episode.episodes)
+    show = group[0].match if group and group[0].match else None
+    listings = (show.seasons or {}) if show else {}
+    counts = (show.season_counts or {}) if show else {}
+    seasons = set(present) | {int(s) for s in counts if int(s) > 0}
+    result = []
+    for season in sorted(seasons):
+        listing = listings.get(str(season))
+        if listing is not None:
+            aired = [num for num, _name, date in listing if date and date <= today]
+        else:
+            aired = list(range(1, int(counts.get(str(season), 0)) + 1))
+        have = sorted(present.get(season, set()))
+        missing = [n for n in aired if n not in present.get(season, set())]
+        result.append({"season": season, "present": have, "total": len(aired) or len(have), "missing": missing})
+    return result
+
