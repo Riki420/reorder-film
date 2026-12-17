@@ -1,0 +1,22 @@
+# Prodotti della compilazione (si rigenerano con build.ps1)
+build/
+dist/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# Editor e sistema
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+
+# Dati locali: mai nel repository
+*.log
+*.db
+.reorderfilm/
+config.json

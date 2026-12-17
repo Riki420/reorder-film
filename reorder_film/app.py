@@ -1,0 +1,118 @@
+"""Avvio dell'applicazione."""
+
+from __future__ import annotations
+
+import faulthandler
+import logging
+import sys
+import threading
+import time
+import traceback
+from pathlib import Path
+
+from PySide6.QtCore import Qt, QtMsgType, qInstallMessageHandler
+from PySide6.QtGui import QFont
+from PySide6.QtWidgets import QApplication, QMessageBox
+
+from . import APP_NAME, APP_VERSION
+from .config import app_data_dir
+from .gui import theme
+from .gui.main_window import MainWindow
+from .gui.widgets import app_icon
+
+CHECK_SVG = (
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18">'
+    '<path d="M4 9.5l3.2 3.2L14 5.8" fill="none" stroke="#1a1204" stroke-width="2.4" '
+    'stroke-linecap="round" stroke-linejoin="round"/></svg>'
+)
+
+
+ARROW_SVG = (
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 12">'
+    f'<path d="M2.5 4.5L6 8l3.5-3.5" fill="none" stroke="{theme.GOLD}" stroke-width="1.8" '
+    'stroke-linecap="round" stroke-linejoin="round"/></svg>'
+)
+
+
+def _stylesheet() -> str:
+    check = app_data_dir() / "check.svg"
+    arrow = app_data_dir() / "arrow.svg"
+    check.write_text(CHECK_SVG, encoding="utf-8")
+    arrow.write_text(ARROW_SVG, encoding="utf-8")
+    return theme.STYLESHEET.replace("__CHECK__", check.as_posix()).replace("__ARROW__", arrow.as_posix())
+
+
+_last_dialog = 0.0
+
+
+def _setup_crash_log() -> Path:
+    """Scrive errori Python, avvisi di Qt e crash nativi in %APPDATA%\\ReorderFilm\\errori.log."""
+    path = app_data_dir() / "errori.log"
+    try:
+        if path.exists() and path.stat().st_size > 2 * 1024 * 1024:
+            path.replace(path.with_suffix(".old.log"))
+    except OSError:
+        pass
+    log_file = open(path, "a", encoding="utf-8", buffering=1)  # noqa: SIM115 - resta aperto per tutta l'esecuzione
+    log_file.write(f"\n===== Avvio {APP_NAME} {APP_VERSION} - {time.strftime('%Y-%m-%d %H:%M:%S')} =====\n")
+    faulthandler.enable(log_file)
+    # Nell'.exe senza console stdout/stderr non esistono: li mandiamo al registro
+    if sys.stderr is None:
+        sys.stderr = log_file
+    if sys.stdout is None:
+        sys.stdout = log_file
+    logging.basicConfig(stream=log_file, level=logging.WARNING,
+                        format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+
+    def excepthook(exc_type, exc, tb) -> None:
+        global _last_dialog
+        text = "".join(traceback.format_exception(exc_type, exc, tb))
+        log_file.write(f"{time.strftime('%H:%M:%S')} ERRORE NON GESTITO\n{text}\n")
+        app = QApplication.instance()
+        if app and threading.current_thread() is threading.main_thread() and time.time() - _last_dialog > 10:
+            _last_dialog = time.time()
+            QMessageBox.warning(
+                None, APP_NAME,
+                f"Si è verificato un errore imprevisto, ma puoi continuare a lavorare.\n\n{exc}\n\n"
+                f"I dettagli sono stati salvati in:\n{path}",
+            )
+
+    def thread_hook(args) -> None:
+        text = "".join(traceback.format_exception(args.exc_type, args.exc_value, args.exc_traceback))
+        log_file.write(f"{time.strftime('%H:%M:%S')} ERRORE NEL THREAD {args.thread.name if args.thread else ''}\n{text}\n")
+
+    def qt_handler(mode, _context, message) -> None:
+        if mode in (QtMsgType.QtWarningMsg, QtMsgType.QtCriticalMsg, QtMsgType.QtFatalMsg):
+            log_file.write(f"{time.strftime('%H:%M:%S')} Qt: {message}\n")
+            log_file.flush()
+
+    sys.excepthook = excepthook
+    threading.excepthook = thread_hook
+    qInstallMessageHandler(qt_handler)
+    return path
+
+
+def main() -> int:
+    _setup_crash_log()
+    if sys.platform == "win32":
+        # Icona corretta nella barra delle applicazioni
+        try:
+            import ctypes
+
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("ReorderFilm.App")
+        except (AttributeError, OSError):
+            pass
+
+    QApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
+    app = QApplication(sys.argv)
+    app.setApplicationName(APP_NAME)
+    app.setStyle("Fusion")
+    font = QFont("Segoe UI")
+    font.setPointSize(10)
+    app.setFont(font)
+    app.setWindowIcon(app_icon())
+    app.setStyleSheet(_stylesheet())
+
+    window = MainWindow()
+    window.show()
+    return app.exec()

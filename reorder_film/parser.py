@@ -1,0 +1,283 @@
+"""Estrae titolo, anno e parte (CD1/CD2) da nomi di file "sporchi"."""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+
+VIDEO_EXTENSIONS = {
+    ".mkv", ".mp4", ".avi", ".m4v", ".mov", ".wmv", ".mpg", ".mpeg",
+    ".ts", ".m2ts", ".divx", ".xvid", ".flv", ".webm", ".ogm", ".vob", ".iso",
+}
+
+# File che seguono il film quando viene rinominato/spostato (stesso nome base).
+SIDECAR_EXTENSIONS = {".srt", ".sub", ".idx", ".ass", ".ssa", ".vtt", ".smi", ".nfo"}
+
+# Parole che indicano l'inizio della "spazzatura" tecnica nel nome.
+JUNK_WORDS = {
+    # risoluzione / sorgente
+    "480p", "576p", "720p", "1080p", "1080i", "2160p", "4k", "uhd", "fhd", "hd", "sd",
+    "bluray", "blu", "bdrip", "brrip", "bdremux", "remux", "bd", "bdmux", "dvdrip",
+    "dvdscr", "dvd", "dvd5", "dvd9", "dvdmux", "webrip", "webdl", "web", "webmux",
+    "hdtv", "hdrip", "tvrip", "satrip", "dtt", "dttrip", "cam", "camrip", "ts", "tc",
+    "telesync", "screener", "scr", "r5", "hdcam", "hdts", "vhsrip",
+    "amzn", "nf", "dsnp", "hmax", "atvp", "now", "netflix", "amazon", "disney",
+    # codec video / audio
+    "x264", "x265", "h264", "h265", "hevc", "avc", "xvid", "divx", "av1", "vp9",
+    "10bit", "8bit", "hdr", "hdr10", "dv", "dovi", "sdr",
+    "ac3", "eac3", "dd", "dd5", "ddp", "ddp5", "dts", "dtshd", "truehd", "atmos",
+    "aac", "mp3", "flac", "lpcm", "opus", "5", "51", "71", "2ch", "6ch",
+    # lingua / sottotitoli
+    "ita", "italian", "italiano", "eng", "english", "multi", "multisub", "dual",
+    "dub", "dubbed", "sub", "subs", "subbed", "subita", "sottotitoli", "audio",
+    "md", "ld", "line", "mic", "ac3ita", "ita-eng", "itaeng", "spa", "fre", "ger",
+    # versione / varie
+    "extended", "uncut", "unrated", "remastered", "directors", "director's",
+    "theatrical", "proper", "repack", "rerip", "internal", "limited", "complete",
+    "final", "cut", "edition", "imax", "3d", "sbs", "hsbs", "ou", "hou",
+    "rip", "mux", "upscale", "upscaled", "dl", "full", "fullhd",
+    # streaming
+    "streaming", "stream", "streamingita", "gratis",
+}
+
+# Gruppi di rilascio e tag che talvolta precedono il titolo.
+LEADING_JUNK = re.compile(
+    r"^\s*(?:"
+    r"\[[^\]]*\]"                                  # [qualunque cosa]
+    r"|\{[^}]*\}"
+    r"|(?:www\.)?[a-z0-9\-]+\.(?:com|org|net|info|me|tv|to|it|cc|ws|biz|xyz|link|club|io|co|ch|eu|la|lt|ru|site|online)\b"
+    r")\s*[-_.:]*\s*",
+    re.IGNORECASE,
+)
+
+URL_ANYWHERE = re.compile(
+    r"(?:https?://)?(?:www\.)[a-z0-9\-.]+\.[a-z]{2,6}\b|"
+    r"\b[a-z0-9\-]+\.(?:com|org|net|info|tv|to|cc|ws|biz|xyz|link|club)\b",
+    re.IGNORECASE,
+)
+
+# Siti e canali di streaming che finiscono nei nomi dei file, in qualunque posizione:
+# "altadefinizione01", "CB01", "IlGenioDelloStreaming-2", "www.cb01.uno"…
+STREAMING_SITES = (
+    "altadefinizione(?:community|01|hd)?", "altastreaming", "cb01", "cineblog(?:01)?", "eurostreaming",
+    "filmsenzalimiti", "filmpertutti", "guardaserie", "guardarefilm", "ilgeniodellostreaming",
+    "streamingcommunity", "piratestreaming", "casacinema", "cinemalibero", "tantifilm", "ilcorsaronero",
+    "corsaronero", "tntvillage", "netfluz[a-z]*", "italiafilm", "filmstreaming", "streamingita",
+    "toonitalia", "animeworld", "animesaturn", "cineblog01", "mondoserie", "seriehd", "guardafilm",
+    "altadefinizioneclick", "filmgratis", "ilmegashow", "piratebay", "ilcinemaonline",
+)
+_TLD = "com|org|net|info|tv|to|cc|ws|biz|xyz|link|club|io|co|it|me|uno|cloud|online|site|live|fun|one|top|vip|click|blog|zone|world|store|lol|nl|sx|bz|art|best|life|cafe|rest|shop|tech|space|website"
+STREAMING_RE = re.compile(
+    rf"(?<![A-Za-z0-9])@?(?:www\.)?(?:{'|'.join(STREAMING_SITES)})\d*(?:\.(?:{_TLD}))*(?:[-_]\d+)?(?![A-Za-z0-9])",
+    re.IGNORECASE,
+)
+
+YEAR_RE = re.compile(r"(?<![0-9])(19[1-9][0-9]|20[0-4][0-9])(?![0-9])")
+PART_RE = re.compile(
+    r"(?:^|[\s._\-\[(])(cd|dvd|disc|disk|part|pt|parte)[\s._\-]?([1-9])(?=$|[\s._\-\])])",
+    re.IGNORECASE,
+)
+# CD/DVD/Disc indicano sempre un pezzo di file; Part/Parte/Pt possono invece far parte
+# del titolo ("Harry Potter e i Doni della Morte - Parte 1", "Dune - Parte due")
+DISC_WORDS = {"cd", "dvd", "disc", "disk"}
+
+_PART_WORDS = {
+    1: ("1", "i", "uno", "one", "primo", "prima"),
+    2: ("2", "ii", "due", "two", "secondo", "seconda"),
+    3: ("3", "iii", "tre", "three", "terzo", "terza"),
+    4: ("4", "iv", "quattro", "four"),
+    5: ("5", "v", "cinque", "five"),
+}
+
+
+# Lettere camuffate da numeri e simboli ("G4rf1eld", "J@ck@ss", "$hrek"): i siti di
+# streaming lo fanno per sfuggire ai filtri. "1" può essere sia i sia l.
+_LEET = str.maketrans({"0": "o", "3": "e", "4": "a", "5": "s", "7": "t", "8": "b",
+                       "@": "a", "$": "s", "!": "i", "|": "l", "€": "e"})
+_LEET_CHARS = set("013457 8@$!|€".replace(" ", ""))
+
+
+def _is_leet_word(word: str) -> bool:
+    return any(c.isalpha() for c in word) and any(c in _LEET_CHARS for c in word)
+
+
+def deleet_variants(title: str) -> list[str]:
+    """Possibili titoli veri di un titolo camuffato; lista vuota se non è camuffato.
+
+    Le parole fatte solo di cifre ("300", "2012") restano come sono.
+    """
+    words = title.split(" ")
+    if not any(_is_leet_word(w) for w in words):
+        return []
+    variants = []
+    for one in ("i", "l"):
+        fixed = [w.translate(_LEET).replace("1", one) if _is_leet_word(w) else w for w in words]
+        text = " ".join(fixed)
+        if text not in variants:
+            variants.append(text)
+        if not any("1" in w for w in words if _is_leet_word(w)):
+            break
+    return [_tidy_title(v) for v in variants]
+
+
+def title_has_part(title: str, part: int) -> bool:
+    """Il titolo di un film contiene "Parte 2", "Part II", "Volume 1", "Capitolo due"…?"""
+    words = "|".join(_PART_WORDS.get(part, (str(part),)))
+    return bool(re.search(
+        rf"\b(?:parte|part|pt|vol|volume|capitolo|chapter|atto)\.?\s*(?:{words})\b", title, re.IGNORECASE,
+    ))
+RESOLUTION_RE = re.compile(r"\b\d{3,4}[pi]\b", re.IGNORECASE)
+AUDIO_CHANNELS_RE = re.compile(r"\b[257]\.[01]\b")
+
+
+@dataclass
+class ParsedName:
+    title: str
+    year: int | None
+    part: int | None
+    # Per "Parte/Part/Pt N": il titolo con la parte inclusa. Se TMDb conosce un film con
+    # quel titolo, è un film a sé e non un pezzo di file (vedi resolve_part).
+    title_with_part: str | None = None
+
+    @property
+    def ambiguous_part(self) -> bool:
+        return self.title_with_part is not None
+
+    def as_whole_film(self) -> "ParsedName":
+        """Stesso nome, ma "Parte N" fa parte del titolo: niente "- CD1"."""
+        if self.title_with_part is None:
+            return self
+        return ParsedName(title=self.title_with_part, year=self.year, part=None)
+
+    def as_split_file(self) -> "ParsedName":
+        return ParsedName(title=self.title, year=self.year, part=self.part)
+
+    @property
+    def query(self) -> str:
+        return self.title
+
+
+def _normalize_separators(text: str) -> str:
+    # I punti tra lettere singole vengono preservati come acronimi ("S.W.A.T.", "L.A.");
+    # due lettere minuscole sono invece parole ("Harry.Potter.e.i.Doni")
+    text = re.sub(r"\b(?:[A-Za-z]\.){2,}[A-Za-z]\b|\b[A-Z]\.[A-Z]\b",
+                  lambda mm: mm.group(0).replace(".", "\x00"), text)
+    text = AUDIO_CHANNELS_RE.sub(" ", text)
+    text = re.sub(r"[._]+", " ", text)
+    text = text.replace("\x00", ".")
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def _cut_at_junk(words: list[str]) -> list[str]:
+    for i, word in enumerate(words):
+        token = re.sub(r"[^\w'\-]", "", word).lower()
+        if not token:
+            continue
+        bare = token.replace("-", "")
+        if i == 0:
+            continue  # la prima parola è sempre titolo (es. "Web", "Cam", "Dune")
+        if token in JUNK_WORDS or bare in JUNK_WORDS or RESOLUTION_RE.fullmatch(token):
+            return words[:i]
+        # gruppo di rilascio attaccato con trattino, es. "x264-SPARKS"
+        if "-" in token and token.split("-")[0] in JUNK_WORDS:
+            return words[:i]
+    return words
+
+
+def _tidy_title(title: str) -> str:
+    title = re.sub(r"[\[\](){}]", " ", title)
+    title = re.sub(r"\s+-\s*$|^\s*-\s+", "", title)
+    title = re.sub(r"\s*[-–:]+\s*$", "", title)
+    title = re.sub(r"^\s*[-–:]+\s*", "", title)
+    title = re.sub(r"\s+", " ", title).strip(" -_.,")
+    # Se tutto maiuscolo o tutto minuscolo, mettiamo in forma leggibile.
+    letters = [c for c in title if c.isalpha()]
+    if letters and (all(c.isupper() for c in letters) or all(c.islower() for c in letters)):
+        title = " ".join(
+            w if w.isdigit() or "." in w else w.capitalize() for w in title.split(" ")
+        )
+    return title
+
+
+def parse_filename(stem: str) -> ParsedName:
+    """Analizza il nome (senza estensione) e ricava titolo, anno e parte."""
+    m = PART_RE.search(stem)
+    if not m:
+        return _parse(stem, None)
+    part = int(m.group(2))
+    parsed = _parse(stem[: m.start()] + " " + stem[m.end():], part)
+    if m.group(1).lower() not in DISC_WORDS:
+        # "Parte 1": il titolo con la parte, ripulito allo stesso modo
+        whole = _parse(stem[: m.start()] + f" Parte {part} " + stem[m.end():], None)
+        if whole.title.lower() != parsed.title.lower():
+            parsed.title_with_part = whole.title
+    return parsed
+
+
+def _parse(raw: str, part: int | None) -> ParsedName:
+    stem = raw
+
+    # Tag iniziali tipo "[www.sito.com] - " o "sito.org - "
+    prev = None
+    while prev != raw:
+        prev = raw
+        raw = LEADING_JUNK.sub("", raw, count=1)
+    raw = URL_ANYWHERE.sub(" ", raw)
+    raw = STREAMING_RE.sub(" ", raw)
+
+    # Anno dentro parentesi: (2010) [2010]
+    year = None
+    bracket_year = re.search(r"[(\[]\s*(19[1-9][0-9]|20[0-4][0-9])\s*[)\]]", raw)
+    if bracket_year:
+        year = int(bracket_year.group(1))
+        title_part = raw[: bracket_year.start()]
+    else:
+        title_part = None
+
+    # Il contenuto tra quadre/graffe dopo il titolo è sempre spazzatura, come i nomi di
+    # canali e account ("@NetfluzFilm", "@CartoonAnimeITA")
+    cleaned = re.sub(r"\[[^\]]*\]|\{[^}]*\}", " ", title_part if title_part is not None else raw)
+    cleaned = re.sub(r"(?:^|(?<=[\s._\-]))@[A-Za-z][A-Za-z0-9]*", " ", cleaned)
+    text = _normalize_separators(cleaned)
+
+    if year is None:
+        # Ultimo anno plausibile non in prima posizione (per "1917", "2012"...)
+        matches = [mm for mm in YEAR_RE.finditer(text) if mm.start() > 0]
+        if matches:
+            chosen = matches[-1]
+            year = int(chosen.group(1))
+            text = text[: chosen.start()]
+
+    # Rimuove parentesi tonde residue con contenuto tecnico
+    text = re.sub(r"\(([^)]*)\)", lambda mm: " " if _is_junk_phrase(mm.group(1)) else " " + mm.group(1) + " ", text)
+    words = _cut_at_junk(text.split())
+    title = _tidy_title(" ".join(words))
+
+    if not title:
+        # Fallback: niente di riconoscibile, usiamo il nome normalizzato
+        title = _tidy_title(_normalize_separators(stem))
+
+    return ParsedName(title=title, year=year, part=part)
+
+
+def _is_junk_phrase(text: str) -> bool:
+    words = _normalize_separators(text).lower().split()
+    return bool(words) and any(w in JUNK_WORDS or RESOLUTION_RE.fullmatch(w) for w in words)
+
+
+INVALID_CHARS = re.compile(r'[<>"/\\|?*\x00-\x1f]')
+RESERVED_NAMES = {
+    "CON", "PRN", "AUX", "NUL",
+    *(f"COM{i}" for i in range(1, 10)),
+    *(f"LPT{i}" for i in range(1, 10)),
+}
+
+
+def safe_filename(name: str) -> str:
+    """Rende un nome valido su Windows."""
+    name = name.replace(":", " -").replace("’", "'")
+    name = INVALID_CHARS.sub("", name)
+    name = re.sub(r"\s+", " ", name).strip().rstrip(". ")
+    if name.upper() in RESERVED_NAMES:
+        name = f"_{name}"
+    return name or "Senza titolo"

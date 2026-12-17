@@ -1,0 +1,734 @@
+"""Scansione della cartella, piano di rinomina/spostamento, esecuzione e annullamento."""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import re
+import shutil
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Callable, Iterable
+
+from .config import app_data_dir, undo_dir
+from .parser import SIDECAR_EXTENSIONS, VIDEO_EXTENSIONS, ParsedName, parse_filename, safe_filename, title_has_part
+from .tmdb import MovieMatch
+
+_log = logging.getLogger(__name__)
+
+UNMATCHED_FOLDER = "Da verificare"
+# Analizzato senza internet e mai riconosciuto prima: resta dov'è finché non si torna online
+OFFLINE_STATUS = "Offline"
+SAMPLE_MAX_BYTES = 150 * 1024 * 1024
+
+
+@dataclass
+class MovieFile:
+    path: Path
+    parsed: ParsedName
+    sidecars: list[Path] = field(default_factory=list)
+    match: MovieMatch | None = None
+    selected: bool = True
+    status: str = "In attesa"
+    error: str | None = None
+    # scelte manuali dell'utente (titolo/anno valgono solo se TMDb non l'ha riconosciuto)
+    manual_title: str | None = None
+    manual_year: int | None = None
+    manual_genre: str | None = None
+    # "Film parte 1" e "Film parte 2" nella stessa cartella: forse un film diviso in due file
+    has_sibling_part: bool = False
+    # Quante copie dello stesso film ci sono nella collezione (2+ = doppione)
+    copies: int = 1
+    # calcolati dal piano
+    target: Path | None = None
+
+    @property
+    def size(self) -> int:
+        try:
+            return self.path.stat().st_size
+        except OSError:
+            return 0
+
+    def display_title(self) -> str:
+        if self.match:
+            return self.match.title
+        return self.manual_title or self.parsed.title
+
+    def display_year(self) -> int | None:
+        if self.match and self.match.year:
+            return self.match.year
+        if self.manual_title:
+            return self.manual_year
+        return self.parsed.year
+
+    def genre(self) -> str | None:
+        """Genere principale: decide la cartella sull'hard disk."""
+        if self.manual_genre:
+            return self.manual_genre
+        return self.match.genre if self.match else None
+
+    def genres(self) -> list[str]:
+        """I due generi del film (principale + secondario), usati dai filtri.
+
+        Il file sta solo nella cartella del principale: niente doppioni sul disco.
+        """
+        found = list(self.match.genres) if self.match else []
+        if self.manual_genre:
+            found = [self.manual_genre] + [g for g in found if g != self.manual_genre]
+        return found[:2]
+
+    @property
+    def is_manual(self) -> bool:
+        return bool(self.manual_genre or (self.manual_title and not self.match))
+
+    @property
+    def identified(self) -> bool:
+        """Sappiamo cos'è: riconosciuto da TMDb o indicato a mano."""
+        return self.match is not None or bool(self.manual_title)
+
+    @property
+    def needs_review(self) -> bool:
+        return not self.identified and not self.manual_genre and self.status in ("Non trovato", "Errore")
+
+
+# ------------------------------------------------------------------ Scansione
+def _is_sample(path: Path) -> bool:
+    name = path.stem.lower()
+    if "sample" in name or "trailer" in name:
+        try:
+            return path.stat().st_size < SAMPLE_MAX_BYTES
+        except OSError:
+            return True
+    return False
+
+
+def scan_folder(root: Path, recursive: bool = True, should_stop: Callable[[], bool] = lambda: False) -> list[MovieFile]:
+    movies: list[MovieFile] = []
+    walker: Iterable = (
+        os.walk(root) if recursive
+        else [(str(root), [], [e.name for e in os.scandir(root) if e.is_file()])]
+    )
+    for dirpath, dirnames, filenames in walker:
+        if should_stop():
+            break
+        # Le cartelle nascoste/di sistema non ci interessano
+        dirnames[:] = [d for d in dirnames if not d.startswith((".", "$")) and d.lower() != "system volume information"]
+        directory = Path(dirpath)
+        videos: dict[str, MovieFile] = {}  # stem minuscolo -> film
+        sidecar_names: list[str] = []
+        for fname in filenames:
+            ext = os.path.splitext(fname)[1].lower()
+            if ext in SIDECAR_EXTENSIONS:
+                sidecar_names.append(fname)
+                continue
+            if ext not in VIDEO_EXTENSIONS:
+                continue
+            path = directory / fname
+            if _is_sample(path):
+                continue
+            movie = MovieFile(path=path, parsed=parse_filename(path.stem))
+            videos[path.stem.lower()] = movie
+            movies.append(movie)
+        # "Film pt1" + "Film pt2" nella stessa cartella: candidati a essere un film in due file
+        by_title: dict[str, set[int]] = {}
+        for movie in videos.values():
+            if movie.parsed.ambiguous_part:
+                by_title.setdefault(movie.parsed.title.lower(), set()).add(movie.parsed.part)
+        for movie in videos.values():
+            if movie.parsed.ambiguous_part and len(by_title[movie.parsed.title.lower()]) > 1:
+                movie.has_sibling_part = True
+        # "Film.ita.srt" / "Film.forced.ita.srt" appartengono a "Film.mkv": si prova ogni
+        # prefisso del nome fino a un punto (un dizionario, non un confronto con tutti i file)
+        for fname in sidecar_names:
+            low = fname.lower()
+            cut = len(low)
+            while True:
+                cut = low.rfind(".", 0, cut)
+                if cut <= 0:
+                    break
+                owner = videos.get(low[:cut])
+                if owner is not None:
+                    owner.sidecars.append(directory / fname)
+                    break
+    movies.sort(key=lambda m: m.path.name.lower())
+    restore_manual(movies)
+    return movies
+
+
+# ------------------------------------------------------------ Scelte manuali
+def _manual_path() -> Path:
+    return app_data_dir() / "scelte_manuali.json"
+
+
+def _load_manual() -> dict[str, dict]:
+    try:
+        return json.loads(_manual_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def _save_manual(store: dict[str, dict]) -> None:
+    try:
+        _manual_path().write_text(json.dumps(store, ensure_ascii=False, indent=1), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def _manual_record(movie: MovieFile) -> dict | None:
+    if not movie.is_manual:
+        return None
+    return {"title": movie.manual_title, "year": movie.manual_year, "genre": movie.manual_genre}
+
+
+def remember_manual(movies: Iterable[MovieFile], extra_paths: dict[int, Path] | None = None) -> None:
+    """Salva (o cancella) le scelte manuali, indicizzate per percorso del file."""
+    store = _load_manual()
+    for movie in movies:
+        record = _manual_record(movie)
+        paths = [movie.path] + ([extra_paths[id(movie)]] if extra_paths and id(movie) in extra_paths else [])
+        for p in paths:
+            key = str(p).lower()
+            if record:
+                store[key] = record
+            else:
+                store.pop(key, None)
+    _save_manual(store)
+
+
+def restore_manual(movies: Iterable[MovieFile]) -> None:
+    store = _load_manual()
+    if not store:
+        return
+    for movie in movies:
+        record = store.get(str(movie.path).lower())
+        if record:
+            movie.manual_title = record.get("title")
+            movie.manual_year = record.get("year")
+            movie.manual_genre = record.get("genre")
+
+
+# ---------------------------------------------------------------------- Piano
+def _exists(path: Path) -> bool:
+    """Come Path.exists, ma un errore di accesso (disco di rete, permessi) conta come 'occupato'."""
+    try:
+        return path.exists()
+    except OSError:
+        return True
+
+
+def split_part(movie: MovieFile) -> int | None:
+    """Numero del pezzo se il film è diviso in più file, altrimenti None.
+
+    CD/DVD/Disc sono sempre pezzi di file. "Parte/Part/Pt N" lo è solo se il film
+    riconosciuto non ha quella parte nel titolo (come "Harry Potter e i Doni della
+    Morte - Parte 1") e nella stessa cartella c'è l'altro pezzo.
+    """
+    p = movie.parsed
+    if not p.part:
+        return None
+    if not p.ambiguous_part:
+        return p.part
+    if movie.match and (title_has_part(movie.match.title, p.part)
+                        or title_has_part(movie.match.original_title, p.part)):
+        return None
+    if movie.manual_title and title_has_part(movie.manual_title, p.part):
+        return None
+    return p.part if movie.has_sibling_part else None
+
+
+def film_name(movie: MovieFile) -> str:
+    """"Titolo (Anno)", valido come nome di file o cartella."""
+    title = movie.display_title()
+    year = movie.display_year()
+    return safe_filename(f"{title} ({year})" if year else title)
+
+
+def new_base_name(movie: MovieFile) -> str:
+    name = film_name(movie)
+    part = split_part(movie)
+    if part:
+        name += f" - CD{part}"
+    return safe_filename(name)
+
+
+_SAGA_SUFFIX = re.compile(r"\s*[-–:]?\s*(?:la\s+)?(?:collezione|collection|saga|trilogia)\s*$", re.IGNORECASE)
+_SAGA_PREFIX = re.compile(r"^\s*(?:collezione|saga)\s+(?:di\s+|del\s+|dei\s+)?", re.IGNORECASE)
+
+
+def saga_folder_name(name: str) -> str:
+    """"Il Signore degli Anelli - Collezione" -> "Il Signore degli Anelli"."""
+    clean = _SAGA_PREFIX.sub("", _SAGA_SUFFIX.sub("", name)).strip(" -–:")
+    return safe_filename(clean or name)
+
+
+def _sagas(movies: list[MovieFile]) -> dict[int, tuple[str, str]]:
+    """{id saga: (cartella genere, cartella saga)} per le saghe con almeno 2 film presenti.
+
+    Tutta la saga va nello stesso genere: quello scelto a mano per uno dei suoi film,
+    altrimenti quello del primo film uscito. Così una trilogia non si divide mai.
+    """
+    groups: dict[int, list[MovieFile]] = {}
+    for m in movies:
+        if m.match and m.match.collection_id and m.match.collection:
+            groups.setdefault(m.match.collection_id, []).append(m)
+    result: dict[int, tuple[str, str]] = {}
+    for cid, members in groups.items():
+        if len({m.match.tmdb_id for m in members}) < 2:
+            continue  # un solo film della saga (anche se in più file): niente cartella
+        ordered = sorted(members, key=lambda m: (m.display_year() or 9999, m.display_title().lower()))
+        genre = (next((m.manual_genre for m in ordered if m.manual_genre), None)
+                 or next((m.genre() for m in ordered if m.genre()), None)
+                 or "Altro")
+        result[cid] = (safe_filename(genre), saga_folder_name(members[0].match.collection))
+    return result
+
+
+def plan(
+    movies: list[MovieFile], root: Path, rename: bool, organize: bool, unmatched_folder: bool,
+    known_genres: set[str] | None = None, group_sagas: bool = True,
+) -> None:
+    """Calcola movie.target per ogni film selezionato, evitando collisioni.
+
+    known_genres: nomi (minuscoli) delle cartelle-genere; un film non riconosciuto che si
+    trova già in una di queste resta dov'è invece di finire in «Da verificare».
+    """
+    known = {g.lower() for g in (known_genres or set())}
+    taken: set[str] = set()
+    sources = {str(m.path).lower() for m in movies}
+    listings: dict[str, set[str] | None] = {}
+    sagas = _sagas(movies) if organize and group_sagas else {}
+
+    def occupied(candidate: Path) -> bool:
+        # Una lettura per cartella invece di un controllo su disco per ogni film
+        folder_key = str(candidate.parent).lower()
+        if folder_key not in listings:
+            try:
+                listings[folder_key] = {n.lower() for n in os.listdir(candidate.parent)}
+            except FileNotFoundError:
+                listings[folder_key] = set()
+            except OSError:
+                listings[folder_key] = None  # illeggibile: si controlla file per file
+        names = listings[folder_key]
+        return _exists(candidate) if names is None else candidate.name.lower() in names
+    for movie in movies:
+        movie.target = None
+        if not movie.selected or (movie.status == OFFLINE_STATUS and not movie.is_manual):
+            continue
+
+        do_rename = rename and movie.identified
+        base = new_base_name(movie) if do_rename else movie.path.stem
+
+        genre = movie.genre()
+        already_sorted = movie.path.parent.parent == root and movie.path.parent.name.lower() in known
+        saga = sagas.get(movie.match.collection_id) if movie.match and movie.match.collection_id else None
+        if not organize:
+            folder = movie.path.parent
+        elif saga:
+            folder = root / saga[0] / saga[1]
+        elif genre:
+            folder = root / safe_filename(genre)
+        elif movie.identified:
+            folder = root / "Altro"
+        elif already_sorted:
+            folder = movie.path.parent
+        elif unmatched_folder:
+            folder = root / UNMATCHED_FOLDER
+        else:
+            folder = movie.path.parent
+
+        # Film diviso in più file: tutti i pezzi in una cartella propria
+        # (Fantascienza\Avatar (2009)\Avatar (2009) - CD1.avi, … - CD2.avi)
+        if split_part(movie) and movie.identified:
+            own_folder = film_name(movie)
+            if folder.name.lower() != own_folder.lower():
+                folder = folder / own_folder
+
+        ext = movie.path.suffix.lower() if do_rename else movie.path.suffix
+        candidate = folder / f"{base}{ext}"
+        counter = 2
+        while True:
+            key = str(candidate).lower()
+            own = key == str(movie.path).lower()
+            conflict = key in taken or (not own and (key in sources or occupied(candidate)))
+            if not conflict:
+                break
+            candidate = folder / f"{base} [{counter}]{ext}"
+            counter += 1
+        taken.add(str(candidate).lower())
+        movie.target = candidate
+
+
+def pending_changes(movies: list[MovieFile]) -> list[MovieFile]:
+    return [m for m in movies if m.selected and m.target and str(m.target) != str(m.path)]
+
+
+# ---------------------------------------------------------------- Esecuzione
+class FileInUseError(OSError):
+    pass
+
+
+class AccessDeniedError(OSError):
+    pass
+
+
+# Testi cercati dalla finestra dei risultati per spiegare il motivo all'utente
+IN_USE_TEXT = "in uso"
+DENIED_TEXT = "accesso negato"
+
+# Errori Windows: 32/33 file aperto da un altro processo; 5 accesso negato
+_IN_USE_WINERRORS = {32, 33}
+_RETRY_DELAYS = (0.2, 0.5, 1.0, 1.5)
+
+
+def _denied(path: Path, exc: BaseException) -> AccessDeniedError:
+    return AccessDeniedError(
+        f"Windows o l'antivirus hanno negato la modifica ({DENIED_TEXT}): {path.name}"
+    )
+
+
+def _with_retry(action: Callable[[], None], path: Path) -> None:
+    """Riprova se il file è temporaneamente occupato (anteprime di Esplora file, antivirus…)."""
+    for delay in (*_RETRY_DELAYS, None):
+        try:
+            action()
+            return
+        except PermissionError as exc:
+            if delay is not None:
+                time.sleep(delay)
+                continue
+            if getattr(exc, "winerror", None) in _IN_USE_WINERRORS:
+                raise FileInUseError(
+                    f"File {IN_USE_TEXT} da un altro programma (Esplora file, lettore video…): {path.name}"
+                ) from exc
+            # Accesso negato persistente: di solito una protezione anti-ransomware
+            # (Avast, Accesso alle cartelle controllato di Windows…) o permessi mancanti
+            raise _denied(path, exc) from exc
+
+
+def _same_volume(src: Path, dst_dir: Path) -> bool:
+    try:
+        return os.stat(src).st_dev == os.stat(dst_dir).st_dev
+    except OSError:
+        return os.path.splitdrive(str(src))[0].lower() == os.path.splitdrive(str(dst_dir))[0].lower()
+
+
+def _move(src: Path, dst: Path) -> None:
+    """Sposta/rinomina src in dst.
+
+    Sullo stesso disco è SEMPRE una rinomina istantanea: mai una copia. Se il file è
+    occupato si riprova per qualche secondo e poi si rinuncia lasciandolo dov'è.
+    """
+    try:
+        dst.parent.mkdir(parents=True, exist_ok=True)
+    except PermissionError as exc:
+        raise _denied(dst.parent, exc) from exc
+    case_only = str(src).lower() == str(dst).lower()
+    if not case_only and dst.exists():
+        raise FileExistsError(f"Esiste già: {dst.name}")
+
+    if case_only:
+        # Cambia solo maiuscole/minuscole: rinomina in due passi
+        tmp = src.with_name(src.name + ".rftmp")
+        _with_retry(lambda: os.rename(src, tmp), src)
+        try:
+            os.rename(tmp, dst)
+        except OSError:
+            os.rename(tmp, src)
+            raise
+    elif _same_volume(src, dst.parent):
+        _with_retry(lambda: os.rename(src, dst), src)
+    else:
+        _copy_then_delete(src, dst)
+
+
+def _copy_then_delete(src: Path, dst: Path) -> None:
+    """Solo tra dischi diversi. Non lascia mai due copie: se l'originale non si può
+    cancellare, la copia appena fatta viene rimossa."""
+    part = dst.with_name(dst.name + ".rfpart")
+    try:
+        shutil.copy2(str(src), str(part))
+        if part.stat().st_size != src.stat().st_size:
+            raise OSError(f"Copia incompleta: {src.name}")
+        os.rename(part, dst)
+    except BaseException:
+        part.unlink(missing_ok=True)
+        raise
+    try:
+        _with_retry(lambda: os.remove(src), src)
+    except OSError:
+        dst.unlink(missing_ok=True)
+        raise
+
+
+_LANG_CODES = {
+    "it": "ita", "ita": "ita", "italian": "ita", "italiano": "ita",
+    "en": "eng", "eng": "eng", "english": "eng", "inglese": "eng",
+    "es": "spa", "spa": "spa", "spanish": "spa", "spagnolo": "spa",
+    "fr": "fre", "fre": "fre", "fra": "fre", "french": "fre", "francese": "fre",
+    "de": "ger", "ger": "ger", "deu": "ger", "german": "ger", "tedesco": "ger",
+    "pt": "por", "por": "por", "portuguese": "por", "ja": "jpn", "jpn": "jpn", "japanese": "jpn",
+}
+_SUB_FLAGS = {"forced": "forced", "forzati": "forced", "sdh": "sdh", "cc": "cc", "hi": "sdh", "default": "default"}
+
+
+def standard_sidecar_suffix(suffix: str) -> str:
+    """".ITA.Forced.SRT" -> ".ita.forced.srt": lingua (codice a 3 lettere), poi
+    forced/sdh, poi l'estensione. È il formato che Kodi, Jellyfin, VLC e i lettori
+    delle TV riconoscono da soli."""
+    parts = [p for p in suffix.split(".") if p]
+    if not parts:
+        return suffix
+    ext = parts[-1].lower()
+    langs, flags, other = [], [], []
+    for p in parts[:-1]:
+        low = p.lower().strip(" -_")
+        if low in _LANG_CODES:
+            langs.append(_LANG_CODES[low])
+        elif low in _SUB_FLAGS:
+            flags.append(_SUB_FLAGS[low])
+        elif low:
+            other.append(p)
+    tokens = list(dict.fromkeys(langs)) + list(dict.fromkeys(flags)) + other
+    return "".join(f".{t}" for t in tokens) + f".{ext}"
+
+
+def _sidecar_target(sidecar: Path, video_src: Path, video_dst: Path) -> Path:
+    # "Film.ITA.srt" -> "<nuovo nome>.ita.srt"
+    suffix = sidecar.name[len(video_src.stem):]
+    if video_src.stem != video_dst.stem:
+        suffix = standard_sidecar_suffix(suffix)
+    return video_dst.with_name(video_dst.stem + suffix)
+
+
+# ------------------------------------------------------------------- Doppioni
+def mark_duplicates(movies: list[MovieFile]) -> int:
+    """Imposta movie.copies; ritorna quanti film hanno più di una copia.
+
+    I pezzi di un film diviso (CD1 + CD2) sono una copia sola; CD1 + CD2 più un file
+    intero dello stesso film sono due copie.
+    """
+    groups: dict[tuple, list[MovieFile]] = {}
+    for m in movies:
+        m.copies = 1
+        if m.match:
+            key = ("tmdb", m.match.tmdb_id)
+        elif m.manual_title:
+            key = ("manuale", m.manual_title.strip().lower(), m.manual_year)
+        else:
+            continue
+        groups.setdefault(key, []).append(m)
+    duplicated = 0
+    for members in groups.values():
+        if len(members) < 2:
+            continue
+        whole = sum(1 for m in members if not split_part(m))
+        per_part: dict[int, int] = {}
+        for m in members:
+            part = split_part(m)
+            if part:
+                per_part[part] = per_part.get(part, 0) + 1
+        copies = whole + (max(per_part.values()) if per_part else 0)
+        if copies > 1:
+            duplicated += 1
+            for m in members:
+                m.copies = copies
+    return duplicated
+
+
+def duplicates_of(movie: MovieFile, movies: list[MovieFile]) -> list[MovieFile]:
+    """Gli altri file dello stesso film (per mostrarli nella scheda)."""
+    if movie.copies < 2:
+        return []
+    def same(m: MovieFile) -> bool:
+        if movie.match and m.match:
+            return m.match.tmdb_id == movie.match.tmdb_id
+        return (not movie.match and not m.match and bool(movie.manual_title) and m.manual_title is not None
+                and m.manual_title.strip().lower() == movie.manual_title.strip().lower()
+                and m.manual_year == movie.manual_year)
+    return [m for m in movies if m is not movie and same(m)]
+
+
+# ------------------------------------------------------- Permessi della cartella
+def check_writable(root: Path) -> str | None:
+    """Prova a creare, rinominare e cancellare un file nella cartella dei film.
+
+    Ritorna None se va tutto bene, "denied" se Windows o l'antivirus negano l'accesso,
+    "readonly" se il disco è in sola lettura.
+    """
+    probe = root / ".reorderfilm_prova.tmp"
+    moved = root / ".reorderfilm_prova2.tmp"
+    try:
+        probe.write_bytes(b"ok")
+        os.rename(probe, moved)
+        os.remove(moved)
+        return None
+    except PermissionError:
+        result = "denied"
+    except OSError as exc:
+        result = "readonly" if getattr(exc, "winerror", None) == 19 or exc.errno == 30 else "denied"
+    for p in (probe, moved):
+        try:
+            p.unlink(missing_ok=True)
+        except OSError:
+            pass
+    return result
+
+
+def _remove_empty_dirs(start: Path, stop_at: Path) -> None:
+    """Rimuove le cartelle rimaste completamente vuote (mai file)."""
+    current = start
+    try:
+        stop = stop_at.resolve()
+        while current.resolve() != stop and stop in current.resolve().parents:
+            if any(current.iterdir()):
+                break
+            current.rmdir()
+            current = current.parent
+    except OSError:
+        pass
+
+
+def _apply_moves(changes, root, record, old_paths, progress) -> None:
+    for i, movie in enumerate(changes, 1):
+        old_paths[id(movie)] = movie.path
+        src, dst = movie.path, movie.target
+        assert dst is not None
+        try:
+            _move(src, dst)
+        except OSError as exc:
+            movie.status = "Errore"
+            movie.error = str(exc)
+            _log.warning("Non spostato %s -> %s: %s", src, dst, exc)
+        else:
+            record(src, dst)
+            movie.path = dst
+            movie.status = "Fatto"
+            movie.error = None
+            # Sottotitoli: un errore qui non deve far risultare fallito il film
+            moved_sidecars = []
+            for sidecar in movie.sidecars:
+                s_dst = _sidecar_target(sidecar, src, dst)
+                try:
+                    if sidecar.exists() and not s_dst.exists():
+                        _move(sidecar, s_dst)
+                        record(sidecar, s_dst)
+                        moved_sidecars.append(s_dst)
+                    else:
+                        moved_sidecars.append(sidecar)
+                except OSError as exc:
+                    _log.warning("Sottotitolo non spostato %s: %s", sidecar, exc)
+                    moved_sidecars.append(sidecar)
+            movie.sidecars = moved_sidecars
+            if src.parent != dst.parent and src.parent != root:
+                _remove_empty_dirs(src.parent, root)
+        if progress:
+            progress(i, len(changes), movie)
+
+
+def apply(movies: list[MovieFile], root: Path, progress: Callable[[int, int, MovieFile], None] | None = None) -> Path | None:
+    """Esegue il piano. Ritorna il percorso del registro per annullare."""
+    changes = pending_changes(movies)
+    log: list[dict] = []
+    stamp = time.strftime("%Y%m%d_%H%M%S")
+    log_path = undo_dir() / f"undo_{stamp}.json"
+    n = 2
+    while log_path.exists() or log_path.with_suffix(".jsonl").exists():
+        log_path = undo_dir() / f"undo_{stamp}_{n}.json"
+        n += 1
+    # Diario: una riga per spostamento, scritta subito. Se il programma si chiudesse a
+    # metà lavoro, l'annullamento funziona lo stesso leggendo questo file.
+    journal_path = log_path.with_suffix(".jsonl")
+    journal = None
+
+    def record(src: Path, dst: Path) -> None:
+        nonlocal journal
+        entry = {"from": str(src), "to": str(dst)}
+        log.append(entry)
+        try:
+            if journal is None:
+                journal = open(journal_path, "a", encoding="utf-8")  # noqa: SIM115
+                journal.write(json.dumps({"root": str(root)}, ensure_ascii=False) + "\n")
+            journal.write(json.dumps(entry, ensure_ascii=False) + "\n")
+            journal.flush()
+        except OSError:
+            _log.exception("Diario di annullamento non scrivibile")
+
+    old_paths: dict[int, Path] = {}
+    try:
+        _apply_moves(changes, root, record, old_paths, progress)
+    finally:
+        if journal is not None:
+            journal.close()
+
+    # Le scelte manuali seguono il file: valgono sia per il nuovo percorso sia per il
+    # vecchio (utile se si annulla l'operazione e si rianalizza).
+    manual = [m for m in changes if m.is_manual]
+    if manual:
+        remember_manual(manual, old_paths)
+
+    if not log:
+        journal_path.unlink(missing_ok=True)
+        return None
+    try:
+        log_path.write_text(json.dumps({"root": str(root), "moves": log}, ensure_ascii=False, indent=1), encoding="utf-8")
+        journal_path.unlink(missing_ok=True)
+    except OSError:
+        _log.exception("Registro di annullamento non scritto: resta il diario")
+        return journal_path
+    return log_path
+
+
+def latest_undo() -> Path | None:
+    logs = [*undo_dir().glob("undo_*.json"), *undo_dir().glob("undo_*.jsonl")]
+    logs.sort(key=lambda p: p.stem)
+    return logs[-1] if logs else None
+
+
+def _read_log(log_path: Path) -> tuple[Path, list[dict]]:
+    if log_path.suffix == ".jsonl":
+        root, moves = None, []
+        for line in log_path.read_text(encoding="utf-8").splitlines():
+            try:
+                item = json.loads(line)
+            except ValueError:
+                continue  # ultima riga troncata da una chiusura improvvisa
+            if "root" in item:
+                root = Path(item["root"])
+            elif "from" in item and "to" in item:
+                moves.append(item)
+        if root is None:
+            raise ValueError("Registro di annullamento illeggibile")
+        return root, moves
+    data = json.loads(log_path.read_text(encoding="utf-8"))
+    return Path(data["root"]), data["moves"]
+
+
+def undo(log_path: Path, progress: Callable[[int, int], None] | None = None) -> tuple[int, list[str]]:
+    root, moves = _read_log(log_path)
+    moves = list(reversed(moves))
+    errors: list[str] = []
+    restored = 0
+    touched_dirs: set[Path] = set()
+    for i, mv in enumerate(moves, 1):
+        src, dst = Path(mv["to"]), Path(mv["from"])
+        try:
+            if src.exists():
+                _move(src, dst)
+                restored += 1
+                touched_dirs.add(src.parent)
+            else:
+                errors.append(f"Non trovato: {src}")
+        except OSError as exc:
+            errors.append(f"{src.name}: {exc}")
+        if progress:
+            progress(i, len(moves))
+    for d in sorted(touched_dirs, key=lambda p: len(p.parts), reverse=True):
+        try:
+            if d.exists() and d != root and not any(d.iterdir()):
+                d.rmdir()
+        except OSError:
+            pass
+    log_path.rename(log_path.with_suffix(".done"))
+    return restored, errors

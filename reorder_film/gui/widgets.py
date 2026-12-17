@@ -1,0 +1,497 @@
+"""Widget grafici a tema cinema: logo ciak, intestazione a pellicola, card e locandine."""
+
+from __future__ import annotations
+
+from PySide6.QtCore import QPointF, QRect, QRectF, QSize, Qt, Signal
+from PySide6.QtGui import (
+    QBrush, QColor, QFont, QIcon, QLinearGradient, QPainter, QPainterPath, QPen,
+    QPixmap, QPolygonF, QRadialGradient,
+)
+from PySide6.QtWidgets import (
+    QFrame, QLabel, QStyle, QStyledItemDelegate, QStyleOptionViewItem, QVBoxLayout, QWidget,
+)
+
+from ..organizer import split_part
+from . import theme
+from .theme import c
+
+MOVIE_ROLE = Qt.ItemDataRole.UserRole + 1
+POSTER_ROLE = Qt.ItemDataRole.UserRole + 2
+
+
+# ------------------------------------------------------------------ Logo ciak
+def paint_clapper(p: QPainter, rect: QRectF) -> None:
+    """Disegna un ciak stilizzato dentro rect."""
+    p.save()
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    w, h = rect.width(), rect.height()
+    x, y = rect.x(), rect.y()
+    radius = w * 0.08
+
+    # corpo
+    body = QRectF(x + w * 0.06, y + h * 0.40, w * 0.88, h * 0.52)
+    grad = QLinearGradient(body.topLeft(), body.bottomLeft())
+    grad.setColorAt(0, c("#2a2a35"))
+    grad.setColorAt(1, c("#15151b"))
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(grad)
+    p.drawRoundedRect(body, radius, radius)
+
+    # linee del corpo
+    p.setPen(QPen(c(theme.GOLD, 160), max(1.0, w * 0.025)))
+    for i in range(1, 3):
+        yy = body.y() + body.height() * i / 3
+        p.drawLine(QPointF(body.x() + w * 0.08, yy), QPointF(body.right() - w * 0.08, yy))
+
+    # asta superiore inclinata (bianco/rosso a strisce)
+    p.translate(x + w * 0.06, y + h * 0.36)
+    p.rotate(-16)
+    bar = QRectF(0, -h * 0.17, w * 0.88, h * 0.17)
+    path = QPainterPath()
+    path.addRoundedRect(bar, radius * 0.7, radius * 0.7)
+    p.setClipPath(path)
+    p.fillRect(bar, c(theme.TEXT))
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(c(theme.RED))
+    stripe = bar.width() / 5
+    for i in range(6):
+        sx = bar.x() + i * stripe * 1.0 - stripe * 0.3
+        poly = QPolygonF([
+            QPointF(sx, bar.bottom()), QPointF(sx + stripe * 0.5, bar.top()),
+            QPointF(sx + stripe * 1.0, bar.top()), QPointF(sx + stripe * 0.5, bar.bottom()),
+        ])
+        if i % 2 == 0:
+            p.drawPolygon(poly)
+    p.restore()
+
+    # cerniera
+    p.save()
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(c(theme.GOLD))
+    p.drawEllipse(QPointF(x + w * 0.12, y + h * 0.385), w * 0.045, w * 0.045)
+    p.restore()
+
+
+def logo_pixmap(size: int = 256) -> QPixmap:
+    pm = QPixmap(size, size)
+    pm.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    # fondo arrotondato
+    bg = QRadialGradient(QPointF(size * 0.5, size * 0.3), size * 0.8)
+    bg.setColorAt(0, c("#3a1018"))
+    bg.setColorAt(1, c("#0d0d12"))
+    p.setBrush(bg)
+    p.setPen(QPen(c(theme.GOLD, 200), size * 0.02))
+    p.drawRoundedRect(QRectF(size * 0.03, size * 0.03, size * 0.94, size * 0.94), size * 0.2, size * 0.2)
+    paint_clapper(p, QRectF(size * 0.17, size * 0.16, size * 0.66, size * 0.66))
+    p.end()
+    return pm
+
+
+def app_icon() -> QIcon:
+    icon = QIcon()
+    for s in (16, 24, 32, 48, 64, 128, 256):
+        icon.addPixmap(logo_pixmap(s))
+    return icon
+
+
+# -------------------------------------------------------- Intestazione pellicola
+class FilmStripHeader(QWidget):
+    """Banda superiore con perforazioni da pellicola, logo e titolo."""
+
+    def __init__(self, parent: QWidget | None = None):
+        super().__init__(parent)
+        self.setFixedHeight(104)
+        self._logo = logo_pixmap(128)
+
+    def paintEvent(self, _event) -> None:  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        r = self.rect()
+
+        # sfondo con "luce di proiettore" rossa
+        p.fillRect(r, c("#08080b"))
+        glow = QRadialGradient(QPointF(r.width() * 0.12, r.height() * 0.5), r.width() * 0.45)
+        glow.setColorAt(0, c(theme.RED, 70))
+        glow.setColorAt(1, c(theme.RED, 0))
+        p.fillRect(r, glow)
+        glow2 = QRadialGradient(QPointF(r.width() * 0.95, 0), r.width() * 0.35)
+        glow2.setColorAt(0, c(theme.GOLD, 40))
+        glow2.setColorAt(1, c(theme.GOLD, 0))
+        p.fillRect(r, glow2)
+
+        # perforazioni sopra e sotto
+        hole_w, hole_h, gap = 14, 8, 12
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(c("#24232d"))
+        for yy in (6, r.height() - 6 - hole_h):
+            xx = 8
+            while xx < r.width():
+                p.drawRoundedRect(QRectF(xx, yy, hole_w, hole_h), 2.5, 2.5)
+                xx += hole_w + gap
+        p.setPen(QPen(c(theme.BORDER), 1))
+        p.drawLine(0, 20, r.width(), 20)
+        p.drawLine(0, r.height() - 21, r.width(), r.height() - 21)
+
+        # logo e titolo
+        p.drawPixmap(QRect(24, 28, 48, 48), self._logo)
+        p.setPen(c(theme.TEXT))
+        p.setFont(theme.display_font(30))
+        p.drawText(QRect(86, 24, 600, 36), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, "REORDER")
+        fm = p.fontMetrics()
+        x2 = 86 + fm.horizontalAdvance("REORDER ")
+        p.setPen(c(theme.GOLD))
+        p.drawText(QRect(x2, 24, 400, 36), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, "FILM")
+        p.setPen(c(theme.MUTED))
+        sub = QFont("Segoe UI")
+        sub.setPixelSize(12)
+        sub.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 2.5)
+        p.setFont(sub)
+        p.drawText(QRect(88, 58, 600, 20), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                   "IL TUO ARCHIVIO, DA OSCAR")
+        p.end()
+
+
+# ------------------------------------------------------------------ Stat card
+class StatCard(QFrame):
+    def __init__(self, caption: str, accent: str = theme.GOLD, parent: QWidget | None = None):
+        super().__init__(parent)
+        self.setObjectName("card")
+        self.setMinimumHeight(78)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(18, 12, 18, 12)
+        lay.setSpacing(0)
+        self.value = QLabel("—")
+        self.value.setFont(theme.display_font(28))
+        self.value.setStyleSheet(f"color: {accent};")
+        self.caption = QLabel(caption.upper())
+        self.caption.setObjectName("sectionTitle")
+        lay.addWidget(self.value)
+        lay.addWidget(self.caption)
+
+    def set_value(self, value: int | str) -> None:
+        self.value.setText(f"{value:,}".replace(",", ".") if isinstance(value, int) else str(value))
+
+
+# -------------------------------------------------------------- Stato vuoto
+class EmptyState(QWidget):
+    def __init__(self, parent: QWidget | None = None):
+        super().__init__(parent)
+        self.title = "Si spengono le luci…"
+        self.subtitle = "Scegli la cartella dei tuoi film e premi ANALIZZA"
+
+    def set_text(self, title: str, subtitle: str) -> None:
+        self.title, self.subtitle = title, subtitle
+        self.update()
+
+    def paintEvent(self, _event) -> None:  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        r = self.rect()
+        # cono di luce del proiettore
+        beam = QLinearGradient(QPointF(r.center().x(), 0), QPointF(r.center().x(), r.height()))
+        beam.setColorAt(0, c(theme.GOLD, 28))
+        beam.setColorAt(1, c(theme.GOLD, 0))
+        poly = QPolygonF([
+            QPointF(r.center().x() - 30, 0), QPointF(r.center().x() + 30, 0),
+            QPointF(r.center().x() + r.width() * 0.32, r.height()),
+            QPointF(r.center().x() - r.width() * 0.32, r.height()),
+        ])
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(beam)
+        p.drawPolygon(poly)
+
+        size = 120
+        paint_clapper(p, QRectF(r.center().x() - size / 2, r.center().y() - size - 10, size, size))
+        p.setPen(c(theme.TEXT))
+        p.setFont(theme.display_font(26))
+        p.drawText(QRect(0, r.center().y() + 14, r.width(), 36), Qt.AlignmentFlag.AlignCenter, self.title)
+        p.setPen(c(theme.MUTED))
+        f = QFont("Segoe UI")
+        f.setPixelSize(14)
+        p.setFont(f)
+        p.drawText(QRect(0, r.center().y() + 54, r.width(), 24), Qt.AlignmentFlag.AlignCenter, self.subtitle)
+        p.end()
+
+
+# ----------------------------------------------------------- Delegate locandine
+class PosterDelegate(QStyledItemDelegate):
+    """Card con locandina per la vista a griglia."""
+
+    CARD_W = 168
+    POSTER_H = 240
+    CARD_H = POSTER_H + 62
+
+    play_requested = Signal(object)  # MovieFile
+
+    def sizeHint(self, _option, _index) -> QSize:  # noqa: N802
+        return QSize(self.CARD_W + 16, self.CARD_H + 16)
+
+    @staticmethod
+    def check_rect(item_rect: QRect) -> QRectF:
+        rect = QRectF(item_rect).adjusted(8, 8, -8, -8)
+        return QRectF(rect.right() - 34, rect.y() + 4, 30, 30)
+
+    @classmethod
+    def play_rect(cls, item_rect: QRect) -> QRectF:
+        rect = QRectF(item_rect).adjusted(8, 8, -8, -8)
+        center = QPointF(rect.center().x(), rect.y() + cls.POSTER_H / 2 - 6)
+        return QRectF(center.x() - 28, center.y() - 28, 56, 56)
+
+    def editorEvent(self, event, model, option, index) -> bool:  # noqa: N802
+        from PySide6.QtCore import QEvent
+
+        if event.type() == QEvent.Type.MouseButtonRelease and event.button() == Qt.MouseButton.LeftButton:
+            if self.play_rect(option.rect).contains(event.position()):
+                movie = index.data(MOVIE_ROLE)
+                if movie is not None:
+                    self.play_requested.emit(movie)
+                    return True
+            if self.check_rect(option.rect).contains(event.position()):
+                state = index.data(Qt.ItemDataRole.CheckStateRole)
+                new = Qt.CheckState.Unchecked if state == Qt.CheckState.Checked else Qt.CheckState.Checked
+                model.setData(index, new, Qt.ItemDataRole.CheckStateRole)
+                return True
+        # Niente gestione predefinita: la spunta la disegniamo (e gestiamo) noi
+        return False
+
+    def paint(self, p: QPainter, option: QStyleOptionViewItem, index) -> None:
+        movie = index.data(MOVIE_ROLE)
+        if movie is None:
+            return
+        pixmap: QPixmap | None = index.data(POSTER_ROLE)
+        p.save()
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+
+        rect = QRectF(option.rect).adjusted(8, 8, -8, -8)
+        selected = bool(option.state & QStyle.StateFlag.State_Selected)
+        hover = bool(option.state & QStyle.StateFlag.State_MouseOver)
+        poster_rect = QRectF(rect.x(), rect.y(), rect.width(), self.POSTER_H)
+
+        # ombra/alone
+        if selected or hover:
+            glow = c(theme.GOLD, 90 if selected else 40)
+            p.setPen(QPen(glow, 6 if selected else 4))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawRoundedRect(poster_rect.adjusted(-2, -2, 2, 2), 12, 12)
+
+        clip = QPainterPath()
+        clip.addRoundedRect(poster_rect, 10, 10)
+        p.setClipPath(clip)
+        if pixmap and not pixmap.isNull():
+            scaled = pixmap.scaled(poster_rect.size().toSize(), Qt.AspectRatioMode.KeepAspectRatioByExpanding,
+                                   Qt.TransformationMode.SmoothTransformation)
+            p.drawPixmap(poster_rect.topLeft(), scaled)
+        else:
+            self._placeholder(p, poster_rect, movie)
+
+        if not movie.selected:
+            p.fillRect(poster_rect, c("#000000", 170))
+
+        # sfumatura inferiore + badge genere
+        fade = QLinearGradient(poster_rect.bottomLeft() - QPointF(0, 90), poster_rect.bottomLeft())
+        fade.setColorAt(0, c("#000000", 0))
+        fade.setColorAt(1, c("#000000", 200))
+        p.fillRect(QRectF(poster_rect.x(), poster_rect.bottom() - 90, poster_rect.width(), 90), fade)
+        p.setClipping(False)
+
+        genre = movie.genre()
+        badge_font = QFont("Segoe UI")
+        badge_font.setPixelSize(11)
+        badge_font.setBold(True)
+        p.setFont(badge_font)
+        if genre:
+            # Due etichette: prima il genere principale (oro, decide la cartella), poi il
+            # secondario. Affiancate se c'è spazio, altrimenti una sopra l'altra.
+            fm = p.fontMetrics()
+            max_w = poster_rect.width() - 16
+            texts = [("✎ " if movie.manual_genre else "") + genre.upper()]
+            texts += [g.upper() for g in movie.genres()[1:2]]
+            widths = [min(fm.horizontalAdvance(t) + 16, max_w) for t in texts]
+            side_by_side = len(texts) == 1 or widths[0] + 6 + widths[1] <= max_w
+            x, y = poster_rect.x() + 8, poster_rect.bottom() - 30
+            if not side_by_side:
+                y -= 26  # il principale sopra, il secondario sotto
+            for i, (text, tw) in enumerate(zip(texts, widths)):
+                badge = QRectF(x, y, tw, 22)
+                if i == 0:
+                    p.setPen(Qt.PenStyle.NoPen)
+                    p.setBrush(c(theme.GOLD, 235))
+                else:
+                    p.setPen(QPen(c(theme.GOLD, 230), 1.2))
+                    p.setBrush(c("#0d0d12", 215))
+                p.drawRoundedRect(badge, 11, 11)
+                p.setPen(c("#1a1204") if i == 0 else c(theme.GOLD))
+                p.drawText(badge, Qt.AlignmentFlag.AlignCenter,
+                           fm.elidedText(text, Qt.TextElideMode.ElideRight, int(badge.width()) - 10))
+                if side_by_side:
+                    x += tw + 6
+                else:
+                    y += 26
+        elif movie.needs_review:
+            text = "DA VERIFICARE"
+            tw = p.fontMetrics().horizontalAdvance(text) + 16
+            badge = QRectF(poster_rect.x() + 8, poster_rect.bottom() - 30, tw, 22)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(c(theme.RED, 235))
+            p.drawRoundedRect(badge, 11, 11)
+            p.setPen(c("#ffffff"))
+            p.drawText(badge, Qt.AlignmentFlag.AlignCenter, text)
+
+        # spunta selezione (in alto a destra)
+        cb = QRectF(poster_rect.right() - 30, poster_rect.y() + 8, 22, 22)
+        p.setPen(QPen(c("#ffffff", 200), 1.5))
+        p.setBrush(c(theme.GOLD) if movie.selected else c("#000000", 120))
+        if movie.selected:
+            p.setPen(Qt.PenStyle.NoPen)
+        p.drawEllipse(cb)
+        if movie.selected:
+            p.setPen(QPen(c("#1a1204"), 2.2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+            p.drawPolyline(QPolygonF([
+                QPointF(cb.x() + 6, cb.y() + 11.5), QPointF(cb.x() + 9.5, cb.y() + 15), QPointF(cb.x() + 16, cb.y() + 7.5),
+            ]))
+
+        # pulsante ▶ al passaggio del mouse
+        if hover:
+            pr = self.play_rect(option.rect)
+            p.setPen(QPen(c("#ffffff", 230), 2))
+            p.setBrush(c(theme.RED, 225))
+            p.drawEllipse(pr)
+            tri = QPolygonF([
+                QPointF(pr.center().x() - 8, pr.center().y() - 12),
+                QPointF(pr.center().x() - 8, pr.center().y() + 12),
+                QPointF(pr.center().x() + 13, pr.center().y()),
+            ])
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(c("#ffffff"))
+            p.drawPolygon(tri)
+
+        # stato: completato / in ricerca
+        if movie.status == "Fatto":
+            dot = QRectF(poster_rect.x() + 8, poster_rect.y() + 8, 22, 22)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(c(theme.GREEN))
+            p.drawEllipse(dot)
+            p.setPen(QPen(c("#05261a"), 2.2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+            p.drawPolyline(QPolygonF([
+                QPointF(dot.x() + 6, dot.y() + 11.5), QPointF(dot.x() + 9.5, dot.y() + 15), QPointF(dot.x() + 16, dot.y() + 7.5),
+            ]))
+
+        # film diviso in più file: etichetta CD1 / CD2 (in alto a sinistra)
+        part = split_part(movie)
+        if part:
+            cd_font = QFont("Segoe UI")
+            cd_font.setPixelSize(12)
+            cd_font.setBold(True)
+            p.setFont(cd_font)
+            text = f"CD {part}"
+            x = poster_rect.x() + (38 if movie.status == "Fatto" else 8)
+            tag = QRectF(x, poster_rect.y() + 8, p.fontMetrics().horizontalAdvance(text) + 18, 24)
+            p.setPen(QPen(c(theme.GOLD), 1.5))
+            p.setBrush(c("#0d0d12", 225))
+            p.drawRoundedRect(tag, 6, 6)
+            p.setPen(c(theme.GOLD))
+            p.drawText(tag, Qt.AlignmentFlag.AlignCenter, text)
+
+        # doppione: etichetta rossa sotto l'eventuale CD
+        if movie.copies > 1:
+            dup_font = QFont("Segoe UI")
+            dup_font.setPixelSize(11)
+            dup_font.setBold(True)
+            p.setFont(dup_font)
+            text = f"DOPPIONE ×{movie.copies}"
+            if part:  # sotto l'etichetta CD
+                dx, dy = 8, 38
+            elif movie.status == "Fatto":  # accanto alla spunta verde
+                dx, dy = 38, 8
+            else:
+                dx, dy = 8, 8
+            x, y = poster_rect.x() + dx, poster_rect.y() + dy
+            tag = QRectF(x, y, p.fontMetrics().horizontalAdvance(text) + 16, 22)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(c(theme.RED, 235))
+            p.drawRoundedRect(tag, 6, 6)
+            p.setPen(c("#ffffff"))
+            p.drawText(tag, Qt.AlignmentFlag.AlignCenter, text)
+
+        # titolo e anno
+        title_font = QFont("Segoe UI")
+        title_font.setPixelSize(13)
+        title_font.setWeight(QFont.Weight.DemiBold)
+        p.setFont(title_font)
+        p.setPen(c(theme.GOLD) if selected else c(theme.TEXT))
+        title_rect = QRectF(rect.x() + 2, poster_rect.bottom() + 7, rect.width() - 4, 36)
+        lines = _two_lines(p.fontMetrics(), movie.display_title(), int(title_rect.width()))
+        line_h = p.fontMetrics().height()
+        for i, line in enumerate(lines):
+            p.drawText(QRectF(title_rect.x(), title_rect.y() + i * line_h, title_rect.width(), line_h),
+                       Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, line)
+        meta_font = QFont("Segoe UI")
+        meta_font.setPixelSize(11)
+        p.setFont(meta_font)
+        p.setPen(c(theme.MUTED))
+        year = movie.display_year()
+        meta = str(year) if year else "Anno sconosciuto"
+        if movie.match and movie.match.vote:
+            meta += f"   ★ {movie.match.vote:.1f}"
+        p.drawText(QRectF(rect.x() + 2, rect.bottom() - 16, rect.width(), 16),
+                   Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, meta)
+        p.restore()
+
+    def _placeholder(self, p: QPainter, r: QRectF, movie) -> None:
+        grad = QLinearGradient(r.topLeft(), r.bottomRight())
+        grad.setColorAt(0, c("#1f1f29"))
+        grad.setColorAt(1, c("#121218"))
+        p.fillRect(r, grad)
+        # perforazioni laterali
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(c("#0a0a0e"))
+        yy = r.y() + 8
+        while yy < r.bottom() - 8:
+            p.drawRoundedRect(QRectF(r.x() + 5, yy, 9, 6), 1.5, 1.5)
+            p.drawRoundedRect(QRectF(r.right() - 14, yy, 9, 6), 1.5, 1.5)
+            yy += 14
+        searching = movie.status == "Ricerca…"
+        paint_clapper(p, QRectF(r.center().x() - 28, r.y() + 60, 56, 56))
+        f = QFont("Segoe UI")
+        f.setPixelSize(12)
+        f.setBold(True)
+        p.setFont(f)
+        p.setPen(c(theme.TEXT, 200))
+        p.drawText(QRectF(r.x() + 22, r.y() + 128, r.width() - 44, 60),
+                   Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop | Qt.TextFlag.TextWordWrap,
+                   movie.display_title())
+        if searching:
+            p.setPen(c(theme.GOLD))
+            f.setBold(False)
+            f.setPixelSize(11)
+            p.setFont(f)
+            p.drawText(QRectF(r.x(), r.y() + 30, r.width(), 20), Qt.AlignmentFlag.AlignCenter, "Ricerca in corso…")
+
+
+def _two_lines(fm, text: str, width: int) -> list[str]:
+    """Spezza il testo su massimo due righe, con puntini sulla seconda."""
+    words = text.split()
+    first = ""
+    while words:
+        candidate = f"{first} {words[0]}".strip()
+        if fm.horizontalAdvance(candidate) > width:
+            break
+        first = candidate
+        words.pop(0)
+    if not first:  # parola singola troppo lunga
+        return [fm.elidedText(text, Qt.TextElideMode.ElideRight, width)]
+    if not words:
+        return [first]
+    return [first, fm.elidedText(" ".join(words), Qt.TextElideMode.ElideRight, width)]
+
+
+class ClickableLabel(QLabel):
+    clicked = Signal()
+
+    def mousePressEvent(self, event) -> None:  # noqa: N802
+        self.clicked.emit()
+        super().mousePressEvent(event)

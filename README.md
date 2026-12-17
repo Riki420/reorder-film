@@ -1,0 +1,169 @@
+# 🎬 Reorder Film
+
+Riconosce, rinomina e organizza la tua collezione di film, e te la fa sfogliare come una videoteca: locandine, generi, saghe, registi, anni.
+
+## Requisiti
+- Windows 10 o 11 a 64 bit.
+- Nient'altro: `dist\ReorderFilm.exe` è un file unico che contiene già tutto, Python compreso. Si copia su qualsiasi PC e si avvia con un doppio clic.
+- Una **chiave API di TMDb**, gratuita: [themoviedb.org](https://www.themoviedb.org/settings/api) → Impostazioni → API. Va bene sia la "Chiave API" sia il "Token di accesso in lettura".
+
+> **Antivirus.** L'exe non è firmato digitalmente, quindi:
+> - al primo avvio Windows mostra «Windows ha protetto il PC»: scegli *Ulteriori informazioni → Esegui comunque*;
+> - alcuni antivirus (per esempio **Avast**) lo chiudono in una sandbox o lo mettono in quarantena. In quel caso gli spostamenti falliscono con «accesso negato» oppure l'exe sparisce. Aggiungi la cartella dell'exe alle eccezioni dell'antivirus. Se invece è la «Protezione ransomware» o l'«Accesso alle cartelle controllato» a bloccare Desktop e Documenti, consenti `ReorderFilm.exe` oppure tieni i film su un disco esterno.
+
+## Come si usa
+1. Avvia `ReorderFilm.exe` e, al primo avvio, incolla la chiave TMDb.
+2. Scegli la cartella dei film (per esempio quella sull'hard disk esterno) e premi **ANALIZZA**.
+3. Sfoglia il risultato e correggi quello che non ti convince (vedi *Correggere a mano*). Togli la spunta ai film da non toccare.
+4. Controlla il riepilogo in basso («26 film da sistemare · 25 rinomine · 26 spostamenti») e premi **CIAK, SI GIRA!**
+
+Nulla viene modificato prima di «Ciak, si gira!», e **Annulla ultima operazione** riporta tutto com'era.
+
+**Apertura istantanea:** se l'ultima collezione aperta ha già il suo archivio (e il disco è collegato), all'avvio l'app la riapre da sola, senza premere Analizza.
+
+Se Windows o l'antivirus impediscono di modificare la cartella, o il disco è in sola lettura, l'app **lo dice subito** all'analisi, con le istruzioni per sbloccarla (anche su misura per Avast, AVG e altri).
+
+## Il risultato sull'hard disk
+```
+Film/
+├── Animazione/
+│   └── Cars - Motori ruggenti (2006).mp4
+├── Avventura/
+│   └── Il Signore degli Anelli/                      ← saga
+│       ├── Il Signore degli Anelli - La Compagnia dell'Anello (2001).mkv
+│       ├── Il Signore degli Anelli - Le due torri (2002).mkv
+│       └── Il Signore degli Anelli - Il ritorno del re (2003).mkv
+├── Fantascienza/
+│   └── Avatar (2009)/                                ← film diviso in più file
+│       ├── Avatar (2009) - CD1.avi
+│       └── Avatar (2009) - CD2.avi
+├── Sportivo/
+│   ├── Rocky/
+│   │   ├── Rocky (1976).mkv
+│   │   └── Rocky II (1979).mkv
+│   └── Creed II (2018).mp4   (+ Creed II (2018).ita.srt)
+├── Da verificare/                                    ← non riconosciuti
+└── .reorderfilm/                                     ← archivio della collezione (nascosto)
+```
+
+## Come riconosce i film
+**1. Pulisce il nome del file.** Toglie risoluzione, codec, lingue e sorgente (`1080p`, `x264`, `ITA`, `WEBDL`…), tag tra parentesi quadre, indirizzi web, nomi di **siti e canali di streaming** (altadefinizione, CB01, Cineblog01, StreamingCommunity, IlGenioDelloStreaming, `@NetfluzFilm`…) e parole come «streaming». Esempio:
+
+`Zathura_Un'avventura_spaziale_streaming_2005_CB01_FILM_S.mp4` → «Zathura Un'avventura spaziale», 2005
+
+**2. Cerca il film**, in quest'ordine:
+1. nell'**archivio sull'hard disk**: istantaneo, anche senza internet;
+2. su **TMDb**, con il titolo pulito;
+3. con le **lettere vere** al posto di quelle camuffate (`G4rf1eld` → Garfield, `J@ck@ss` → Jackass, `$hrek` → Shrek). I titoli veri con numeri, come *Se7en* o *300*, restano intatti;
+4. con il **titolo che hai scritto a mano**, così per esempio si scopre l'anno che nel nome mancava.
+
+Da TMDb prende titolo italiano, anno, generi, trama, voto, locandina, regia e saga.
+
+**Film divisi in più file.**
+- `CD1`, `CD2`, `DVD1`, `Disc 2` indicano sempre pezzi dello stesso film.
+- `Parte 1`, `Part 2`, `Pt1` sono pezzi solo se TMDb non conosce un film con quel titolo e nella stessa cartella c'è l'altro pezzo. Così *Harry Potter e i Doni della Morte - Parte 1* e *Kill Bill - Volume 1* restano film interi.
+
+I pezzi finiscono in una cartella con il nome del film e si chiamano `Titolo (Anno) - CD1`, `- CD2` (il formato che riconoscono anche Kodi e Jellyfin). Sulla locandina compare l'etichetta **CD 1 / CD 2**.
+
+## Generi
+- Ogni film ha **due generi**:
+  - il **principale** decide la **cartella** sull'hard disk;
+  - il **secondario** vale solo nei **filtri**.
+
+  Il file esiste **una volta sola**: Rocky sta in `Sportivo\`, ma lo trovi anche filtrando «Dramma».
+- Sulla locandina compaiono **due etichette**: prima il genere principale (dorata piena), poi il secondario (bordo dorato).
+- **Sportivo**: TMDb non ha questo genere, quindi l'app lo ricava dalle parole chiave dei film (sports, boxing, basketball, racing…). Diventa il genere principale, tranne per i film d'animazione come Cars, dove resta il secondo.
+- Un genere scelto a mano diventa il principale (sulla locandina compare il simbolo ✎).
+
+## Saghe
+- La saga viene letta da TMDb. Se nella collezione ci sono **almeno 2 film** della stessa saga, finiscono in `Genere\Nome della saga\`.
+- Tutta la saga va **nello stesso genere**: quello scelto a mano per uno dei suoi film oppure, se non c'è, quello del primo film uscito. Una trilogia non si divide mai.
+- Opzione **«Raggruppa le saghe in una cartella»**: spegnila se preferisci le cartelle dei generi senza sottocartelle.
+
+## Sfogliare la collezione
+- Viste **Locandine** ed **Elenco**. A destra la scheda del film: trama, anno, voto, regia, generi, saga, file attuale e destinazione.
+- **Filtri** combinabili tra loro:
+  - **Cerca**: titolo, titolo originale, nome del file, regista;
+  - **Genere**: considera entrambi i generi di ogni film;
+  - **Regista**: i più presenti in alto; puoi anche scrivere il nome per cercarlo;
+  - **Anno**: decenni («Anni 1990»), anni singoli, «Anno sconosciuto»;
+  - **Stato**: tutti, riconosciuti, da verificare, scelti a mano.
+
+  I numeri tra parentesi contano i film, non i file: i due CD di Avatar valgono uno.
+- **▶ Guarda il film** lo apre con il lettore video di Windows.
+
+## Doppioni
+- Se lo stesso film è presente più volte (anche in qualità diverse), sulla locandina compare l'etichetta rossa **DOPPIONE ×2**. I due CD di un film diviso contano come una copia sola.
+- Filtro **Stato → Doppioni** per vederli tutti insieme.
+- Nella scheda del film compare l'elenco delle copie, con nome, dimensione e cartella, e il tasto **🗑 Elimina questo file…**. Lo stesso comando c'è anche nel menu del tasto destro, per qualsiasi film.
+- Il file e i suoi sottotitoli vanno nel **Cestino di Windows**, quindi si recuperano da lì. Sulle chiavette USB e sui dischi di rete Windows non ha il Cestino: in quel caso l'app avvisa prima che l'eliminazione sarà definitiva.
+
+## Correggere a mano
+Dalla scheda del film o con il tasto destro su una locandina:
+- **Non è questo film? Cerca…**: scegli il film giusto su TMDb;
+- **Lo conosco: titolo e genere a mano…**: per i film che TMDb non conosce;
+- **Cambia genere…**: anche su più film selezionati insieme.
+
+Le scelte manuali vengono ricordate, anche nell'archivio sull'hard disk.
+
+## Le opzioni in basso
+- **Rinomina i file** con il titolo italiano: `Titolo (Anno)`.
+- **Organizza in cartelle per genere.**
+- **Raggruppa le saghe in una cartella.**
+- **Metti i film non riconosciuti in «Da verificare».**
+
+## Archivio della collezione e uso offline
+Nella cartella dei film l'app crea `.reorderfilm\` (nascosta), con `collezione.db` e le locandine.
+- **Viaggia con l'hard disk**: attaccato a un altro PC, la collezione si apre subito, con dati e locandine, **anche senza internet**.
+- Un film spostato o rinominato fuori dall'app viene ritrovato dalla dimensione del file.
+- I **dati tuoi** (quale film è ogni file, scelte manuali) restano per sempre.
+- I **dati di TMDb** (trame, locandine, regia, saghe…) **scadono dopo 6 mesi**, come chiedono i termini d'uso di TMDb. Appena sei online vengono riscaricati in automatico tramite l'ID del film, senza doverlo riconoscere di nuovo.
+- **Offline**, i film mai riconosciuti prima restano dove sono (stato «Offline») e vengono sistemati alla prima analisi online.
+- Se il disco non permette di scrivere l'archivio (in sola lettura o protetto dall'antivirus), l'app funziona lo stesso, solo senza archivio.
+
+## Sicurezza dei file
+- Sullo stesso disco i film vengono **rinominati e spostati, mai copiati**: nessun rischio di doppioni a metà. Tra dischi diversi l'app copia, controlla la copia e solo dopo cancella l'originale.
+- I **sottotitoli e i file .nfo** con lo stesso nome del video seguono il loro film. Quando il film viene rinominato, i sottotitoli prendono il **nome standard** riconosciuto da Kodi, Jellyfin, VLC e dai lettori delle TV: `Film.ITA.Forced.srt` → `Titolo (Anno).ita.forced.srt` (lingua a 3 lettere, poi forced/sdh).
+- Se un file è aperto da un altro programma l'app riprova per qualche secondo, poi lo lascia intatto e spiega il motivo («in uso» oppure «accesso negato» dall'antivirus).
+- Ogni spostamento viene annotato subito: **Annulla ultima operazione** funziona anche se l'app si chiude a metà lavoro.
+- Le cartelle rimaste **completamente vuote** vengono rimosse. Nessun film viene mai cancellato.
+
+## Dove stanno i dati
+| Percorso | Contenuto |
+|---|---|
+| `Film\.reorderfilm\` | archivio della collezione e locandine (viaggia con l'hard disk) |
+| `%APPDATA%\ReorderFilm\config.json` | impostazioni e chiave TMDb |
+| `%APPDATA%\ReorderFilm\cache\` | cache di questo PC (riconoscimenti, saghe, locandine) |
+| `%APPDATA%\ReorderFilm\undo\` | registri per «Annulla ultima operazione» |
+| `%APPDATA%\ReorderFilm\errori.log` | registro degli errori |
+
+Su un altro PC basta copiare l'exe e reinserire la chiave TMDb, oppure copiare anche `%APPDATA%\ReorderFilm`. «Annulla» vale solo sul PC dove è stata fatta l'operazione.
+
+## Problemi comuni
+| Problema | Soluzione |
+|---|---|
+| «Accesso negato» su tutti i file | L'antivirus blocca l'app: aggiungi l'eccezione (vedi *Requisiti*). |
+| «File in uso da un altro programma» | Chiudi lettore video e finestre di Esplora file sulla cartella, poi ripremi «Ciak, si gira!». |
+| Doppione da togliere | Stato → Doppioni, scegli la copia peggiore e premi «Elimina questo file…» (va nel Cestino). |
+| L'exe è sparito | Quasi certamente è in quarantena nell'antivirus: ripristinalo e aggiungi l'eccezione. |
+| Film sbagliato | «Non è questo film? Cerca…». Se manca l'anno nel nome, aggiungerlo aiuta molto. |
+| Genere che non ti convince | «Cambia genere…»: la scelta viene ricordata. |
+
+## Sviluppo
+```powershell
+pip install -r requirements.txt
+python main.py        # avvia dal sorgente
+.\build.ps1           # crea dist\ReorderFilm.exe
+```
+
+Struttura del codice:
+- `reorder_film/parser.py`: pulizia dei nomi, parti e CD, lettere camuffate;
+- `reorder_film/tmdb.py`: client TMDb e cache (saghe, regia, Sportivo);
+- `reorder_film/organizer.py`: scansione, piano delle cartelle, spostamenti, annulla;
+- `reorder_film/library.py`: archivio SQLite sull'hard disk;
+- `reorder_film/trash.py`: eliminazione nel Cestino di Windows;
+- `reorder_film/gui/`: interfaccia (PySide6).
+
+---
+
+Dati e locandine: [TMDB](https://www.themoviedb.org). Questo prodotto usa le API di TMDB ma non è approvato né certificato da TMDB.

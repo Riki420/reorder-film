@@ -1,0 +1,431 @@
+"""Client minimale per The Movie Database (TMDb), con titoli e generi in italiano."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import threading
+import time
+import unicodedata
+from dataclasses import asdict, dataclass, fields
+from difflib import SequenceMatcher
+from pathlib import Path
+
+import requests
+
+from . import APP_NAME, APP_VERSION
+from .config import cache_dir
+
+API_BASE = "https://api.themoviedb.org/3"
+IMAGE_BASE = "https://image.tmdb.org/t/p/"
+LANGUAGE = "it-IT"
+# I termini d'uso dell'API TMDb (par. 1.C) vietano di conservare i loro dati per più di
+# 6 mesi: riconoscimenti e locandine salvati scadono e vengono riscaricati se servono.
+CACHE_MAX_AGE = 180 * 24 * 3600
+USER_AGENT = f"{APP_NAME.replace(' ', '')}/{APP_VERSION} (organizzatore di film personale)"
+
+
+class TMDbError(Exception):
+    pass
+
+
+class OfflineError(TMDbError):
+    """TMDb non raggiungibile (niente internet)."""
+
+
+class InvalidKeyError(TMDbError):
+    pass
+
+
+@dataclass
+class MovieMatch:
+    tmdb_id: int
+    title: str
+    original_title: str
+    year: int | None
+    genre: str | None
+    genres: list[str]
+    poster_path: str | None
+    overview: str
+    vote: float
+    fetched: float | None = None  # quando è stato scaricato da TMDb (scadenza 6 mesi)
+    # Saga di appartenenza (es. "Il Signore degli Anelli - Collezione")
+    collection_id: int | None = None
+    collection: str | None = None
+    collection_checked: bool = False
+    directors: list[str] | None = None  # None = non ancora scaricati
+    sport: bool | None = None           # film sportivo secondo le parole chiave di TMDb
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "MovieMatch":
+        known = {f.name for f in fields(cls)}
+        return cls(**{k: v for k, v in data.items() if k in known})
+
+
+def _norm(text: str) -> str:
+    text = unicodedata.normalize("NFKD", text)
+    text = "".join(c for c in text if not unicodedata.combining(c))
+    text = re.sub(r"[^\w\s]", " ", text.lower())
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def _similarity(a: str, b: str) -> float:
+    return SequenceMatcher(None, _norm(a), _norm(b)).ratio()
+
+
+# TMDb non ha un genere "sportivo": lo si ricava dalle parole chiave dei film
+SPORT_GENRE = "Sportivo"
+SPORT_KEYWORDS = {
+    "sports", "sport", "boxing", "boxer", "american football", "football (soccer)", "soccer", "basketball",
+    "baseball", "ice hockey", "hockey", "tennis", "golf", "rugby", "volleyball", "cycling", "motorsport",
+    "formula one (f1)", "olympic games", "surfing", "skateboarding", "marathon", "wrestling",
+}
+
+
+def apply_sport_genre(match: MovieMatch) -> None:
+    """Mette "Sportivo" fra i generi: come principale (quindi cartella), tranne per i
+    film d'animazione come Cars, dove resta il secondo genere."""
+    genres = [g for g in match.genres if g != SPORT_GENRE]
+    if match.sport:
+        if "Animazione" in genres:
+            genres.insert(1, SPORT_GENRE)
+        else:
+            genres.insert(0, SPORT_GENRE)
+    match.genres = genres
+    match.genre = genres[0] if genres else None
+
+
+class TMDbClient:
+    """Thread-safe (una Session per thread) con cache su disco e gestione del rate limit."""
+
+    def __init__(self, api_key: str):
+        self.api_key = api_key.strip()
+        self._local = threading.local()
+        self._genres: dict[int, str] | None = None
+        self._cache_lock = threading.Lock()
+        self._cache_path = cache_dir() / "matches.json"
+        self._cache: dict[str, dict | None] = self._load_cache()
+        # Cartella locandine dell'archivio sull'hard disk (vedi library.py), se c'è
+        self.library_posters: Path | None = None
+        # Saghe: {tmdb_id: {"t": data, "id": id_saga | None, "name": nome | None}}
+        self._coll_path = cache_dir() / "saghe.json"
+        self._collections: dict[str, dict] = self._load_collections()
+
+    # ------------------------------------------------------------------ HTTP
+    @property
+    def _is_bearer(self) -> bool:
+        # Il "Token di accesso in lettura" (v4) è un JWT molto lungo che inizia con eyJ
+        return self.api_key.startswith("eyJ") and len(self.api_key) > 60
+
+    def _session(self) -> requests.Session:
+        session = getattr(self._local, "session", None)
+        if session is None:
+            session = requests.Session()
+            session.headers["Accept"] = "application/json"
+            # Termini TMDb par. 1.C: l'applicazione non deve nascondere la propria identità
+            session.headers["User-Agent"] = USER_AGENT
+            if self._is_bearer:
+                session.headers["Authorization"] = f"Bearer {self.api_key}"
+            self._local.session = session
+        return session
+
+    def _get(self, path: str, _attempts: int = 5, **params) -> dict:
+        if not self._is_bearer:
+            params["api_key"] = self.api_key
+        for attempt in range(_attempts):
+            try:
+                resp = self._session().get(f"{API_BASE}{path}", params=params, timeout=15)
+            except requests.RequestException as exc:
+                if attempt == _attempts - 1:
+                    if isinstance(exc, requests.ConnectionError):
+                        raise OfflineError("TMDb non raggiungibile: sei offline?") from exc
+                    raise TMDbError(f"Errore di rete: {exc}") from exc
+                time.sleep(1.5 * (attempt + 1))
+                continue
+            if resp.status_code == 401:
+                raise InvalidKeyError("Chiave API TMDb non valida.")
+            if resp.status_code == 429:
+                time.sleep(float(resp.headers.get("Retry-After", 2)))
+                continue
+            if resp.status_code >= 500:
+                time.sleep(1.5 * (attempt + 1))
+                continue
+            if not resp.ok:
+                raise TMDbError(f"TMDb ha risposto {resp.status_code}")
+            return resp.json()
+        raise TMDbError("TMDb non risponde, riprova più tardi.")
+
+    # ----------------------------------------------------------------- Cache
+    def _load_cache(self) -> dict:
+        """Carica i riconoscimenti salvati scartando quelli più vecchi di 6 mesi.
+
+        Formato: {chiave: {"t": secondi_epoch, "v": dati_film_o_null}}. Le voci del
+        vecchio formato (senza data) vengono datate adesso: risalgono a pochi giorni fa.
+        """
+        try:
+            raw = json.loads(self._cache_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        now = time.time()
+        fresh: dict[str, dict] = {}
+        for key, entry in raw.items():
+            if not (isinstance(entry, dict) and "t" in entry and "v" in entry):
+                entry = {"t": now, "v": entry}
+            if now - float(entry["t"]) < CACHE_MAX_AGE:
+                fresh[key] = entry
+        return fresh
+
+    def _load_collections(self) -> dict:
+        try:
+            raw = json.loads(self._coll_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        now = time.time()
+        return {k: v for k, v in raw.items() if isinstance(v, dict) and now - float(v.get("t", 0)) < CACHE_MAX_AGE}
+
+    @staticmethod
+    def _extra_info(item: dict) -> dict:
+        coll = item.get("belongs_to_collection") or {}
+        crew = (item.get("credits") or {}).get("crew", [])
+        directors = list(dict.fromkeys(p["name"] for p in crew if p.get("job") == "Director" and p.get("name")))
+        keywords = {k.get("name", "").lower() for k in (item.get("keywords") or {}).get("keywords", [])}
+        return {"t": time.time(), "id": coll.get("id"), "name": coll.get("name"), "dirs": directors,
+                "sport": bool(keywords & SPORT_KEYWORDS)}
+
+    @staticmethod
+    def _apply_extra(match: MovieMatch, info: dict) -> None:
+        match.collection_id, match.collection = info.get("id"), info.get("name")
+        match.collection_checked = True
+        match.directors = list(info.get("dirs") or [])
+        match.sport = bool(info.get("sport"))
+        apply_sport_genre(match)
+
+    def fill_collection(self, match: MovieMatch, offline: bool = False) -> bool:
+        """Aggiunge al film saga e regia (dalla cache o, se online, da TMDb: una chiamata)."""
+        if match.collection_checked and match.directors is not None and match.sport is not None:
+            return True
+        with self._cache_lock:
+            info = self._collections.get(str(match.tmdb_id))
+        if info is None or "sport" not in info:  # voci vecchie: mancano regia o sport
+            if offline:
+                return False
+            try:
+                item = self._get(f"/movie/{int(match.tmdb_id)}", _attempts=3, language=LANGUAGE,
+                                 append_to_response="credits,keywords")
+            except InvalidKeyError:
+                raise
+            except TMDbError:
+                return False
+            info = self._extra_info(item)
+            with self._cache_lock:
+                self._collections[str(match.tmdb_id)] = info
+        self._apply_extra(match, info)
+        return True
+
+    @staticmethod
+    def purge_expired_posters() -> int:
+        """Cancella le locandine scaricate da più di 6 mesi. Ritorna quante."""
+        limit = time.time() - CACHE_MAX_AGE
+        removed = 0
+        try:
+            with os.scandir(cache_dir() / "posters") as entries:
+                for entry in entries:
+                    try:
+                        if entry.is_file() and entry.stat().st_mtime < limit:
+                            os.remove(entry.path)
+                            removed += 1
+                    except OSError:
+                        pass
+        except OSError:
+            pass
+        return removed
+
+    def save_cache(self) -> None:
+        with self._cache_lock:
+            data = json.dumps(self._cache, ensure_ascii=False)
+            colls = json.dumps(self._collections, ensure_ascii=False)
+        try:
+            self._cache_path.write_text(data, encoding="utf-8")
+            self._coll_path.write_text(colls, encoding="utf-8")
+        except OSError:
+            pass
+
+    # ------------------------------------------------------------------- API
+    def validate(self) -> None:
+        """Solleva InvalidKeyError se la chiave non funziona."""
+        self._genres = None
+        self.genres()
+
+    def genres(self, attempts: int = 5) -> dict[int, str]:
+        if self._genres is None:
+            data = self._get("/genre/movie/list", _attempts=attempts, language=LANGUAGE)
+            self._genres = {
+                g["id"]: g["name"][:1].upper() + g["name"][1:] for g in data.get("genres", [])
+            }
+        return self._genres
+
+    def _to_match(self, item: dict) -> MovieMatch:
+        genre_names = [self.genres().get(gid) for gid in item.get("genre_ids", [])]
+        genre_names = [g for g in genre_names if g]
+        date = item.get("release_date") or ""
+        return MovieMatch(
+            tmdb_id=item["id"],
+            title=item.get("title") or item.get("original_title") or "",
+            original_title=item.get("original_title") or "",
+            year=int(date[:4]) if date[:4].isdigit() else None,
+            genre=genre_names[0] if genre_names else None,
+            genres=genre_names,
+            poster_path=item.get("poster_path"),
+            overview=item.get("overview") or "",
+            vote=float(item.get("vote_average") or 0),
+        )
+
+    def details(self, tmdb_id: int) -> MovieMatch | None:
+        """Riscarica un film già riconosciuto tramite il suo ID (dati scaduti dopo 6 mesi)."""
+        try:
+            item = self._get(f"/movie/{int(tmdb_id)}", _attempts=3, language=LANGUAGE,
+                             append_to_response="credits,keywords")
+        except InvalidKeyError:
+            raise
+        except TMDbError:
+            return None
+        names = [g.get("name") or "" for g in item.get("genres", [])]
+        item["genre_ids"] = []
+        match = self._to_match(item)
+        match.genres = [n[:1].upper() + n[1:] for n in names if n]
+        match.genre = match.genres[0] if match.genres else None
+        match.fetched = time.time()
+        info = self._extra_info(item)
+        info["t"] = match.fetched
+        self._apply_extra(match, info)
+        with self._cache_lock:
+            self._collections[str(match.tmdb_id)] = info
+        return match
+
+    def search(self, query: str, year: int | None = None) -> list[MovieMatch]:
+        params = {"query": query, "language": LANGUAGE, "include_adult": "false"}
+        if year:
+            params["year"] = year
+        data = self._get("/search/movie", **params)
+        return [self._to_match(item) for item in data.get("results", [])]
+
+    def cached_match(self, title: str, year: int | None) -> tuple[bool, MovieMatch | None]:
+        """Solo dalla cache su disco, senza internet: (trovato in cache, film)."""
+        key = f"{_norm(title)}|{year or ''}"
+        with self._cache_lock:
+            entry = self._cache.get(key)
+            if entry is None or time.time() - entry["t"] >= CACHE_MAX_AGE:
+                return False, None
+                cached = entry["v"]
+            fetched = entry["t"]
+        if not cached:
+            return True, None
+        match = MovieMatch.from_dict(cached)
+        match.fetched = fetched
+        return True, match
+
+    def remember_alias(self, old: tuple[str, int | None], new: tuple[str, int | None]) -> None:
+        """Dopo una rinomina il nuovo nome del file punta allo stesso riconoscimento, così
+        all'analisi successiva (anche offline) non serve cercarlo di nuovo. La data resta
+        quella originale: la scadenza dei 6 mesi non si allunga."""
+        old_key = f"{_norm(old[0])}|{old[1] or ''}"
+        new_key = f"{_norm(new[0])}|{new[1] or ''}"
+        with self._cache_lock:
+            entry = self._cache.get(old_key)
+            if entry is not None and new_key not in self._cache:
+                self._cache[new_key] = dict(entry)
+
+    def best_match(self, title: str, year: int | None) -> MovieMatch | None:
+        key = f"{_norm(title)}|{year or ''}"
+        with self._cache_lock:
+            entry = self._cache.get(key)
+            if entry is not None and time.time() - entry["t"] < CACHE_MAX_AGE:
+                cached = entry["v"]
+                if not cached:
+                    return None
+                match = MovieMatch.from_dict(cached)
+                match.fetched = entry["t"]
+                return match
+
+        result = self._find(title, year)
+        if result:
+            result.fetched = time.time()
+        with self._cache_lock:
+            self._cache[key] = {"t": time.time(), "v": result.to_dict() if result else None}
+        return result
+
+    def _find(self, title: str, year: int | None) -> MovieMatch | None:
+        candidates: list[MovieMatch] = []
+        if year:
+            candidates = self.search(title, year)
+        if not candidates:
+            # Senza filtro anno: le date di uscita italiane possono differire di un anno
+            candidates = self.search(title)
+            if year:
+                near = [m for m in candidates if m.year and abs(m.year - year) <= 1]
+                candidates = near or candidates
+        if not candidates:
+            # Ultimo tentativo: togliamo l'ultima parola (spesso residuo del gruppo)
+            words = title.split()
+            if len(words) > 2:
+                candidates = self.search(" ".join(words[:-1]), year)
+        if not candidates:
+            return None
+
+        def score(m: MovieMatch) -> float:
+            sim = max(_similarity(title, m.title), _similarity(title, m.original_title))
+            s = sim * 3
+            if year and m.year:
+                s += 1.5 if m.year == year else (0.8 if abs(m.year - year) == 1 else -1)
+            return s
+
+        ranked = sorted(candidates[:10], key=score, reverse=True)
+        best = ranked[0]
+        sim = max(_similarity(title, best.title), _similarity(title, best.original_title))
+        # Se non c'è anno e la somiglianza è bassa, meglio "da verificare" che sbagliare
+        if sim < 0.45 and not (year and best.year == year):
+            return None
+        return best
+
+    # ---------------------------------------------------------------- Poster
+    def poster(self, poster_path: str | None, size: str = "w342") -> Path | None:
+        if not poster_path:
+            return None
+        name = f"{size}_{poster_path.strip('/')}"
+        # Prima l'archivio sull'hard disk (viaggia con i film), poi la cache del PC;
+        # le miniature della ricerca manuale (w92) restano solo sul PC
+        folders = [cache_dir() / "posters"]
+        if self.library_posters is not None and size != "w92":
+            folders.insert(0, self.library_posters)
+        for folder in folders:
+            try:
+                st = (folder / name).stat()
+                if st.st_size > 0 and time.time() - st.st_mtime < CACHE_MAX_AGE:
+                    if folder is not folders[0]:
+                        # già scaricata su questo PC: se ne mette una copia sull'hard disk
+                        # (copy2 conserva la data, quindi la scadenza non si allunga)
+                        try:
+                            shutil.copy2(folder / name, folders[0] / name)
+                        except OSError:
+                            pass
+                    return folder / name
+            except OSError:
+                pass
+        try:
+            resp = self._session().get(f"{IMAGE_BASE}{size}{poster_path}", timeout=20)
+            if not resp.ok:
+                return None
+        except requests.RequestException:
+            return None
+        for folder in folders:
+            try:
+                (folder / name).write_bytes(resp.content)
+                return folder / name
+            except OSError:
+                continue
+        return None

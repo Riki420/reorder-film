@@ -1,0 +1,263 @@
+"""Modello dati condiviso da griglia e tabella, più il filtro di ricerca."""
+
+from __future__ import annotations
+
+from collections import OrderedDict
+from pathlib import Path
+
+from PySide6.QtCore import QAbstractTableModel, QModelIndex, QSortFilterProxyModel, Qt
+from PySide6.QtGui import QColor, QImage, QPixmap
+
+from ..organizer import MovieFile, split_part
+from . import theme
+from .widgets import MOVIE_ROLE, POSTER_ROLE
+from .workers import PosterLoader
+
+COLUMNS = ["Film", "Genere", "Nome attuale", "Nuovo percorso", "Stato"]
+SIZE = "w342"
+# Locandine grandi tenute in memoria (~0,7 MB l'una): con 10.000 film non possono stare
+# tutte in RAM. Le altre restano nella cache su disco e si ricaricano in un attimo.
+MAX_PIXMAPS = 400
+
+
+class MovieModel(QAbstractTableModel):
+    def __init__(self, loader: PosterLoader, parent=None):
+        super().__init__(parent)
+        self.movies: list[MovieFile] = []
+        self.root: Path | None = None
+        self.loader = loader
+        self._pixmaps: OrderedDict[str, QPixmap] = OrderedDict()
+        self._thumbs: dict[str, QPixmap] = {}
+        self._rows_by_poster: dict[str, list[int]] = {}
+        loader.loaded.connect(self._poster_loaded)
+
+    # ------------------------------------------------------------------ dati
+    def set_movies(self, movies: list[MovieFile], root: Path) -> None:
+        self.beginResetModel()
+        self.movies = movies
+        self.root = root
+        self.reindex_posters()
+        self.endResetModel()
+
+    def remove_movie(self, movie: MovieFile) -> None:
+        """Toglie un film dall'elenco (file eliminato)."""
+        try:
+            row = next(i for i, m in enumerate(self.movies) if m is movie)
+        except StopIteration:
+            return
+        self.beginRemoveRows(QModelIndex(), row, row)
+        del self.movies[row]
+        self.endRemoveRows()
+        self.reindex_posters()
+
+    def reindex_posters(self) -> None:
+        """Locandina -> righe che la usano (da richiamare quando cambia un abbinamento)."""
+        index: dict[str, list[int]] = {}
+        for row, m in enumerate(self.movies):
+            if m.match and m.match.poster_path:
+                index.setdefault(m.match.poster_path, []).append(row)
+        self._rows_by_poster = index
+
+    def note_match_changed(self, row: int) -> None:
+        m = self.movies[row]
+        if m.match and m.match.poster_path:
+            rows = self._rows_by_poster.setdefault(m.match.poster_path, [])
+            if row not in rows:
+                rows.append(row)
+
+    def movie_changed(self, row: int) -> None:
+        """Il film della riga ha un nuovo abbinamento o nuovi dati: aggiorna indice e vista."""
+        if 0 <= row < len(self.movies):
+            self.note_match_changed(row)
+            self.refresh_row(row)
+
+    def refresh_row(self, row: int, roles: list | None = None) -> None:
+        self.dataChanged.emit(self.index(row, 0), self.index(row, len(COLUMNS) - 1), roles or [])
+
+    def refresh_all(self, roles: list | None = None) -> None:
+        if self.movies:
+            self.dataChanged.emit(self.index(0, 0), self.index(len(self.movies) - 1, len(COLUMNS) - 1), roles or [])
+
+    def rowCount(self, parent=QModelIndex()) -> int:  # noqa: N802
+        return 0 if parent.isValid() else len(self.movies)
+
+    def columnCount(self, parent=QModelIndex()) -> int:  # noqa: N802
+        return 0 if parent.isValid() else len(COLUMNS)
+
+    def headerData(self, section, orientation, role=Qt.ItemDataRole.DisplayRole):  # noqa: N802
+        if orientation == Qt.Orientation.Horizontal and role == Qt.ItemDataRole.DisplayRole:
+            return COLUMNS[section]
+        return None
+
+    def flags(self, index):
+        base = Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable
+        if index.column() == 0:
+            base |= Qt.ItemFlag.ItemIsUserCheckable
+        return base
+
+    def poster_pixmap(self, movie: MovieFile) -> QPixmap | None:
+        if not movie.match or not movie.match.poster_path:
+            return None
+        key = f"{SIZE}{movie.match.poster_path}"
+        pm = self._pixmaps.get(key)
+        if pm is None:
+            self.loader.request(movie.match.poster_path, SIZE)
+        else:
+            self._pixmaps.move_to_end(key)
+        return pm
+
+    def _thumb(self, movie: MovieFile) -> QPixmap | None:
+        pm = self.poster_pixmap(movie)
+        if pm is None:
+            return None
+        key = movie.match.poster_path
+        th = self._thumbs.get(key)
+        if th is None:
+            th = pm.scaled(30, 45, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+            self._thumbs[key] = th
+        return th
+
+    def target_text(self, movie: MovieFile) -> str:
+        if not movie.selected:
+            return "— escluso —"
+        if not movie.target:
+            return ""
+        if str(movie.target) == str(movie.path):
+            return "(nessuna modifica)"
+        try:
+            return str(movie.target.relative_to(self.root)) if self.root else str(movie.target)
+        except ValueError:
+            return str(movie.target)
+
+    def data(self, index, role=Qt.ItemDataRole.DisplayRole):
+        if not index.isValid():
+            return None
+        movie = self.movies[index.row()]
+        col = index.column()
+        if role == MOVIE_ROLE:
+            return movie
+        if role == POSTER_ROLE:
+            return self.poster_pixmap(movie)
+        if role == Qt.ItemDataRole.DisplayRole:
+            if col == 0:
+                year = movie.display_year()
+                text = f"{movie.display_title()} ({year})" if year else movie.display_title()
+                part = split_part(movie)
+                return f"{text}   ·   CD {part}" if part else text
+            if col == 1:
+                if movie.manual_genre:
+                    return f"✎ {movie.manual_genre}"
+                return movie.genre() or ("—" if movie.match else "")
+            if col == 2:
+                return movie.path.name
+            if col == 3:
+                return self.target_text(movie)
+            if col == 4:
+                if movie.status == "Errore" and movie.error:
+                    return movie.error
+                if movie.is_manual and movie.status not in ("Fatto", "Ricerca…"):
+                    return "Manuale"
+                return movie.status
+        if role == Qt.ItemDataRole.CheckStateRole and col == 0:
+            return Qt.CheckState.Checked if movie.selected else Qt.CheckState.Unchecked
+        if role == Qt.ItemDataRole.DecorationRole and col == 0:
+            return self._thumb(movie)
+        if role == Qt.ItemDataRole.ForegroundRole:
+            if col == 4:
+                if movie.is_manual and movie.status not in ("Fatto", "Ricerca…", "Errore"):
+                    return QColor(theme.GOLD)
+                return QColor({
+                    "Riconosciuto": theme.GREEN, "Fatto": theme.GREEN, "Non trovato": theme.ORANGE,
+                    "Errore": theme.RED, "Ricerca…": theme.GOLD, "Offline": theme.MUTED,
+                }.get(movie.status, theme.MUTED))
+            if col == 1:
+                return QColor(theme.GOLD)
+            if col in (2, 3) or not movie.selected:
+                return QColor(theme.MUTED)
+        if role == Qt.ItemDataRole.ToolTipRole and col in (2, 3):
+            return str(movie.path) if col == 2 else (str(movie.target) if movie.target else None)
+        return None
+
+    def setData(self, index, value, role=Qt.ItemDataRole.EditRole):  # noqa: N802
+        if role == Qt.ItemDataRole.CheckStateRole and index.column() == 0:
+            if isinstance(value, int):
+                value = Qt.CheckState(value)
+            self.movies[index.row()].selected = value == Qt.CheckState.Checked
+            self.refresh_row(index.row(), [Qt.ItemDataRole.CheckStateRole])
+            return True
+        return False
+
+    # ------------------------------------------------------------- locandine
+    def _poster_loaded(self, key: str, image: QImage) -> None:
+        if not key.startswith(SIZE):
+            return
+        self._pixmaps[key] = QPixmap() if image.isNull() else QPixmap.fromImage(image)
+        self._pixmaps.move_to_end(key)
+        while len(self._pixmaps) > MAX_PIXMAPS:
+            self._pixmaps.popitem(last=False)
+        poster = key[len(SIZE):]
+        for row in self._rows_by_poster.get(poster, ()):
+            if row < len(self.movies):
+                m = self.movies[row]
+                if m.match and m.match.poster_path == poster:
+                    self.refresh_row(row)
+
+    def cached_pixmap(self, poster_path: str) -> QPixmap | None:
+        return self._pixmaps.get(f"{SIZE}{poster_path}")
+
+
+class MovieFilter(QSortFilterProxyModel):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.text = ""
+        self.genre = ""
+        self.director = ""
+        self.period = ""  # "" tutti | "d1990" decennio | "y1994" anno | "none" anno sconosciuto
+        self.status = "all"  # all | matched | unmatched
+        self.setSortCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
+
+    def set_filters(self, text: str | None = None, genre: str | None = None, status: str | None = None,
+                    director: str | None = None, period: str | None = None) -> None:
+        if period is not None:
+            self.period = period
+        if director is not None:
+            self.director = director
+        if text is not None:
+            self.text = text.lower().strip()
+        if genre is not None:
+            self.genre = genre
+        if status is not None:
+            self.status = status
+        self.invalidateFilter()
+
+    def filterAcceptsRow(self, row, parent) -> bool:  # noqa: N802
+        movie: MovieFile = self.sourceModel().movies[row]
+        if self.status == "matched" and (movie.needs_review or movie.status == "Ricerca…"):
+            return False
+        if self.status == "unmatched" and not movie.needs_review:
+            return False
+        if self.status == "manual" and not movie.is_manual:
+            return False
+        if self.status == "dup" and movie.copies < 2:
+            return False
+        if self.genre and self.genre not in movie.genres():
+            return False
+        if self.period:
+            year = movie.display_year()
+            if self.period == "none":
+                if year:
+                    return False
+            elif not year:
+                return False
+            elif self.period[0] == "d" and year // 10 * 10 != int(self.period[1:]):
+                return False
+            elif self.period[0] == "y" and year != int(self.period[1:]):
+                return False
+        if self.director and not (movie.match and self.director in (movie.match.directors or [])):
+            return False
+        if self.text:
+            extra = f"{movie.match.original_title} {' '.join(movie.match.directors or [])}" if movie.match else ""
+            hay = f"{movie.display_title()} {movie.path.name} {extra}".lower()
+            if self.text not in hay:
+                return False
+        return True
