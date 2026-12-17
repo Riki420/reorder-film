@@ -218,3 +218,75 @@ def test_righe_della_scheda_serie(tmp_path):
     ]
     # stagione senza titoli scaricati: solo i file presenti
     assert [r["number"] for r in episode_rows(group, 2)] == [1]
+
+
+# ------------------------------------------------- numerazione italiana
+from reorder_film.organizer import (  # noqa: E402
+    assign_episode_titles, italian_order_suggested, season_listing,
+)
+
+# Mucca e Pollo, stagione 4 su TMDb: ogni terzo episodio è un segmento di «Io sono Donnola»
+MUCCA_S4 = [[1, "Una foca di chewing gum", "1999-04-26"], [2, "La pecora nera di famiglia", "1999-04-26"],
+            [3, "Episodio 3", "1999-04-26"], [4, "I presunti intrusi", "1999-05-04"],
+            [5, "Ai grandi magazzini", "1999-05-04"], [6, "Episodio 6", "1999-05-04"],
+            [7, "I giocattoli di Mucca", "1999-04-28"], [8, "Il gelataio impazzito", "1999-04-28"],
+            [9, "Episodio 9", "1999-04-28"]]
+
+
+def _mucca(tmp_path):
+    make_files(tmp_path, [f"Serie TV/Animazione/Mucca e Pollo (1997)/Stagione 04/Mucca e Pollo - S04E0{n}"
+                          + (" - I presunti intrusi" if n == 4 else "") + ".mkv" for n in range(1, 6)])
+    movies = scan_folder(tmp_path)
+    show = match(7038, "Mucca e Pollo", 1997, ["Animazione"])
+    show.media = "tv"
+    show.seasons = {"4": MUCCA_S4}
+    for m in movies:
+        m.match = show
+    mark_series(movies)
+    return movies, show
+
+
+def test_numerazione_italiana(tmp_path):
+    movies, show = _mucca(tmp_path)
+    assert italian_order_suggested(show)
+    assert [e[1] for e in season_listing(show, 4)][:4] == [
+        "Una foca di chewing gum", "La pecora nera di famiglia", "Episodio 3", "I presunti intrusi"]
+    show.episode_order = "ita"
+    listing = season_listing(show, 4)
+    assert [(n, t) for n, t, _ in listing][:4] == [
+        (1, "Una foca di chewing gum"), (2, "La pecora nera di famiglia"),
+        (3, "I presunti intrusi"), (4, "Ai grandi magazzini")]
+    assert len(listing) == 6  # i 3 episodi di Donnola non ci sono
+
+
+def test_numerazione_italiana_corregge_i_nomi(tmp_path):
+    """I file già rinominati con la numerazione TMDb vengono corretti."""
+    movies, show = _mucca(tmp_path)
+    show.episode_order = "ita"
+    assign_episode_titles(movies[0].series_group)
+    plan(movies, tmp_path, True, True, True)
+    names = {m.episode.episodes[0]: m.target.name for m in movies}
+    assert names[3] == "Mucca e Pollo - S04E03 - I presunti intrusi.mkv"
+    assert names[4] == "Mucca e Pollo - S04E04 - Ai grandi magazzini.mkv"
+    assert names[5] == "Mucca e Pollo - S04E05 - I giocattoli di Mucca.mkv"
+
+
+def test_nessun_suggerimento_se_i_titoli_ci_sono_tutti():
+    show = match(1396, "Breaking Bad", 2008, ["Dramma"])
+    show.media = "tv"
+    show.seasons = {"1": [[1, "Questione di chimica", ""], [2, "Senza ritorno", ""], [3, "Episodio 3", ""]]}
+    assert not italian_order_suggested(show)  # un solo titolo mancante: traduzione incompleta, non altra serie
+    show.seasons = {"1": [[n, f"Episodio {n}", ""] for n in range(1, 8)]}
+    assert not italian_order_suggested(show)  # nessun titolo italiano: niente da dedurre
+
+
+def test_preferenza_salvata_nell_archivio(tmp_path):
+    from reorder_film.library import Library
+    lib = Library(tmp_path)
+    lib.open()
+    lib.set_series_pref(7038, "ita")
+    lib.close()
+    lib = Library(tmp_path)
+    lib.open()
+    assert lib.series_prefs() == {7038: "ita"}
+    lib.close()

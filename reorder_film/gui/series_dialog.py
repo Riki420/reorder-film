@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QWidget,
 )
 
-from ..organizer import MovieFile
+from ..organizer import MovieFile, episode_order, italian_order_suggested, season_listing
 from . import theme
 
 PLAYABLE = Qt.ItemDataRole.UserRole + 1  # l'episodio (MovieFile) da riprodurre, se è sul disco
@@ -32,7 +32,7 @@ def episode_rows(group: list[MovieFile], season: int, today: str | None = None) 
             for n in m.episode.episodes:
                 files.setdefault(n, m)
     show = group[0].match if group and group[0].match else None
-    listing = (show.seasons or {}).get(str(season)) if show else None
+    listing = season_listing(show, season)
     rows: dict[int, dict] = {}
     for num, name, date in listing or []:
         rows[num] = {"number": num, "title": name or "", "file": files.get(num), "air_date": date or "",
@@ -53,11 +53,13 @@ def seasons_of(group: list[MovieFile]) -> list[int]:
 
 class SeriesDialog(QDialog):
     def __init__(self, rep: MovieFile, poster: QPixmap | None, play: Callable[[MovieFile], None],
-                 trailer: Callable[[MovieFile], None], parent: QWidget | None = None):
+                 trailer: Callable[[MovieFile], None], parent: QWidget | None = None,
+                 on_order: Callable[[str], None] | None = None):
         super().__init__(parent)
         self.group = rep.series_group or [rep]
         self.rep = rep
         self._play = play
+        self._on_order = on_order
         self.setWindowTitle(rep.display_title())
         self.resize(900, 640)
         self.setStyleSheet(f"QDialog {{ background: {theme.BG}; }}")
@@ -122,6 +124,31 @@ class SeriesDialog(QDialog):
         head.addLayout(info, 1)
         outer.addLayout(head)
 
+        # --- numerazione: TMDb o italiana (alcune serie in Italia sono uscite numerate diversamente)
+        show_match = rep.match
+        if show_match is not None and show_match.seasons:
+            suggest = italian_order_suggested(show_match)
+            order_row = QHBoxLayout()
+            order_row.addWidget(QLabel("NUMERAZIONE", objectName="sectionTitle"))
+            self.order_combo = QComboBox()
+            self.order_combo.addItem("Come TMDb", "tmdb")
+            self.order_combo.addItem("Italiana (senza gli episodi non trasmessi in Italia)", "ita")
+            self.order_combo.setCurrentIndex(1 if episode_order(show_match) == "ita" else 0)
+            self.order_combo.currentIndexChanged.connect(self._order_changed)
+            order_row.addWidget(self.order_combo)
+            order_row.addStretch(1)
+            outer.addLayout(order_row)
+            if suggest and episode_order(show_match) != "ita":
+                tip = QLabel(
+                    "💡 Alcuni episodi di questa serie su TMDb non hanno il titolo italiano: di solito non sono "
+                    "stati trasmessi in Italia (per esempio i segmenti di un'altra serie). Se i titoli dei tuoi "
+                    "episodi non corrispondono, scegli la numerazione italiana: l'app rinumera saltandoli e "
+                    "in «Riorganizza» propone i nomi corretti.")
+                tip.setWordWrap(True)
+                tip.setStyleSheet(f"color: {theme.GOLD}; background: {theme.SURFACE_2}; border-radius: 8px; padding: 10px;")
+                outer.addWidget(tip)
+                self._tip = tip
+
         # --- stagione
         row = QHBoxLayout()
         label = QLabel("STAGIONE", objectName="sectionTitle")
@@ -129,13 +156,7 @@ class SeriesDialog(QDialog):
         self.season_combo = QComboBox()
         self.season_combo.setMinimumWidth(260)
         self._seasons = seasons_of(self.group)
-        for season in self._seasons:
-            rows = episode_rows(self.group, season)
-            have = sum(1 for r in rows if r["file"])
-            aired = sum(1 for r in rows if r["aired"])
-            name = "Speciali" if season == 0 else f"Stagione {season}"
-            mark = "  ✓" if aired and have >= aired else ""
-            self.season_combo.addItem(f"{name}   ·   {have}/{aired or have} episodi{mark}", season)
+        self._fill_seasons()
         self.season_combo.currentIndexChanged.connect(lambda _i: self._fill())
         row.addWidget(self.season_combo)
         row.addStretch(1)
@@ -171,6 +192,30 @@ class SeriesDialog(QDialog):
         if poster is not None and not poster.isNull():
             self._pic.setPixmap(poster.scaled(QSize(150, 225), Qt.AspectRatioMode.KeepAspectRatioByExpanding,
                                               Qt.TransformationMode.SmoothTransformation))
+
+    def _fill_seasons(self) -> None:
+        current = self.season_combo.currentData()
+        self.season_combo.blockSignals(True)
+        self.season_combo.clear()
+        for season in self._seasons:
+            rows = episode_rows(self.group, season)
+            have = sum(1 for r in rows if r["file"])
+            aired = sum(1 for r in rows if r["aired"])
+            name = "Speciali" if season == 0 else f"Stagione {season}"
+            mark = "  ✓" if aired and have >= aired else ""
+            self.season_combo.addItem(f"{name}   ·   {have}/{aired or have} episodi{mark}", season)
+        i = self.season_combo.findData(current)
+        self.season_combo.setCurrentIndex(max(i, 0))
+        self.season_combo.blockSignals(False)
+
+    def _order_changed(self) -> None:
+        order = self.order_combo.currentData()
+        if self._on_order is not None:
+            self._on_order(order)
+        if getattr(self, "_tip", None) is not None and order == "ita":
+            self._tip.hide()
+        self._fill_seasons()
+        self._fill()
 
     # ------------------------------------------------------------------ dati
     def _season(self) -> int | None:

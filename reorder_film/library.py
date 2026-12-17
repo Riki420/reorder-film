@@ -72,6 +72,10 @@ CREATE TABLE IF NOT EXISTS media (     -- letto dal file: qualità, durata, ling
     mkey TEXT PRIMARY KEY,              -- dimensione:data di modifica (resta uguale se si sposta)
     data TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS series_pref (   -- scelte dell'utente per una serie
+    tv_id INTEGER PRIMARY KEY,
+    ep_order TEXT NOT NULL                  -- "tmdb" o "ita" (numerazione italiana)
+);
 CREATE TABLE IF NOT EXISTS tmdb (
     tmdb_id INTEGER PRIMARY KEY,
     data    TEXT NOT NULL,
@@ -468,6 +472,12 @@ class Library:
         if items:
             self._run(lambda c: c.executemany("INSERT OR REPLACE INTO media VALUES (?, ?)",
                                               [(k, json.dumps(v)) for k, v in items.items()]))
+
+    def series_prefs(self) -> dict[int, str]:
+        return dict(self._run(lambda c: c.execute("SELECT tv_id, ep_order FROM series_pref").fetchall()) or [])
+
+    def set_series_pref(self, tv_id: int, order: str) -> None:
+        self._run(lambda c: c.execute("INSERT OR REPLACE INTO series_pref VALUES (?, ?)", (tv_id, order)))
 
     def remove(self, paths: Iterable[Path]) -> None:
         """Toglie dall'archivio i file eliminati."""

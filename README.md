@@ -79,6 +79,7 @@ E:\
 - Filtri, ordinamenti e Home funzionano anche per le serie: genere, anno, «Ideata da» al posto della regia, qualità.
 - Nella scheda della serie: ideatori, trama, trailer, serie simili, e soprattutto **stagioni ed episodi**: «Stagione 1: 7/7 ✓ completa», «Stagione 2: 10/13 · mancano 4, 7, 12», «Stagione 3: nessun episodio (ne esistono 13)». Contano solo gli episodi già usciti.
 - **Doppio clic** (o ▶) sulla locandina di una serie apre la sua **scheda**: si sceglie la stagione e poi l'episodio da guardare (doppio clic o Invio). Ci sono tutti gli episodi della stagione: quelli che hai con ▶, durata e qualità, quelli che mancano in grigio, quelli non ancora usciti con la data. Si apre anche da «📺 Stagioni ed episodi» nella scheda laterale.
+- **Numerazione degli episodi**: nella scheda della serie si sceglie «Come TMDb» o «Italiana». Alcune serie in Italia sono uscite numerate diversamente: in «Mucca e Pollo», per esempio, TMDb conta anche i segmenti di «Io sono Donnola» (senza titolo italiano), quindi il 4x03 italiano per TMDb è l'E04. La numerazione italiana salta gli episodi senza titolo italiano. L'app la propone quando riconosce lo schema, e la scelta viene ricordata per la serie.
 - La spunta, il genere e la ricerca manuale di una scheda serie valgono per **tutti i suoi episodi**.
 
 ## Come riconosce i film

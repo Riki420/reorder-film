@@ -808,6 +808,7 @@ class MainWindow(QMainWindow):
                 m.status = "In attesa"
         self.worker = None
         self._set_busy(False)
+        self._apply_series_prefs()
         self._update_stats()
         self._refresh_genres()
         self._replan()
@@ -1063,7 +1064,8 @@ class MainWindow(QMainWindow):
         if movie is None:
             return
         rep = next((m for m in movie.series_group if m.series_rep), movie) if movie.series_group else movie
-        dialog = SeriesDialog(rep, self.model.poster_pixmap(rep), self.play, self.open_trailer, self)
+        dialog = SeriesDialog(rep, self.model.poster_pixmap(rep), self.play, self.open_trailer, self,
+                              on_order=lambda order: self.set_episode_order(rep, order))
 
         def poster_arrived(*_args) -> None:
             pm = self.model.poster_pixmap(rep)
@@ -1075,6 +1077,37 @@ class MainWindow(QMainWindow):
             dialog.exec()
         finally:
             self.loader.loaded.disconnect(poster_arrived)
+
+    def _series_prefs(self) -> dict[int, str]:
+        prefs = {int(k): v for k, v in self.settings.extra.get("ordine_episodi", {}).items()}
+        if self.library is not None and self.library.available:
+            prefs.update(self.library.series_prefs())
+        return prefs
+
+    def _apply_series_prefs(self) -> None:
+        """Numerazione scelta per ogni serie (TMDb o italiana) e titoli degli episodi."""
+        prefs = self._series_prefs()
+        for group in organizer.mark_series(self.model.movies).values():
+            show = group[0].match
+            if show is None:
+                continue
+            show.episode_order = prefs.get(show.tmdb_id, "tmdb")
+            if show.episode_order != "tmdb":
+                organizer.assign_episode_titles(group)
+
+    def set_episode_order(self, rep: MovieFile, order: str) -> None:
+        """Dalla scheda della serie: numerazione TMDb o italiana. Ricorda la scelta (anche
+        nell'archivio sull'hard disk) e ricalcola titoli e nomi dei file."""
+        show = rep.match
+        if show is None:
+            return
+        show.episode_order = order
+        self.settings.extra.setdefault("ordine_episodi", {})[str(show.tmdb_id)] = order
+        self.settings.save()
+        if self.library is not None and self.library.available:
+            self.library.set_series_pref(show.tmdb_id, order)
+        organizer.assign_episode_titles(rep.series_group or [rep])
+        self._after_movie_edit(rep.series_group or [rep])
 
     def play(self, movie: MovieFile | None) -> None:
         """Apre il film con il lettore video predefinito di Windows."""

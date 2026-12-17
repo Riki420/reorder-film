@@ -898,12 +898,11 @@ def season_summary(group: list[MovieFile], today: str | None = None) -> list[dic
         if m.episode and m.episode.season is not None:
             present.setdefault(m.episode.season, set()).update(m.episode.episodes)
     show = group[0].match if group and group[0].match else None
-    listings = (show.seasons or {}) if show else {}
     counts = (show.season_counts or {}) if show else {}
     seasons = set(present) | {int(s) for s in counts if int(s) > 0}
     result = []
     for season in sorted(seasons):
-        listing = listings.get(str(season))
+        listing = season_listing(show, season)
         if listing is not None:
             aired = [num for num, _name, date in listing if date and date <= today]
         else:
@@ -912,4 +911,56 @@ def season_summary(group: list[MovieFile], today: str | None = None) -> list[dic
         missing = [n for n in aired if n not in present.get(season, set())]
         result.append({"season": season, "present": have, "total": len(aired) or len(have), "missing": missing})
     return result
+
+
+# --------------------------------------------------- numerazione degli episodi
+def is_generic_title(title: str | None) -> bool:
+    """«Episodio 3»: TMDb non ha il titolo italiano di quell'episodio."""
+    return not (title or "").strip() or bool(_GENERIC_EPISODE_TITLE.match(title.strip()))
+
+
+def episode_order(show) -> str:
+    """"tmdb" (come TMDb) oppure "ita" (numerazione italiana, scelta per la serie)."""
+    return getattr(show, "episode_order", "tmdb") or "tmdb"
+
+
+def season_listing(show, season: int) -> list | None:
+    """Gli episodi di una stagione [[numero, titolo, data], ...] nella numerazione scelta.
+
+    Numerazione italiana: si saltano gli episodi senza titolo italiano (per esempio i
+    segmenti di «Io sono Donnola» dentro «Mucca e Pollo», mai trasmessi così in Italia)
+    e si rinumera 1, 2, 3… come nelle uscite italiane.
+    """
+    listing = (show.seasons or {}).get(str(season)) if show is not None and show.seasons else None
+    if listing is None:
+        return None
+    if episode_order(show) == "ita":
+        kept = [e for e in listing if not is_generic_title(e[1])]
+        return [[i, name, date] for i, (_num, name, date) in enumerate(kept, 1)]
+    return listing
+
+
+def italian_order_suggested(show) -> bool:
+    """Una stagione mescola episodi con e senza titolo italiano, con i secondi a intervalli
+    regolari: probabile che in Italia siano usciti con un'altra numerazione."""
+    for listing in (show.seasons or {}).values() if show is not None and show.seasons else []:
+        names = [name for _num, name, _date in listing]
+        generic = sum(1 for n in names if is_generic_title(n))
+        titled = len(names) - generic
+        if generic >= 2 and titled >= generic:
+            return True
+    return False
+
+
+def assign_episode_titles(group: list[MovieFile]) -> None:
+    """Titoli degli episodi dalla numerazione scelta (senza internet: dai dati già scaricati)."""
+    show = group[0].match if group and group[0].match else None
+    if show is None:
+        return
+    for m in group:
+        if not (m.episode and m.episode.season is not None and m.episode.episodes):
+            continue
+        listing = season_listing(show, m.episode.season)
+        if listing is not None:
+            m.episode_title = {num: name for num, name, _ in listing}.get(m.episode.episodes[0])
 

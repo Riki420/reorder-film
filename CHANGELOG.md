@@ -7,6 +7,13 @@ Le versioni seguono lo schema `MAGGIORE.MINORE.CORREZIONE`:
 
 Ogni versione ha il suo exe nella pagina **Releases** del repository GitHub.
 
+## 3.3.0 — 17 dicembre 2026
+
+### Numerazione italiana degli episodi
+- Alcune serie in Italia sono uscite con una numerazione diversa da TMDb. Per esempio in «Mucca e Pollo» TMDb conta anche i segmenti di «Io sono Donnola», che non hanno titolo italiano. Nella scheda della serie ora si sceglie la **numerazione**: «Come TMDb» o «Italiana», che salta gli episodi senza titolo italiano e rinumera 1, 2, 3…
+- L'app la **propone** quando vede questo schema, ma non la attiva da sola.
+- La scelta viene ricordata per ogni serie, anche nell'archivio sull'hard disk. Titoli, episodi mancanti e nomi dei file si aggiornano, e in «Riorganizza» compaiono le correzioni dei file già rinominati.
+
 ## 3.2.0 — 17 dicembre 2026
 
 ### Cineportale e Riorganizza
