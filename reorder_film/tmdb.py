@@ -58,6 +58,8 @@ class MovieMatch:
     directors: list[str] | None = None  # None = non ancora scaricati
     sport: bool | None = None           # film sportivo secondo le parole chiave di TMDb
     similar: list[dict] | None = None   # consigliati da TMDb: [{"id", "title", "year"}]
+    trailer: str | None = None          # video YouTube ("" = nessun trailer, None = non ancora cercato)
+    trailer_lang: str | None = None
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -86,6 +88,23 @@ SPORT_KEYWORDS = {
     "baseball", "ice hockey", "hockey", "tennis", "golf", "rugby", "volleyball", "cycling", "motorsport",
     "formula one (f1)", "olympic games", "surfing", "skateboarding", "marathon", "wrestling",
 }
+
+
+def best_trailer(videos: list[dict]) -> tuple[str, str | None]:
+    """Il trailer migliore su YouTube: prima in italiano, poi in inglese; i trailer
+    prima dei teaser, gli ufficiali prima degli altri. ("", None) se non ce n'è."""
+    best, best_score = None, 0
+    for v in videos:
+        if v.get("site") != "YouTube" or not v.get("key") or v.get("type") not in ("Trailer", "Teaser"):
+            continue
+        score = {"it": 10, "en": 5}.get(v.get("iso_639_1"), 1)
+        score += 3 if v.get("type") == "Trailer" else 1
+        score += 1 if v.get("official") else 0
+        if score > best_score:
+            best, best_score = v, score
+    if best is None:
+        return "", None
+    return best["key"], best.get("iso_639_1")
 
 
 def apply_sport_genre(match: MovieMatch) -> None:
@@ -200,8 +219,9 @@ class TMDbClient:
             date = rec.get("release_date") or ""
             similar.append({"id": rec.get("id"), "title": rec.get("title") or rec.get("original_title") or "",
                             "year": int(date[:4]) if date[:4].isdigit() else None})
+        trailer, lang = best_trailer((item.get("videos") or {}).get("results", []))
         return {"t": time.time(), "id": coll.get("id"), "name": coll.get("name"), "dirs": directors,
-                "sport": bool(keywords & SPORT_KEYWORDS), "sim": similar}
+                "sport": bool(keywords & SPORT_KEYWORDS), "sim": similar, "trl": trailer, "trl_lang": lang}
 
     @staticmethod
     def _apply_extra(match: MovieMatch, info: dict) -> None:
@@ -210,21 +230,24 @@ class TMDbClient:
         match.directors = list(info.get("dirs") or [])
         match.sport = bool(info.get("sport"))
         match.similar = list(info.get("sim") or [])
+        match.trailer = info.get("trl") or ""
+        match.trailer_lang = info.get("trl_lang")
         apply_sport_genre(match)
 
     def fill_collection(self, match: MovieMatch, offline: bool = False) -> bool:
         """Aggiunge al film saga e regia (dalla cache o, se online, da TMDb: una chiamata)."""
         if (match.collection_checked and match.directors is not None and match.sport is not None
-                and match.similar is not None):
+                and match.similar is not None and match.trailer is not None):
             return True
         with self._cache_lock:
             info = self._collections.get(str(match.tmdb_id))
-        if info is None or "sim" not in info:  # voci vecchie: mancano regia, sport o film simili
+        if info is None or "trl" not in info:  # voci vecchie: mancano regia, sport, simili o trailer
             if offline:
                 return False
             try:
                 item = self._get(f"/movie/{int(match.tmdb_id)}", _attempts=3, language=LANGUAGE,
-                                 append_to_response="credits,keywords,recommendations")
+                                 append_to_response="credits,keywords,recommendations,videos",
+                                 include_video_language="it,en,null")
             except InvalidKeyError:
                 raise
             except TMDbError:
@@ -297,7 +320,8 @@ class TMDbClient:
         """Riscarica un film già riconosciuto tramite il suo ID (dati scaduti dopo 6 mesi)."""
         try:
             item = self._get(f"/movie/{int(tmdb_id)}", _attempts=3, language=LANGUAGE,
-                             append_to_response="credits,keywords,recommendations")
+                             append_to_response="credits,keywords,recommendations,videos",
+                                 include_video_language="it,en,null")
         except InvalidKeyError:
             raise
         except TMDbError:

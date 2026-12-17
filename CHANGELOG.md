@@ -1,0 +1,43 @@
+# Novità di Reorder Film
+
+Le versioni seguono lo schema `MAGGIORE.MINORE.CORREZIONE`:
+- **MAGGIORE** per i grandi cambiamenti;
+- **MINORE** per le nuove funzioni;
+- **CORREZIONE** per i soli errori corretti.
+
+Ogni versione ha il suo exe nella pagina **Releases** del repository GitHub.
+
+## 2.0.0 — 17 dicembre 2026
+
+### Sfogliare la collezione
+- **Home** in stile Netflix: «Aggiunti di recente» e poi un decennio per riga, con frecce e «Vedi tutti».
+- **Ordinamento**: titolo, aggiunti di recente, anno, voto TMDb, durata, qualità.
+- **Filtri** su due righe: genere (principale e secondario), regista, anno o decennio, qualità, stato; più «Azzera filtri».
+- **Film simili** nella scheda: quelli che hai già (cliccabili) e quelli da scoprire.
+- **Trailer**: tasto nella scheda e nel menu del tasto destro (prima in italiano, poi in inglese, altrimenti ricerca su YouTube).
+- **Apertura istantanea** dell'ultima collezione.
+
+### Qualità e file
+- **Qualità, durata e lingue** lette dal file video (MediaInfo): etichette 4K/1080p/720p/SD e HDR, avviso «NO ITA».
+- **Doppioni**: etichetta, filtro, elenco delle copie ed eliminazione nel Cestino di Windows.
+- **Sottotitoli** rinominati con il nome standard (`Titolo (Anno).ita.forced.srt`).
+
+### Riconoscimento e organizzazione
+- **Saghe** raggruppate in una cartella, tutte nello stesso genere.
+- **Film divisi in più file** in una cartella propria, con le etichette CD 1 / CD 2. «Parte 1» nel titolo non viene più scambiato per un CD.
+- **Due generi per film**: il principale decide la cartella, il secondario vale nei filtri. Nuovo genere **Sportivo**.
+- **Regia** dei film, con filtro e ricerca per regista.
+- **Pulizia dei nomi**: siti e canali di streaming, lettere camuffate (`G4rf1eld`), titolo scritto a mano usato per trovare l'anno.
+
+### Archivio e sicurezza
+- **Archivio della collezione sull'hard disk**: viaggia con i film e funziona offline. I dati TMDb scadono dopo 6 mesi e si riscaricano dall'ID.
+- **Copie di sicurezza** dell'archivio sul PC (ultime 10), con ripristino guidato.
+- **Avviso** se Windows o l'antivirus bloccano la cartella, oppure se il disco è in sola lettura.
+
+### Sviluppo
+- Progetto su **GitHub**, con **test automatici** (pytest) lanciati da GitHub a ogni caricamento.
+- L'exe di ogni versione viene creato e pubblicato da GitHub nelle **Releases**.
+- Corretto: senza internet l'analisi si fermava con un errore nella lettura della cache.
+
+## 1.0.0 — 5 dicembre 2026
+- Prima versione: riconoscimento dei film con TMDb, rinomina in «Titolo (Anno)», cartelle per genere, «Da verificare», annulla dell'ultima operazione, vista Locandine ed Elenco, ricerca manuale e generi a mano.

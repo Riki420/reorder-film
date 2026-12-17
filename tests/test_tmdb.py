@@ -6,7 +6,7 @@ import pytest
 import requests
 from conftest import match
 
-from reorder_film.tmdb import MovieMatch, OfflineError, TMDbClient, _norm
+from reorder_film.tmdb import MovieMatch, OfflineError, TMDbClient, _norm, best_trailer
 
 
 def _client_with(entries: dict) -> TMDbClient:
@@ -40,26 +40,44 @@ def test_saga_regia_sport_e_simili_in_una_chiamata(monkeypatch):
     calls = []
 
     def fake_get(path, _attempts=5, **params):
-        calls.append((path, params.get("append_to_response")))
+        calls.append((path, params.get("append_to_response"), params.get("include_video_language")))
         return {
             "belongs_to_collection": {"id": 1575, "name": "Rocky - Collezione"},
             "credits": {"crew": [{"job": "Director", "name": "John G. Avildsen"},
                                  {"job": "Writer", "name": "Sylvester Stallone"}]},
             "keywords": {"keywords": [{"name": "boxing"}, {"name": "underdog"}]},
             "recommendations": {"results": [{"id": 1367, "title": "Rocky II", "release_date": "1979-06-15"}]},
+            "videos": {"results": [{"site": "YouTube", "key": "abc", "type": "Trailer", "iso_639_1": "en"}]},
         }
 
     monkeypatch.setattr(c, "_get", fake_get)
     rocky = MovieMatch(1366, "Rocky", "Rocky", 1976, "Dramma", ["Dramma"], None, "", 7.8)
     assert c.fill_collection(rocky)
-    assert calls == [("/movie/1366", "credits,keywords,recommendations")]
+    assert calls == [("/movie/1366", "credits,keywords,recommendations,videos", "it,en,null")]
     assert rocky.collection == "Rocky - Collezione"
     assert rocky.directors == ["John G. Avildsen"]
     assert rocky.sport and rocky.genres == ["Sportivo", "Dramma"]
     assert rocky.similar == [{"id": 1367, "title": "Rocky II", "year": 1979}]
+    assert (rocky.trailer, rocky.trailer_lang) == ("abc", "en")
     # la seconda volta viene dalla cache, anche offline
     again = MovieMatch(1366, "Rocky", "Rocky", 1976, "Dramma", ["Dramma"], None, "", 7.8)
     assert c.fill_collection(again, offline=True) and len(calls) == 1
+
+
+def _video(key, lang, kind="Trailer", site="YouTube", official=True):
+    return {"key": key, "iso_639_1": lang, "type": kind, "site": site, "official": official}
+
+
+@pytest.mark.parametrize("videos, expected", [
+    ([_video("en1", "en"), _video("it1", "it")], ("it1", "it")),            # prima l'italiano
+    ([_video("tz", "it", "Teaser"), _video("tr", "it")], ("tr", "it")),      # trailer prima del teaser
+    ([_video("c", "it", "Clip"), _video("f", "en", "Featurette")], ("", None)),  # niente spezzoni
+    ([_video("v", "it", site="Vimeo")], ("", None)),                          # solo YouTube
+    ([_video("u", "en", official=False), _video("o", "en")], ("o", "en")),  # gli ufficiali prima
+    ([], ("", None)),
+])
+def test_scelta_del_trailer(videos, expected):
+    assert best_trailer(videos) == expected
 
 
 def test_offline_si_riconosce(monkeypatch):

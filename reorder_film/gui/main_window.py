@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import os
 import subprocess
+import urllib.parse
 import sys
 import time
 from collections import Counter
 from pathlib import Path
 
-from PySide6.QtCore import QItemSelectionModel, QModelIndex, QSize, Qt, QTimer
-from PySide6.QtGui import QAction, QFont, QIcon, QKeySequence, QPixmap, QShortcut
+from PySide6.QtCore import QItemSelectionModel, QModelIndex, QSize, Qt, QTimer, QUrl
+from PySide6.QtGui import QAction, QDesktopServices, QFont, QIcon, QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (
     QAbstractItemView, QButtonGroup, QCheckBox, QComboBox, QCompleter, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QInputDialog,
     QHeaderView, QLabel, QLineEdit, QListView, QMainWindow, QMenu, QMessageBox, QProgressBar,
@@ -461,6 +462,11 @@ class MainWindow(QMainWindow):
         self.d_play.setToolTip("Apre il film con il tuo lettore video predefinito (doppio clic o Invio)")
         self.d_play.clicked.connect(lambda: self.play(self._current_movie()))
         lay.addWidget(self.d_play)
+        self.d_trailer = QPushButton("🎬  Trailer")
+        self.d_trailer.setObjectName("goldButton")
+        self.d_trailer.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.d_trailer.clicked.connect(lambda: self.open_trailer(self._current_movie()))
+        lay.addWidget(self.d_trailer)
         self.d_genre = QPushButton("🏷  Cambia genere…")
         self.d_genre.clicked.connect(lambda: self.edit_genre(self._selected_movies()))
         self.d_search = QPushButton("🔎  Non è questo film? Cerca…")
@@ -1009,6 +1015,8 @@ class MainWindow(QMainWindow):
         if len(chosen) == 1 and not movie.match:
             label = "✍  Lo conosco: titolo e genere a mano…"
         menu.addAction("▶  Guarda il film", lambda: self.play(movie))
+        if movie.match or movie.manual_title:
+            menu.addAction("🎬  Trailer", lambda: self.open_trailer(movie))
         menu.addSeparator()
         menu.addAction(label, lambda: self.edit_genre(chosen))
         menu.addAction("🔎  Cerca il film giusto…", lambda: self.manual_search(movie))
@@ -1020,6 +1028,14 @@ class MainWindow(QMainWindow):
         menu.addAction("📂  Mostra nella cartella", lambda: self._reveal(movie))
         menu.addAction("🗑  Elimina file…", lambda: self.delete_movie(movie))
         menu.exec(view.viewport().mapToGlobal(pos))
+
+    def open_trailer(self, movie: MovieFile | None) -> None:
+        """Apre il trailer su YouTube (quello trovato da TMDb, o una ricerca)."""
+        if movie is None:
+            return
+        url = _trailer_url(movie)
+        if url:
+            QDesktopServices.openUrl(QUrl(url))
 
     def delete_movie(self, movie: MovieFile | None) -> None:
         """Sposta nel Cestino il file del film (e i suoi sottotitoli), dopo conferma."""
@@ -1270,6 +1286,9 @@ class MainWindow(QMainWindow):
     def _show_detail(self, movie: MovieFile | None) -> None:
         has = movie is not None
         self.d_play.setVisible(has)
+        self.d_trailer.setVisible(has and bool(movie.match or movie.manual_title))
+        if has:
+            self.d_trailer.setText(_trailer_label(movie))
         self.d_search.setVisible(has)
         self.d_open.setVisible(has)
         self.d_genre.setVisible(has)
@@ -1377,6 +1396,24 @@ class MainWindow(QMainWindow):
             self.library.backup()
             self.library.close()
         super().closeEvent(event)
+
+
+def _trailer_url(movie: MovieFile) -> str | None:
+    if movie.match and movie.match.trailer:
+        return f"https://www.youtube.com/watch?v={movie.match.trailer}"
+    title = movie.display_title()
+    if not title:
+        return None
+    year = movie.display_year()
+    query = f"{title} {year} trailer ita" if year else f"{title} trailer ita"
+    return "https://www.youtube.com/results?search_query=" + urllib.parse.quote_plus(query)
+
+
+def _trailer_label(movie: MovieFile) -> str:
+    if movie.match and movie.match.trailer:
+        lang = {"it": "ITA", "en": "ENG"}.get(movie.match.trailer_lang or "", "")
+        return f"🎬  Guarda il trailer{f'  ({lang})' if lang else ''}"
+    return "🔎  Cerca il trailer su YouTube"
 
 
 def _similar_link(item: dict) -> str:

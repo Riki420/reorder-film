@@ -20,3 +20,6 @@ desktop.ini
 *.db
 .reorderfilm/
 config.json
+
+# Generato dal flusso di Release
+release_notes.md

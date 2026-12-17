@@ -2,6 +2,9 @@
 
 Riconosce, rinomina e organizza la tua collezione di film, e te la fa sfogliare come una videoteca: locandine, generi, saghe, registi, anni.
 
+## Scaricare l'app
+L'ultima versione di `ReorderFilm.exe` si scarica dalla pagina **Releases** del repository GitHub (a destra, «Releases»). Le novità di ogni versione sono in [CHANGELOG.md](CHANGELOG.md).
+
 ## Requisiti
 - Windows 10 o 11 a 64 bit.
 - Nient'altro: `dist\ReorderFilm.exe` è un file unico che contiene già tutto, Python compreso. Si copia su qualsiasi PC e si avvia con un doppio clic.
@@ -84,6 +87,7 @@ I pezzi finiscono in una cartella con il nome del film e si chiamano `Titolo (An
 - **Home**, in stile Netflix: prima la riga **Aggiunti di recente**, poi un **decennio per riga** (Anni 2020, Anni 2010, …, dal più recente; dentro ogni riga i film vanno dal più vecchio al più nuovo) e, se ci sono, i film con **anno sconosciuto**. Ogni riga ha le frecce ‹ › e **Vedi tutti**, che apre le locandine già filtrate. La rotella scorre la pagina, Maiusc+rotella la riga. Cercare o scegliere un filtro dalla Home porta direttamente ai risultati.
 - Viste **Locandine** ed **Elenco**. A destra la scheda del film: trama, anno, voto, regia, generi, saga, qualità, durata, lingue, film simili, file attuale e destinazione.
 - **Ordinamento**: titolo, aggiunti di recente (data in cui il file è arrivato sul disco), anno, voto TMDb, durata, qualità. Nell'Elenco si può anche cliccare l'intestazione di una colonna.
+- **Trailer**: tasto «🎬 Guarda il trailer» nella scheda (e nel menu del tasto destro). Apre su YouTube il trailer trovato da TMDb, prima in italiano e poi in inglese; se non c'è, apre la ricerca «titolo anno trailer ita».
 - **Film simili**: nella scheda, i film consigliati da TMDb che **hai già** (un clic e ci vai) e quelli **da scoprire** (link alla pagina TMDb).
 - **Filtri** combinabili tra loro:
   - **Cerca**: titolo, titolo originale, nome del file, regista;
@@ -174,6 +178,15 @@ python -m pytest      # test automatici (circa 100, meno di un secondo)
 ```
 
 I **test automatici** (`tests/`) controllano pulizia dei nomi, parti e CD, saghe, generi, doppioni, sottotitoli, spostamenti e annulla su file veri, archivio sull'hard disk e cache TMDb. Non usano internet (TMDb è simulato) e non toccano i dati veri: impostazioni e cache finiscono in cartelle temporanee. Vanno lanciati prima di ogni nuova versione.
+
+**Su GitHub, in automatico:**
+- a ogni caricamento sul ramo `main` si lanciano i test (*Actions → Test*);
+- per pubblicare una nuova versione: aggiorna `APP_VERSION` in `reorder_film/__init__.py`, aggiungi le novità in cima a `CHANGELOG.md`, fai il commit e carica un tag con lo stesso numero:
+  ```powershell
+  git tag v2.1.0
+  git push origin v2.1.0
+  ```
+  GitHub lancia i test, crea `ReorderFilm.exe` e lo pubblica nelle **Releases** con le novità della versione (*Actions → Release*). Se il tag non corrisponde ad `APP_VERSION`, si ferma.
 
 Struttura del codice:
 - `reorder_film/parser.py`: pulizia dei nomi, parti e CD, lettere camuffate;

@@ -197,7 +197,7 @@ class AnalyzeWorker(QThread):
         """Saghe: una chiamata a TMDb per film, una volta sola (poi resta in cache/archivio)."""
         todo = [m for m in movies if m.match and not (
             m.match.collection_checked and m.match.directors is not None and m.match.sport is not None
-            and m.match.similar is not None)]
+            and m.match.similar is not None and m.match.trailer is not None)]
         if not todo or self._stop.is_set():
             return
         if offline:
