@@ -78,6 +78,7 @@ E:\
 - Nella Home e nelle Locandine una serie è **una sola scheda**, con l'etichetta blu «SERIE · 24 EP · 3 ST». Nell'Elenco ogni episodio ha la sua riga («📺 Breaking Bad · S01E02 · Senza ritorno»).
 - Filtri, ordinamenti e Home funzionano anche per le serie: genere, anno, «Ideata da» al posto della regia, qualità.
 - Nella scheda della serie: ideatori, trama, trailer, serie simili, e soprattutto **stagioni ed episodi**: «Stagione 1: 7/7 ✓ completa», «Stagione 2: 10/13 · mancano 4, 7, 12», «Stagione 3: nessun episodio (ne esistono 13)». Contano solo gli episodi già usciti.
+- **Doppio clic** (o ▶) sulla locandina di una serie apre la sua **scheda**: si sceglie la stagione e poi l'episodio da guardare (doppio clic o Invio). Ci sono tutti gli episodi della stagione: quelli che hai con ▶, durata e qualità, quelli che mancano in grigio, quelli non ancora usciti con la data. Si apre anche da «📺 Stagioni ed episodi» nella scheda laterale.
 - La spunta, il genere e la ricerca manuale di una scheda serie valgono per **tutti i suoi episodi**.
 
 ## Come riconosce i film

@@ -188,3 +188,33 @@ def test_parse_episode_nomi_vari(tmp_path):
     for rel, (series, year, season, eps) in cases.items():
         info = parse_episode(root / rel, root)
         assert (info.series, info.year, info.season, info.episodes) == (series, year, season, eps), rel
+
+
+# --------------------------------------------------------- scheda della serie
+from reorder_film.gui.series_dialog import episode_rows, seasons_of  # noqa: E402
+
+
+def test_righe_della_scheda_serie(tmp_path):
+    make_files(tmp_path, ["Breaking.Bad.S01E01.mkv", "Breaking.Bad.S01E03.mkv", "Breaking.Bad.S01E09.mkv",
+                          "Breaking.Bad.S02E01.mkv"])
+    movies = scan_folder(tmp_path)
+    show = match(1396, "Breaking Bad", 2008, ["Dramma"])
+    show.media = "tv"
+    show.season_counts = {"0": 2, "1": 3, "2": 13, "3": 13}
+    show.seasons = {"1": [[1, "Questione di chimica", "2008-01-20"], [2, "Senza ritorno", "2008-01-27"],
+                          [3, "Conseguenze radicali", "2008-02-10"], [4, "Futuro", "2099-01-01"]]}
+    for m in movies:
+        m.match = show
+    mark_series(movies)
+    group = movies[0].series_group
+    assert seasons_of(group) == [1, 2, 3]  # gli speciali solo se ce n'è qualcuno sul disco
+    rows = episode_rows(group, 1, today="2026-12-17")
+    assert [(r["number"], r["title"], r["file"] is not None, r["aired"]) for r in rows] == [
+        (1, "Questione di chimica", True, True),
+        (2, "Senza ritorno", False, True),      # manca: si vede in grigio
+        (3, "Conseguenze radicali", True, True),
+        (4, "Futuro", False, False),            # non ancora uscito
+        (9, "", True, True),                    # sul disco anche se TMDb non lo elenca
+    ]
+    # stagione senza titoli scaricati: solo i file presenti
+    assert [r["number"] for r in episode_rows(group, 2)] == [1]

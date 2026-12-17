@@ -30,6 +30,7 @@ from .attribution import AboutDialog, TmdbBadge
 from .dialogs import DEFAULT_GENRES, GenreDialog, ManualSearchDialog, SettingsDialog
 from .model import MovieFilter, MovieModel
 from .home import HomeView, build_sections
+from .series_dialog import SeriesDialog
 from .home import saga_ids as home_saga_ids
 from .widgets import MOVIE_ROLE, EmptyState, FilmStripHeader, PosterDelegate, StatCard, app_icon
 from .workers import AnalyzeWorker, ApplyWorker, PosterLoader, UndoWorker, start_thread, wait_all_threads
@@ -295,7 +296,7 @@ class MainWindow(QMainWindow):
         self.grid.setBatchSize(200)
         self.grid.setMouseTracking(True)
         delegate = PosterDelegate(self.grid)
-        delegate.play_requested.connect(self.play)
+        delegate.play_requested.connect(self._activate)
         self.grid.setItemDelegate(delegate)
         self.grid.setModel(self.proxy)
         self.grid.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
@@ -334,14 +335,14 @@ class MainWindow(QMainWindow):
             view.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
             view.customContextMenuRequested.connect(lambda pos, v=view: self._context_menu(v, pos))
             # "activated" = doppio clic oppure Invio sul film
-            view.activated.connect(lambda idx: self.play(self._movie_at(idx)))
+            view.activated.connect(lambda idx: self._activate(self._movie_at(idx)))
             view.selectionModel().currentChanged.connect(lambda cur, _prev: self._show_detail(self._movie_at(cur)))
 
         # Home: una riga di locandine per categoria
         self.home = HomeView()
         self.home.current_changed.connect(self._show_detail)
-        self.home.activated.connect(self.play)
-        self.home.play_requested.connect(self.play)
+        self.home.activated.connect(self._activate)
+        self.home.play_requested.connect(self._activate)
         self.home.see_all.connect(self._see_all)
         self.home.context_menu.connect(self._context_menu)
         self.stack.addWidget(self.home)
@@ -480,7 +481,7 @@ class MainWindow(QMainWindow):
         self.d_play = QPushButton("▶   GUARDA IL FILM", objectName="playButton")
         self.d_play.setCursor(Qt.CursorShape.PointingHandCursor)
         self.d_play.setToolTip("Apre il film con il tuo lettore video predefinito (doppio clic o Invio)")
-        self.d_play.clicked.connect(lambda: self.play(self._current_movie()))
+        self.d_play.clicked.connect(lambda: self._activate(self._current_movie()))
         lay.addWidget(self.d_play)
         self.d_trailer = QPushButton("🎬  Trailer")
         self.d_trailer.setObjectName("goldButton")
@@ -1029,6 +1030,31 @@ class MainWindow(QMainWindow):
             self._leave_home_for_results()
         self.proxy.set_filters(text=self.search_edit.text())
 
+    def _activate(self, movie: MovieFile | None) -> None:
+        """Doppio clic, Invio o ▶ su una locandina: un film parte, una serie apre la sua
+        scheda con stagioni ed episodi."""
+        if movie is not None and movie.series_rep and self.proxy.cards:
+            self.open_series(movie)
+        else:
+            self.play(movie)
+
+    def open_series(self, movie: MovieFile | None) -> None:
+        if movie is None:
+            return
+        rep = next((m for m in movie.series_group if m.series_rep), movie) if movie.series_group else movie
+        dialog = SeriesDialog(rep, self.model.poster_pixmap(rep), self.play, self.open_trailer, self)
+
+        def poster_arrived(*_args) -> None:
+            pm = self.model.poster_pixmap(rep)
+            if pm is not None:
+                dialog.set_poster(pm)
+
+        self.loader.loaded.connect(poster_arrived)
+        try:
+            dialog.exec()
+        finally:
+            self.loader.loaded.disconnect(poster_arrived)
+
     def play(self, movie: MovieFile | None) -> None:
         """Apre il film con il lettore video predefinito di Windows."""
         if movie is None:
@@ -1082,7 +1108,11 @@ class MainWindow(QMainWindow):
         label = "🏷  Cambia genere…" if len(chosen) == 1 else f"🏷  Cambia genere a {len(chosen)} film…"
         if len(chosen) == 1 and not movie.match:
             label = "✍  Lo conosco: titolo e genere a mano…"
-        menu.addAction("▶  Guarda il film", lambda: self.play(movie))
+        if movie.series_rep and self.proxy.cards:
+            menu.addAction("📺  Stagioni ed episodi…", lambda: self.open_series(movie))
+        else:
+            menu.addAction("▶  Guarda il film" if movie.kind == "film" else "▶  Guarda l'episodio",
+                           lambda: self.play(movie))
         if movie.match or movie.manual_title:
             menu.addAction("🎬  Trailer", lambda: self.open_trailer(movie))
         menu.addSeparator()
@@ -1491,6 +1521,7 @@ class MainWindow(QMainWindow):
         self.d_video.setText(_video_html(movie))
         self.d_series.setText(_series_html(movie, cards=self.proxy.cards))
         self.d_play.setText("▶   GUARDA IL FILM" if movie.kind == "film" else
+                            "📺   STAGIONI ED EPISODI" if movie.series_rep and self.proxy.cards else
                             f"▶   GUARDA {movie.episode.code}" if movie.episode and movie.episode.code
                             else "▶   GUARDA L'EPISODIO")
         self._show_similar(movie)

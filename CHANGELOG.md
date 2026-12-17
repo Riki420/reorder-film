@@ -7,6 +7,13 @@ Le versioni seguono lo schema `MAGGIORE.MINORE.CORREZIONE`:
 
 Ogni versione ha il suo exe nella pagina **Releases** del repository GitHub.
 
+## 3.1.0 — 17 dicembre 2026
+
+### Scheda della serie
+- Doppio clic (o ▶) sulla locandina di una serie apre la sua **scheda**: locandina, trama, ideatori, trailer e la scelta della **stagione** e dell'**episodio** da guardare.
+- Per ogni stagione tutti gli episodi secondo TMDb: quelli che hai con ▶, durata, qualità e avviso audio; quelli che mancano in grigio; quelli non ancora usciti con la data di uscita.
+- Si apre anche dal tasto «📺 Stagioni ed episodi» nella scheda laterale e dal menu del tasto destro.
+
 ## 3.0.0 — 17 dicembre 2026
 
 ### Serie TV
