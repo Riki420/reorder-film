@@ -321,7 +321,7 @@ class TMDbClient:
             entry = self._cache.get(key)
             if entry is None or time.time() - entry["t"] >= CACHE_MAX_AGE:
                 return False, None
-                cached = entry["v"]
+            cached = entry["v"]
             fetched = entry["t"]
         if not cached:
             return True, None

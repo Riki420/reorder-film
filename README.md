@@ -151,10 +151,13 @@ Su un altro PC basta copiare l'exe e reinserire la chiave TMDb, oppure copiare a
 
 ## Sviluppo
 ```powershell
-pip install -r requirements.txt
+pip install -r requirements-dev.txt
 python main.py        # avvia dal sorgente
+python -m pytest      # test automatici (circa 100, meno di un secondo)
 .\build.ps1           # crea dist\ReorderFilm.exe
 ```
+
+I **test automatici** (`tests/`) controllano pulizia dei nomi, parti e CD, saghe, generi, doppioni, sottotitoli, spostamenti e annulla su file veri, archivio sull'hard disk e cache TMDb. Non usano internet (TMDb è simulato) e non toccano i dati veri: impostazioni e cache finiscono in cartelle temporanee. Vanno lanciati prima di ogni nuova versione.
 
 Struttura del codice:
 - `reorder_film/parser.py`: pulizia dei nomi, parti e CD, lettere camuffate;
