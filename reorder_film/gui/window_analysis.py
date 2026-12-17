@@ -1,0 +1,348 @@
+"""Analisi della collezione, applicazione, annullamento e copie di sicurezza."""
+
+from __future__ import annotations
+
+import sys
+import time
+from pathlib import Path
+
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtWidgets import QFileDialog, QInputDialog, QMessageBox
+
+from .. import APP_NAME, organizer
+from ..library import Library
+from ..organizer import MovieFile
+from ..parser import parse_filename
+from ..tmdb import TMDbClient
+from .attribution import AboutDialog
+from .dialogs import SettingsDialog
+from .helpers import antivirus_name
+from .workers import AnalyzeWorker, ApplyWorker, start_thread, UndoWorker
+
+
+class AnalysisMixin:
+    # ============================================================== azioni
+    def browse(self) -> None:
+        start = self.path_edit.text() or self.settings.last_folder or str(Path.home())
+        folder = QFileDialog.getExistingDirectory(self, "Scegli la cartella dei film", start)
+        if folder:
+            self.path_edit.setText(str(Path(folder)))
+            self.analyze()
+
+    def open_settings(self, first_run: bool = False) -> bool:
+        dlg = SettingsDialog(self.settings, self, first_run=first_run,
+                             on_backups=None if first_run else self.manage_backups)
+        if dlg.exec():
+            self.client = TMDbClient(self.settings.api_key)
+            self.loader.client = self.client
+            return True
+        return False
+
+    def open_about(self) -> None:
+        AboutDialog(self).exec()
+
+    def analyze(self) -> None:
+        if isinstance(self.worker, AnalyzeWorker) and self.worker.isRunning():
+            self.worker.stop()
+            self.progress_label.setText("Interruzione…")
+            return
+        if self.busy:
+            return
+        folder = Path(self.path_edit.text().strip().strip('"'))
+        if not self.path_edit.text().strip() or not folder.is_dir():
+            QMessageBox.warning(self, APP_NAME, "La cartella indicata non esiste. Controlla il percorso.")
+            return
+        if not self.client and not self.open_settings(first_run=True):
+            return
+        folder = self._collection_root(folder)
+        if folder is None:
+            return
+        self.root = folder
+        self._episodes = 0
+        self.settings.last_folder = str(folder)
+        self.settings.save()
+        self.model.set_movies([], folder)
+        self.empty.set_text("Si va in scena…", "Sto cercando i film nella cartella")
+        self.stack.setCurrentWidget(self.empty)
+        self._show_detail(None)
+        if self.library is None or self.library.root != folder:
+            if self.library is not None:
+                self.library.close()
+            self.library = Library(folder)
+        self._start_analysis(AnalyzeWorker(self.client, folder, self.settings.include_subfolders,
+                                           library=self.library))
+
+    def _start_analysis(self, worker: AnalyzeWorker) -> None:
+        self.worker = worker
+        worker.scanned.connect(self._on_scanned)
+        worker.movie_updated.connect(self.model.movie_changed)
+        worker.progress.connect(self._on_progress)
+        worker.failed.connect(self._on_analysis_failed)
+        worker.offline.connect(self._on_offline)
+        worker.write_blocked.connect(self._on_write_blocked)
+        worker.backup_available.connect(self._on_backup_available)
+        worker.episodes_found.connect(self._on_episodes_found)
+        worker.done.connect(self._on_analysis_done)
+        self._set_busy(True, "Scansione della cartella…")
+        self._stats_timer.start()
+        start_thread(worker)
+
+    def _on_scanned(self, movies: list[MovieFile]) -> None:
+        self.model.set_movies(movies, self.root)
+        if movies:
+            self._set_view(self._view_mode(), save=False)
+        else:
+            if getattr(self, "_episodes", 0):
+                self.empty.set_text("Solo serie TV", f"Ho trovato {self._episodes} episodi di serie TV e nessun film: "
+                                    "per ora le serie vengono lasciate intatte")
+            else:
+                self.empty.set_text("Sala vuota", "Non ho trovato file video in questa cartella")
+        self._update_stats()
+
+    def _on_analysis_failed(self, message: str) -> None:
+        QMessageBox.critical(self, APP_NAME, f"Problema con TMDb:\n\n{message}")
+        if "chiave" in message.lower():
+            self.open_settings()
+
+    def _on_episodes_found(self, count: int) -> None:
+        self._episodes = count
+
+    def _on_backup_available(self, info) -> None:
+        self._pending_backup = info  # si chiede alla fine dell'analisi
+
+    def _offer_backup(self) -> None:
+        info = getattr(self, "_pending_backup", None)
+        self._pending_backup = None
+        if info is None or self.library is None:
+            return
+        when = time.strftime("%d/%m/%Y alle %H:%M", time.localtime(info.created))
+        answer = QMessageBox.question(
+            self, "Copia di sicurezza trovata",
+            f"L'archivio di questa collezione mancava o era rovinato, ma sul PC c'è una copia di sicurezza "
+            f"del {when} con {info.films} film (comprese le scelte fatte a mano).\n\n"
+            "Vuoi ripristinarla? Trame e locandine verranno riscaricate da TMDb.",
+        )
+        if answer == QMessageBox.StandardButton.Yes:
+            self._restore_backup(info)
+
+    def _restore_backup(self, info) -> None:
+        n = self.library.restore(info)
+        self.progress_label.setText(f"Copia di sicurezza ripristinata: {n} film.")
+        QTimer.singleShot(0, self.analyze)
+
+    def manage_backups(self) -> None:
+        """Elenco delle copie di sicurezza della collezione aperta, per ripristinarne una."""
+        if self.busy:
+            return
+        if self.library is None or not self.library.available:
+            QMessageBox.information(self, APP_NAME, "Apri prima una collezione con «Analizza».")
+            return
+        backups = self.library.backups()
+        if not backups:
+            QMessageBox.information(self, APP_NAME, "Per questa collezione non ci sono ancora copie di sicurezza.\n"
+                                    "Ne viene salvata una a ogni analisi.")
+            return
+        labels = [f"{time.strftime('%d/%m/%Y  %H:%M', time.localtime(b.created))}   ·   {b.films} film" for b in backups]
+        choice, ok = QInputDialog.getItem(
+            self, "Copie di sicurezza",
+            "Scegli la copia da ripristinare (le scelte attuali vengono salvate prima, quindi si può tornare indietro):",
+            labels, 0, False)
+        if ok and choice:
+            self._restore_backup(backups[labels.index(choice)])
+
+    def _on_write_blocked(self, reason: str) -> None:
+        """La cartella dei film non è modificabile: lo si dice subito, non dopo gli errori."""
+        key = str(self.root).lower()
+        if key in self._warned_blocked:
+            return
+        self._warned_blocked.add(key)
+        if reason == "readonly":
+            QMessageBox.warning(
+                self, APP_NAME,
+                "Questo disco è in sola lettura: potrai sfogliare la collezione, ma i film non si potranno "
+                "rinominare né spostare.\n\nSe è una scheda SD o una chiavetta, controlla l'interruttore di "
+                "protezione; se è un disco formattato per Mac (HFS+/APFS), Windows può solo leggerlo.",
+            )
+            return
+        exe_dir = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(sys.argv[0]).resolve().parent
+        av = antivirus_name()
+        if av:
+            how = (f"Sembra che sia {av} a bloccarla. In {av}: Menu → Impostazioni → Generali → Eccezioni → "
+                   f"Aggiungi eccezione, e aggiungi la cartella:\n\n{exe_dir}\n\n"
+                   f"Se è attiva la «Protezione ransomware», consenti anche ReorderFilm.exe fra le app consentite.")
+        else:
+            how = ("Di solito è la protezione anti-ransomware dell'antivirus o l'«Accesso alle cartelle controllato» "
+                   "di Windows (Sicurezza di Windows → Protezione da virus e minacce → Gestisci protezione "
+                   f"ransomware), che protegge Desktop, Documenti, Video…\n\nConsenti ReorderFilm.exe "
+                   f"(cartella: {exe_dir}) oppure tieni i film su un disco esterno.")
+        QMessageBox.warning(
+            self, "L'app non può modificare questa cartella",
+            f"Windows o l'antivirus impediscono a Reorder Film di modificare i file in:\n{self.root}\n\n"
+            f"Puoi sfogliare la collezione, ma «Ciak, si gira!» non riuscirà a spostare i film.\n\n{how}",
+        )
+
+    def _on_offline(self, missing: int) -> None:
+        self._offline_missing = missing
+
+    def _on_analysis_done(self) -> None:
+        self._stats_timer.stop()
+        for m in self.model.movies:
+            if m.status == "Ricerca…":
+                m.status = "In attesa"
+        self.worker = None
+        self._set_busy(False)
+        self._apply_series_prefs()
+        self._update_stats()
+        self._refresh_genres()
+        self._replan()
+        films = [m for m in self.model.movies if m.kind == "film"]
+        n = len(films)
+        ok = sum(1 for m in films if m.match)
+        missing = getattr(self, "_offline_missing", None)
+        self._offline_missing = None
+        if missing is not None:
+            self.progress_label.setText(
+                f"Offline: {ok} film dai dati salvati"
+                + (f", {missing} da riconoscere quando torni online (non verranno spostati)." if missing else ".")
+            )
+        else:
+            self.progress_label.setText(f"Analisi completata: {ok} film riconosciuti su {n}." if n
+                                        else "Analisi completata.")
+        episodes = getattr(self, "_episodes", 0)
+        if episodes:
+            eps = [m for m in self.model.movies if m.kind == "episode"]
+            series = len({organizer.series_key(m) for m in eps if m.match})
+            unknown = len({organizer.series_key(m) for m in eps if not m.match})
+            text = f" · {series} serie TV riconosciute ({episodes} episodi)"
+            if unknown:
+                text += f", {unknown} da verificare"
+            self.progress_label.setText(self.progress_label.text().rstrip(".") + text + ".")
+        self._show_detail(self._current_movie())
+        QTimer.singleShot(0, self._offer_backup)
+
+    def apply(self) -> None:
+        self._replan()
+        changes = self._changes()
+        if not changes:
+            QMessageBox.information(self, APP_NAME, "Niente da fare: i film selezionati sono già in ordine.")
+            return
+        renames = sum(1 for m in changes if m.target.name != m.path.name)
+        moves = sum(1 for m in changes if m.target.parent != m.path.parent)
+        folders = len({m.target.parent for m in changes if m.target.parent != m.path.parent})
+        text = (
+            f"Stai per sistemare <b>{len(changes)}</b> film:<br><br>"
+            f"• {renames} file verranno rinominati<br>"
+            f"• {moves} file verranno spostati in {folders} cartelle<br><br>"
+            "I sottotitoli con lo stesso nome seguiranno il loro film.<br>"
+            "Potrai sempre annullare con <i>Annulla ultima operazione</i>."
+        )
+        box = QMessageBox(self)
+        box.setWindowTitle("Ciak, si gira!")
+        box.setTextFormat(Qt.TextFormat.RichText)
+        box.setText(text)
+        go = box.addButton("Procedi", QMessageBox.ButtonRole.AcceptRole)
+        box.addButton("Annulla", QMessageBox.ButtonRole.RejectRole)
+        box.exec()
+        if box.clickedButton() is not go:
+            return
+        self.worker = ApplyWorker(self.model.movies, self.root)
+        self.worker.progress.connect(self._on_progress)
+        self.worker.finished_with.connect(self._on_applied)
+        self._set_busy(True, "Si gira…")
+        start_thread(self.worker)
+
+    def _on_applied(self, log_path, errors: int) -> None:
+        self.worker = None
+        self._set_busy(False)
+        done = sum(1 for m in self.model.movies if m.status == "Fatto")
+        if self.client:
+            for m in self.model.movies:
+                if m.status == "Fatto" and m.match and m.kind == "film":
+                    new = parse_filename(m.path.stem)
+                    for old in (m.parsed.title_with_part, m.parsed.title):
+                        if old:
+                            self.client.remember_alias((old, m.parsed.year), (new.title, new.year))
+                            if new.title_with_part:
+                                self.client.remember_alias((old, m.parsed.year), (new.title_with_part, new.year))
+            self.client.save_cache()
+        if self.library is not None:
+            self.library.save(self.model.movies)
+            self.library.backup()
+        self._replan()
+        self._refresh_genres()
+        if errors:
+            failed = [m.error or "" for m in self.model.movies if m.status == "Errore"]
+            denied = sum(1 for e in failed if organizer.DENIED_TEXT in e)
+            busy = sum(1 for e in failed if organizer.IN_USE_TEXT in e)
+            hint = ""
+            if denied:
+                hint += (
+                    f"\n\n{denied} file sono rimasti intatti perché Windows o l'antivirus hanno negato la modifica.\n"
+                    "Di solito è la protezione anti-ransomware (Avast: «Protezione ransomware»; Windows: "
+                    "«Accesso alle cartelle controllato»), che protegge Desktop, Documenti, Video… "
+                    "Aggiungi ReorderFilm.exe alle app consentite, oppure tieni i film in una cartella "
+                    "non protetta (per esempio sull'hard disk esterno), poi premi di nuovo «Ciak, si gira!»."
+                )
+            if busy:
+                hint += (
+                    f"\n\n{busy} file erano aperti da un altro programma e sono rimasti intatti al loro posto.\n"
+                    "Chiudi le finestre di Esplora file aperte sulla cartella dei film (e l'eventuale lettore video), "
+                    "poi premi di nuovo «Ciak, si gira!»: verranno sistemati solo quelli rimasti."
+                )
+            if not hint:
+                hint = "\n\nNella vista Elenco la colonna Stato mostra il motivo di ogni errore."
+            QMessageBox.warning(
+                self, APP_NAME, f"{done} film sistemati, {errors} non spostati.{hint}",
+            )
+        else:
+            QMessageBox.information(self, "Che finale!", f"Fatto! {done} film rinominati e organizzati.")
+        self.progress_label.setText(f"{done} film sistemati.")
+
+    def undo(self) -> None:
+        last = organizer.latest_undo()
+        if not last:
+            return
+        if QMessageBox.question(
+            self, "Riavvolgi il nastro",
+            "Vuoi riportare tutti i file ai nomi e alle cartelle precedenti l'ultima operazione?",
+        ) != QMessageBox.StandardButton.Yes:
+            return
+        self.worker = UndoWorker(last)
+        self.worker.progress.connect(self._on_progress)
+        self.worker.finished_with.connect(self._on_undone)
+        self._set_busy(True, "Riavvolgo il nastro…")
+        start_thread(self.worker)
+
+    def _on_undone(self, restored: int, errors: list) -> None:
+        self.worker = None
+        self._set_busy(False)
+        msg = f"Ripristinati {restored} file."
+        if errors:
+            msg += f"\n\n{len(errors)} problemi:\n" + "\n".join(errors[:8])
+        QMessageBox.information(self, APP_NAME, msg)
+        if self.root and self.client:
+            self.path_edit.setText(str(self.root))
+            self.analyze()
+
+
+    def _collection_root(self, folder: Path) -> Path | None:
+        """La collezione è la cartella che contiene «Film» e «Serie TV». Se si sceglie
+        proprio «Film» (per esempio E:\\Film) si propone il disco (E:\\), altrimenti si
+        creerebbe E:\\Film\\Film."""
+        name = folder.name.strip().lower()
+        parent = folder.parent
+        if name not in (organizer.FILM_DIR.lower(), organizer.SERIES_DIR.lower()) or parent == folder:
+            return folder
+        answer = QMessageBox.question(
+            self, "Cartella della collezione",
+            f"Reorder Film ora organizza film e serie TV insieme, in due cartelle:\n\n"
+            f"   {parent / organizer.FILM_DIR}\n   {parent / organizer.SERIES_DIR}\n\n"
+            f"La collezione quindi è «{parent}». Lì l'app guarda solo le cartelle «Film» e «Serie TV» "
+            "e i file video sciolti: le altre cartelle non vengono toccate.\n\nUsare «"
+            f"{parent}» come collezione?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return None
+        self.path_edit.setText(str(parent))
+        return parent

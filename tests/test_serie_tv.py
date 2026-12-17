@@ -85,7 +85,6 @@ def test_radice_della_collezione_solo_film_e_serie(tmp_path):
 
 
 def test_episodio_offline_mantiene_il_titolo_gia_nel_nome(tmp_path):
-    from conftest import movie
     path = tmp_path / "Serie TV" / "Dramma" / "Breaking Bad (2008)" / "Stagione 01" / "Breaking Bad - S01E01 - Questione di chimica.mkv"
     make_files(tmp_path, [str(path.relative_to(tmp_path))])
     [ep] = scan_folder(tmp_path)

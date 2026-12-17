@@ -7,6 +7,12 @@ Le versioni seguono lo schema `MAGGIORE.MINORE.CORREZIONE`:
 
 Ogni versione ha il suo exe nella pagina **Releases** del repository GitHub.
 
+## 3.3.1 — 17 dicembre 2026
+
+### Codice riordinato
+- La finestra principale (oltre 1.700 righe in un solo file) è divisa in sei parti più piccole, una per argomento. Per chi usa l'app non cambia niente: le funzioni sono le stesse, controllate una per una.
+- Nuova prova automatica che apre la finestra senza schermo, con film e serie, e passa da tutte le viste, modalità e filtri.
+
 ## 3.3.0 — 17 dicembre 2026
 
 ### Numerazione italiana degli episodi

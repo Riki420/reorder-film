@@ -1,0 +1,491 @@
+"""Costruzione dell'interfaccia della finestra principale (barre, viste, scheda laterale)."""
+
+from __future__ import annotations
+
+from PySide6.QtCore import QSize, Qt
+from PySide6.QtGui import QKeySequence, QShortcut
+from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QButtonGroup,
+    QCheckBox,
+    QComboBox,
+    QCompleter,
+    QFrame,
+    QGridLayout,
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QLineEdit,
+    QListView,
+    QProgressBar,
+    QPushButton,
+    QScrollArea,
+    QSplitter,
+    QStackedWidget,
+    QTableView,
+    QVBoxLayout,
+    QWidget,
+)
+
+from . import theme
+from .attribution import TmdbBadge
+from .home import HomeView
+from .widgets import EmptyState, FilmStripHeader, PosterDelegate, StatCard
+
+
+class UiMixin:
+    # ================================================================== UI
+    def _build_ui(self) -> None:
+        central = QWidget(objectName="central")
+        self.setCentralWidget(central)
+        outer = QVBoxLayout(central)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+
+        # --- intestazione
+        header = FilmStripHeader()
+        hl = QHBoxLayout(header)
+        hl.setContentsMargins(0, 22, 24, 22)
+        hl.addStretch(1)
+        about_btn = QPushButton("ⓘ  Informazioni")
+        about_btn.setObjectName("ghostButton")
+        about_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        about_btn.clicked.connect(self.open_about)
+        hl.addWidget(about_btn)
+        settings_btn = QPushButton("⚙  Impostazioni")
+        settings_btn.setObjectName("ghostButton")
+        settings_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        settings_btn.clicked.connect(lambda: self.open_settings())
+        hl.addWidget(settings_btn)
+        outer.addWidget(header)
+
+        body = QWidget()
+        bl = QVBoxLayout(body)
+        bl.setContentsMargins(24, 18, 24, 12)
+        bl.setSpacing(14)
+        outer.addWidget(body, 1)
+
+        # --- cartella, con l'interruttore Cineportale / Riorganizza
+        row = QHBoxLayout()
+        row.setSpacing(10)
+        mode_box = QFrame(objectName="segmentBox")
+        ml = QHBoxLayout(mode_box)
+        ml.setContentsMargins(3, 3, 3, 3)
+        ml.setSpacing(2)
+        mode_group = QButtonGroup(self)
+        mode_group.setExclusive(True)
+        self.cinema_btn = QPushButton("🎬  Cineportale", objectName="segment", checkable=True)
+        self.cinema_btn.setToolTip("Sfoglia e guarda la collezione")
+        self.organize_btn = QPushButton("🛠  Riorganizza", objectName="segment", checkable=True)
+        self.organize_btn.setToolTip("Numeri, opzioni e «Ciak, si gira!» per sistemare i file sul disco")
+        for b, mode in ((self.cinema_btn, "cinema"), (self.organize_btn, "organize")):
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
+            b.setMinimumHeight(38)
+            b.clicked.connect(lambda _c=False, m=mode: self._set_mode(m))
+            mode_group.addButton(b)
+            ml.addWidget(b)
+        row.addWidget(mode_box)
+        self.path_edit = QLineEdit(objectName="pathEdit")
+        self.path_edit.setPlaceholderText("Percorso della cartella con i tuoi film, es.  D:\\Film")
+        self.path_edit.returnPressed.connect(self.analyze)
+        browse = QPushButton("📂  Sfoglia…")
+        browse.setCursor(Qt.CursorShape.PointingHandCursor)
+        browse.clicked.connect(self.browse)
+        self.analyze_btn = QPushButton("ANALIZZA", objectName="goldButton")
+        self.analyze_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.analyze_btn.setMinimumWidth(150)
+        self.analyze_btn.setMinimumHeight(44)
+        self.analyze_btn.clicked.connect(self.analyze)
+        browse.setMinimumHeight(44)
+        row.addWidget(self.path_edit, 1)
+        row.addWidget(browse)
+        row.addWidget(self.analyze_btn)
+        bl.addLayout(row)
+
+        # --- avanzamento
+        prog_row = QHBoxLayout()
+        self.progress = QProgressBar()
+        self.progress.setTextVisible(False)
+        self.progress.setVisible(False)
+        self.progress_label = QLabel("", objectName="muted")
+        prog_row.addWidget(self.progress, 1)
+        prog_row.addWidget(self.progress_label)
+        bl.addLayout(prog_row)
+
+        # --- statistiche
+        stats = QHBoxLayout()
+        stats.setSpacing(12)
+        self.stat_total = StatCard("Film e serie", theme.TEXT)
+        self.stat_matched = StatCard("Riconosciuti", theme.GREEN)
+        self.stat_unmatched = StatCard("Da verificare", theme.ORANGE)
+        self.stat_genres = StatCard("Generi", theme.GOLD)
+        for card in (self.stat_total, self.stat_matched, self.stat_unmatched, self.stat_genres):
+            stats.addWidget(card)
+        self.stats_box = QWidget()
+        self.stats_box.setLayout(stats)
+        stats.setContentsMargins(0, 0, 0, 0)
+        bl.addWidget(self.stats_box)
+
+        # --- barra strumenti della collezione
+        tools = QHBoxLayout()
+        tools.setSpacing(10)
+        seg = QFrame(objectName="segmentBox")
+        sl = QHBoxLayout(seg)
+        sl.setContentsMargins(3, 3, 3, 3)
+        sl.setSpacing(2)
+        self.home_btn = QPushButton("⌂  Home", objectName="segment", checkable=True)
+        self.grid_btn = QPushButton("▦  Locandine", objectName="segment", checkable=True)
+        self.list_btn = QPushButton("☰  Elenco", objectName="segment", checkable=True)
+        group = QButtonGroup(self)
+        group.setExclusive(True)
+        self.home_btn.clicked.connect(lambda: self._set_view("home"))
+        for b in (self.home_btn, self.grid_btn, self.list_btn):
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
+            group.addButton(b)
+            sl.addWidget(b)
+        self.grid_btn.clicked.connect(lambda: self._set_view("grid"))
+        self.list_btn.clicked.connect(lambda: self._set_view("list"))
+        tools.addWidget(seg)
+
+        self.search_edit = QLineEdit()
+        self.search_edit.setPlaceholderText("🔍  Cerca nella collezione…")
+        self.search_edit.setClearButtonEnabled(True)
+        self.search_edit.textChanged.connect(lambda _t: self._search_timer.start())
+        tools.addWidget(self.search_edit, 1)
+
+        # seconda riga: i filtri
+        filters = QHBoxLayout()
+        filters.setSpacing(10)
+        kind_box = QFrame(objectName="segmentBox")
+        kl = QHBoxLayout(kind_box)
+        kl.setContentsMargins(3, 3, 3, 3)
+        kl.setSpacing(2)
+        kind_group = QButtonGroup(self)
+        kind_group.setExclusive(True)
+        self.content_btns = {}
+        for key, label in (("", "Tutti"), ("film", "🎬  Film"), ("tv", "📺  Serie TV")):
+            b = QPushButton(label, objectName="segment", checkable=True)
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
+            b.clicked.connect(lambda _c=False, k=key: self._set_content(k))
+            kind_group.addButton(b)
+            kl.addWidget(b)
+            self.content_btns[key] = b
+        self.content_btns[""].setChecked(True)
+        filters.addWidget(kind_box)
+        self.genre_combo = QComboBox()
+        self.genre_combo.setMinimumWidth(190)
+        self.genre_combo.addItem("Tutti i generi", "")
+        self.genre_combo.currentIndexChanged.connect(
+            lambda _i: self.proxy.set_filters(genre=self.genre_combo.currentData() or "")
+        )
+        filters.addWidget(self.genre_combo)
+
+        # Registi: i più presenti in alto; si può anche scrivere per cercarne uno
+        self.director_combo = QComboBox()
+        self.director_combo.setMinimumWidth(210)
+        self.director_combo.setEditable(True)
+        self.director_combo.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
+        self.director_combo.completer().setFilterMode(Qt.MatchFlag.MatchContains)
+        self.director_combo.completer().setCompletionMode(QCompleter.CompletionMode.PopupCompletion)
+        self.director_combo.lineEdit().setPlaceholderText("Tutti i registi")
+        self.director_combo.addItem("Tutti i registi", "")
+        self.director_combo.currentIndexChanged.connect(
+            lambda _i: self.proxy.set_filters(director=self.director_combo.currentData() or "")
+        )
+        filters.addWidget(self.director_combo)
+
+        # Anno: i decenni, ognuno con i suoi anni subito sotto
+        self.period_combo = QComboBox()
+        self.period_combo.setMinimumWidth(160)
+        self.period_combo.setMaxVisibleItems(20)
+        self.period_combo.addItem("Tutti gli anni", "")
+        self.period_combo.currentIndexChanged.connect(
+            lambda _i: self.proxy.set_filters(period=self.period_combo.currentData() or "")
+        )
+        filters.addWidget(self.period_combo)
+
+        # Qualità letta dal file, più l'avviso sull'audio italiano
+        self.quality_combo = QComboBox()
+        self.quality_combo.setMinimumWidth(190)
+        self.quality_combo.addItem("Tutte le qualità", "")
+        self.quality_combo.currentIndexChanged.connect(
+            lambda _i: self.proxy.set_filters(quality=self.quality_combo.currentData() or "")
+        )
+        filters.addWidget(self.quality_combo)
+
+        self.status_combo = QComboBox()
+        self.status_combo.setMinimumWidth(170)
+        self.status_combo.addItem("Tutti i film", "all")
+        self.status_combo.addItem("Riconosciuti", "matched")
+        self.status_combo.addItem("Da verificare", "unmatched")
+        self.status_combo.addItem("Scelti a mano", "manual")
+        self.status_combo.addItem("Doppioni", "dup")
+        self.status_combo.addItem("Saghe", "saga")
+        self.status_combo.currentIndexChanged.connect(
+            lambda _i: self.proxy.set_filters(status=self.status_combo.currentData())
+        )
+        filters.addWidget(self.status_combo)
+        self.reset_filters_btn = QPushButton("✕  Azzera filtri", objectName="ghostButton")
+        self.reset_filters_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.reset_filters_btn.clicked.connect(self.reset_filters)
+        filters.addWidget(self.reset_filters_btn)
+        filters.addStretch(1)
+
+        self.sort_combo = QComboBox()
+        self.sort_combo.setMinimumWidth(210)
+        for label, mode in (("Ordina: titolo", "title"), ("Ordina: aggiunti di recente", "added"),
+                            ("Ordina: anno, dal più recente", "year_desc"), ("Ordina: anno, dal più vecchio", "year_asc"),
+                            ("Ordina: voto TMDb", "vote"), ("Ordina: durata", "duration"), ("Ordina: qualità", "quality")):
+            self.sort_combo.addItem(label, mode)
+        self.sort_combo.currentIndexChanged.connect(lambda _i: self.proxy.set_sort(self.sort_combo.currentData()))
+        # scegliere un filtro dalla Home porta alle locandine filtrate
+        for combo in (self.genre_combo, self.director_combo, self.period_combo, self.quality_combo,
+                      self.status_combo, self.sort_combo):
+            combo.currentIndexChanged.connect(lambda i: i > 0 and self._leave_home_for_results())
+        tools.addWidget(self.sort_combo)
+
+        self.select_all = QCheckBox("Seleziona tutti")
+        self.select_all.setChecked(True)
+        self.select_all.clicked.connect(self._toggle_all)
+        tools.addWidget(self.select_all)
+        bl.addLayout(tools)
+        bl.addLayout(filters)
+
+        # --- area centrale: viste + dettaglio
+        splitter = QSplitter(Qt.Orientation.Horizontal)
+        splitter.setHandleWidth(1)
+        splitter.setStyleSheet(f"QSplitter::handle {{ background: {theme.BORDER}; }}")
+        self.stack = QStackedWidget()
+        self.empty = EmptyState()
+        self.stack.addWidget(self.empty)
+
+        self.grid = QListView()
+        self.grid.setViewMode(QListView.ViewMode.IconMode)
+        self.grid.setResizeMode(QListView.ResizeMode.Adjust)
+        self.grid.setMovement(QListView.Movement.Static)
+        self.grid.setUniformItemSizes(True)
+        self.grid.setLayoutMode(QListView.LayoutMode.Batched)
+        self.grid.setBatchSize(200)
+        self.grid.setMouseTracking(True)
+        delegate = PosterDelegate(self.grid)
+        delegate.play_requested.connect(self._activate)
+        self.grid.setItemDelegate(delegate)
+        self.grid.setModel(self.proxy)
+        self.grid.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
+        self.grid.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
+        self.grid.verticalScrollBar().setSingleStep(30)
+        self.stack.addWidget(self.grid)
+
+        self.table = QTableView()
+        self.table.setModel(self.proxy)
+        self.table.setSortingEnabled(True)
+        self.table.sortByColumn(-1, Qt.SortOrder.AscendingOrder)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
+        self.table.setAlternatingRowColors(True)
+        self.table.verticalHeader().setVisible(False)
+        self.table.verticalHeader().setDefaultSectionSize(54)
+        self.table.setIconSize(QSize(30, 45))
+        self.table.setShowGrid(False)
+        self.table.setWordWrap(False)
+        self.table.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
+        hh = self.table.horizontalHeader()
+        hh.setHighlightSections(False)
+        hh.setSectionResizeMode(0, QHeaderView.ResizeMode.Interactive)
+        hh.setSectionResizeMode(2, QHeaderView.ResizeMode.Interactive)
+        hh.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
+        # un clic sull'intestazione dell'elenco ordina per quella colonna
+        hh.sortIndicatorChanged.connect(self._on_header_sort)
+        hh.resizeSection(0, 320)
+        hh.resizeSection(1, 130)
+        hh.resizeSection(2, 300)
+        hh.resizeSection(4, 120)
+        self.stack.addWidget(self.table)
+        splitter.addWidget(self.stack)
+
+        for view in (self.grid, self.table):
+            view.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+            view.customContextMenuRequested.connect(lambda pos, v=view: self._context_menu(v, pos))
+            # "activated" = doppio clic oppure Invio sul film
+            view.activated.connect(lambda idx: self._activate(self._movie_at(idx)))
+            view.selectionModel().currentChanged.connect(lambda cur, _prev: self._show_detail(self._movie_at(cur)))
+
+        # Home: una riga di locandine per categoria
+        self.home = HomeView()
+        self.home.current_changed.connect(self._show_detail)
+        self.home.activated.connect(self._activate)
+        self.home.play_requested.connect(self._activate)
+        self.home.see_all.connect(self._see_all)
+        self.home.context_menu.connect(self._context_menu)
+        self.stack.addWidget(self.home)
+        self._home_dirty = True
+
+        self.detail = self._build_detail()
+        splitter.addWidget(self.detail)
+        splitter.setStretchFactor(0, 1)
+        splitter.setStretchFactor(1, 0)
+        splitter.setSizes([1000, 340])
+        bl.addWidget(splitter, 1)
+
+        # --- barra azioni
+        bar = self.action_bar = QFrame(objectName="actionBar")
+        al = QHBoxLayout(bar)
+        al.setContentsMargins(24, 14, 24, 14)
+        al.setSpacing(22)
+        opts = QGridLayout()
+        opts.setHorizontalSpacing(28)
+        opts.setVerticalSpacing(6)
+        self.opt_rename = QCheckBox("Rinomina i file con il titolo italiano  —  Titolo (Anno)")
+        self.opt_organize = QCheckBox("Organizza in «Film» e «Serie TV», per genere")
+        self.opt_unmatched = QCheckBox("Metti i film non riconosciuti in «Da verificare»")
+        self.opt_sagas = QCheckBox("Raggruppa le saghe in una cartella")
+        self.opt_sagas.setToolTip("Es. Fantasy\\Il Signore degli Anelli\\… — tutta la saga nello stesso genere")
+        self.opt_rename.setChecked(self.settings.rename)
+        self.opt_organize.setChecked(self.settings.organize)
+        self.opt_unmatched.setChecked(self.settings.unmatched_folder)
+        self.opt_sagas.setChecked(self.settings.group_sagas)
+        for i, cb in enumerate((self.opt_rename, self.opt_organize, self.opt_sagas, self.opt_unmatched)):
+            cb.toggled.connect(self._options_changed)
+            opts.addWidget(cb, i % 2, i // 2)
+        al.addLayout(opts)
+        al.addStretch(1)
+        badge = TmdbBadge()
+        badge.clicked.connect(self.open_about)
+        al.addWidget(badge, 0, Qt.AlignmentFlag.AlignBottom)
+        self.summary = QLabel("", objectName="muted")
+        self.summary.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        al.addWidget(self.summary)
+        self.undo_btn = QPushButton("↶  Annulla ultima operazione", objectName="ghostButton")
+        self.undo_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.undo_btn.clicked.connect(self.undo)
+        al.addWidget(self.undo_btn)
+        self.action_btn = QPushButton("🎬  CIAK, SI GIRA!", objectName="actionButton")
+        self.action_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.action_btn.setToolTip("Rinomina e organizza tutti i film selezionati")
+        self.action_btn.clicked.connect(self.apply)
+        al.addWidget(self.action_btn)
+        outer.addWidget(bar)
+
+        self.opt_unmatched.setEnabled(self.opt_organize.isChecked())
+        self.opt_sagas.setEnabled(self.opt_organize.isChecked())
+        # la Home è la nuova vista iniziale: la si mostra una volta anche a chi usava le locandine
+        if not self.settings.extra.get("home_presentata"):
+            self.settings.view_mode = "home"
+            self.settings.extra["home_presentata"] = True
+            self.settings.save()
+        self._set_view(self.settings.view_mode, save=False)
+        self._set_mode(self.settings.extra.get("modalita", "cinema"), save=False)
+        self._set_collection_enabled(False)
+        QShortcut(QKeySequence("Ctrl+F"), self, activated=self.search_edit.setFocus)
+        QShortcut(QKeySequence(Qt.Key.Key_Space), self.grid, activated=self._toggle_current,
+                  context=Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        QShortcut(QKeySequence(Qt.Key.Key_Space), self.table, activated=self._toggle_current,
+                  context=Qt.ShortcutContext.WidgetWithChildrenShortcut)
+
+    def _build_detail(self) -> QWidget:
+        panel = QFrame(objectName="detailPanel")
+        panel.setMinimumWidth(300)
+        panel.setMaximumWidth(420)
+        outer = QVBoxLayout(panel)
+        outer.setContentsMargins(0, 0, 0, 0)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        outer.addWidget(scroll)
+        inner = QWidget()
+        scroll.setWidget(inner)
+        lay = QVBoxLayout(inner)
+        lay.setContentsMargins(22, 20, 22, 20)
+        lay.setSpacing(10)
+
+        self.d_poster = QLabel()
+        self.d_poster.setFixedSize(220, 330)
+        self.d_poster.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.d_poster.setStyleSheet(f"background: {theme.SURFACE_2}; border-radius: 12px; color: {theme.MUTED};")
+        lay.addWidget(self.d_poster, 0, Qt.AlignmentFlag.AlignHCenter)
+
+        self.d_title = QLabel("Nessun film selezionato")
+        self.d_title.setFont(theme.display_font(22))
+        self.d_title.setWordWrap(True)
+        lay.addWidget(self.d_title)
+        self.d_meta = QLabel("", objectName="muted")
+        self.d_meta.setWordWrap(True)
+        lay.addWidget(self.d_meta)
+        self.d_genres = QLabel("")
+        self.d_genres.setWordWrap(True)
+        self.d_genres.setTextFormat(Qt.TextFormat.RichText)
+        lay.addWidget(self.d_genres)
+        self.d_video = QLabel("")
+        self.d_video.setWordWrap(True)
+        self.d_video.setTextFormat(Qt.TextFormat.RichText)
+        lay.addWidget(self.d_video)
+        self.d_series = QLabel("")
+        self.d_series.setWordWrap(True)
+        self.d_series.setTextFormat(Qt.TextFormat.RichText)
+        lay.addWidget(self.d_series)
+        self.d_overview = QLabel("")
+        self.d_overview.setWordWrap(True)
+        self.d_overview.setStyleSheet("color: #cfcbd8; line-height: 140%;")
+        lay.addWidget(self.d_overview)
+
+        # Film simili (consigliati da TMDb): prima quelli che hai, poi gli altri
+        self.d_similar_title = QLabel("FILM SIMILI", objectName="sectionTitle")
+        lay.addWidget(self.d_similar_title)
+        self.d_similar_box = QWidget()
+        self.d_similar_lay = QVBoxLayout(self.d_similar_box)
+        self.d_similar_lay.setContentsMargins(0, 0, 0, 0)
+        self.d_similar_lay.setSpacing(4)
+        lay.addWidget(self.d_similar_box)
+
+        lay.addSpacing(6)
+        lay.addWidget(QLabel("FILE ATTUALE", objectName="sectionTitle"))
+        self.d_file = QLabel("", objectName="muted")
+        self.d_file.setWordWrap(True)
+        self.d_file.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        lay.addWidget(self.d_file)
+        lay.addWidget(QLabel("DIVENTERÀ", objectName="sectionTitle"))
+        self.d_target = QLabel("")
+        self.d_target.setWordWrap(True)
+        self.d_target.setStyleSheet(f"color: {theme.GOLD};")
+        self.d_target.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        lay.addWidget(self.d_target)
+
+        lay.addSpacing(6)
+        self.d_play = QPushButton("▶   GUARDA IL FILM", objectName="playButton")
+        self.d_play.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.d_play.setToolTip("Apre il film con il tuo lettore video predefinito (doppio clic o Invio)")
+        self.d_play.clicked.connect(lambda: self._activate(self._current_movie()))
+        lay.addWidget(self.d_play)
+        self.d_trailer = QPushButton("🎬  Trailer")
+        self.d_trailer.setObjectName("goldButton")
+        self.d_trailer.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.d_trailer.clicked.connect(lambda: self.open_trailer(self._current_movie()))
+        lay.addWidget(self.d_trailer)
+        self.d_genre = QPushButton("🏷  Cambia genere…")
+        self.d_genre.clicked.connect(lambda: self.edit_genre(self._selected_movies()))
+        self.d_search = QPushButton("🔎  Non è questo film? Cerca…")
+        self.d_search.clicked.connect(lambda: self.manual_search(self._current_movie()))
+        self.d_open = QPushButton("📂  Mostra nella cartella", objectName="ghostButton")
+        self.d_open.clicked.connect(lambda: self._reveal(self._current_movie()))
+        lay.addWidget(self.d_genre)
+        lay.addWidget(self.d_search)
+        lay.addWidget(self.d_open)
+
+        # Doppioni: le altre copie dello stesso film e il tasto per eliminarne una
+        self.d_dup_title = QLabel("", objectName="sectionTitle")
+        self.d_dup_title.setStyleSheet(f"color: {theme.RED};")
+        lay.addWidget(self.d_dup_title)
+        self.d_dup = QLabel("")
+        self.d_dup.setWordWrap(True)
+        self.d_dup.setTextFormat(Qt.TextFormat.RichText)
+        lay.addWidget(self.d_dup)
+        self.d_delete = QPushButton("🗑  Elimina questo file…")
+        self.d_delete.setStyleSheet(
+            f"QPushButton {{ color: {theme.RED}; border: 1px solid {theme.RED}; border-radius: 8px; padding: 9px; }}"
+            f"QPushButton:hover {{ background: {theme.RED}; color: white; }}")
+        self.d_delete.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.d_delete.clicked.connect(lambda: self.delete_movie(self._current_movie()))
+        lay.addWidget(self.d_delete)
+        lay.addStretch(1)
+        self._show_detail(None)
+        return panel

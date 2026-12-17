@@ -16,7 +16,7 @@ from ..library import Library
 from ..organizer import OFFLINE_STATUS, MovieFile
 from ..parser import deleet_variants, title_has_part
 from ..videoinfo import VideoInfo, read_video_info
-from ..tmdb import InvalidKeyError, OfflineError, TMDbClient, TMDbError
+from ..tmdb import InvalidKeyError, OfflineError, TMDbClient
 
 # Riferimenti a tutti i thread avviati. Un QThread distrutto mentre gira ancora fa
 # chiudere di colpo l'intera applicazione (qFatal), quindi li teniamo vivi qui finché

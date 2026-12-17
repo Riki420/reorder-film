@@ -1,6 +1,5 @@
 """Piano delle cartelle, spostamenti veri su disco, annulla, doppioni, sottotitoli."""
 
-from pathlib import Path
 
 import pytest
 from conftest import make_files, match, movie

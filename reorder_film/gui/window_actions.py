@@ -1,0 +1,313 @@
+"""Azioni sui singoli titoli: ricerca manuale, genere, serie, riproduzione, menu, eliminazione."""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import time
+
+from PySide6.QtCore import Qt, QUrl
+from PySide6.QtGui import QDesktopServices
+from PySide6.QtWidgets import QAbstractItemView, QMenu, QMessageBox
+
+from .. import APP_NAME, organizer, trash
+from ..organizer import MovieFile
+from . import theme
+from .dialogs import DEFAULT_GENRES, GenreDialog, ManualSearchDialog
+from .helpers import expand_series, human_size, trailer_url
+from .series_dialog import SeriesDialog
+from .workers import AnalyzeWorker
+
+
+class ActionsMixin:
+    def manual_search(self, movie: MovieFile | None) -> None:
+        if movie is None or self.busy or not self.client:
+            return
+        group = movie.series_group if movie.kind == "episode" and movie.series_group else [movie]
+        dlg = ManualSearchDialog(movie, self.client, self.loader, self,
+                                 media="tv" if movie.kind == "episode" else "movie")
+        if dlg.exec():
+            for m in group:  # una serie si corregge tutta insieme
+                if dlg.cleared:
+                    m.match = None
+                    m.status = "Non trovato"
+                    m.episode_title = None
+                elif dlg.chosen:
+                    m.match = dlg.chosen
+                    m.status = "Riconosciuto"
+                    # TMDb ora sa cos'è: titolo e anno manuali non servono più
+                    m.manual_title = m.manual_year = None
+            if dlg.chosen and not dlg.cleared:
+                organizer.remember_manual(group)
+                if movie.kind == "episode":
+                    self._load_episode_titles(group)
+            self._after_movie_edit(group)
+
+    def _load_episode_titles(self, group: list[MovieFile]) -> None:
+        """Dopo aver scelto la serie a mano: saga/ideatori e titoli degli episodi."""
+        show = group[0].match
+        try:
+            self.client.fill_collection(show)
+            for season in {m.episode.season for m in group if m.episode and m.episode.season is not None}:
+                listing = self.client.season_episodes(show, season) or []
+                titles = {num: name for num, name, _ in listing}
+                for m in group:
+                    if m.episode and m.episode.season == season and m.episode.episodes:
+                        m.episode_title = titles.get(m.episode.episodes[0])
+        except Exception:  # noqa: BLE001 - offline o TMDb non risponde: restano senza titoli
+            pass
+
+    def edit_genre(self, movies: list[MovieFile]) -> None:
+        movies = expand_series([m for m in movies if m is not None])
+        if not movies or self.busy:
+            return
+        dlg = GenreDialog(movies, self._genre_choices(), self)
+        if not dlg.exec():
+            return
+        for m in movies:
+            if dlg.reset_genre:
+                m.manual_genre = None
+                continue
+            if dlg.result_genre:
+                # se coincide con quello di TMDb non serve ricordarlo come scelta manuale
+                m.manual_genre = None if (m.match and m.match.genre == dlg.result_genre) else dlg.result_genre
+            if dlg.editable_identity:
+                m.manual_title = dlg.result_title
+                m.manual_year = dlg.result_year if dlg.result_title else None
+        organizer.remember_manual(movies)
+        self._after_movie_edit(movies)
+
+    def _after_movie_edit(self, movies: list[MovieFile]) -> None:
+        if self.library is not None and self.library.available:
+            self.library.save(movies)
+            self.library.forget(movies)
+        ids = {id(m) for m in movies}
+        for row, m in enumerate(self.model.movies):
+            if id(m) in ids:
+                self.model.movie_changed(row)
+        self._refresh_genres()
+        self._update_stats()
+        self._replan()
+        self._show_detail(self._current_movie())
+
+    def _genre_choices(self) -> list[str]:
+        names = set(DEFAULT_GENRES)
+        if self.client and self.client._genres:
+            names |= set(self.client._genres.values())
+        names |= {m.genre() for m in self.model.movies if m.genre()}
+        return sorted(names, key=str.lower)
+
+    def _selected_movies(self) -> list[MovieFile]:
+        if self._in_home():
+            return [self.home.current_movie] if self.home.current_movie else []
+        view = self._current_view()
+        rows = sorted({i.row() for i in view.selectionModel().selectedIndexes()})
+        movies = [self._movie_at(self.proxy.index(r, 0)) for r in rows]
+        movies = [m for m in movies if m is not None]
+        if not movies and self._current_movie():
+            movies = [self._current_movie()]
+        return movies
+
+    def _toggle_all(self, checked: bool) -> None:
+        for r in range(self.proxy.rowCount()):
+            src = self.proxy.mapToSource(self.proxy.index(r, 0))
+            self.model.movies[src.row()].selected = checked
+        self.model.refresh_all([Qt.ItemDataRole.CheckStateRole])
+
+    def _toggle_current(self) -> None:
+        view = self._current_view()
+        rows = {i.row() for i in view.selectionModel().selectedIndexes()} or {view.currentIndex().row()}
+        for r in rows:
+            if r < 0:
+                continue
+            idx = self.proxy.index(r, 0)
+            movie = self._movie_at(idx)
+            if movie:
+                self.proxy.setData(idx, Qt.CheckState.Unchecked if movie.selected else Qt.CheckState.Checked,
+                                   Qt.ItemDataRole.CheckStateRole)
+
+    def _apply_search(self) -> None:
+        if self.search_edit.text().strip():
+            self._leave_home_for_results()
+        self.proxy.set_filters(text=self.search_edit.text())
+
+    def _activate(self, movie: MovieFile | None) -> None:
+        """Doppio clic, Invio o ▶ su una locandina: un film parte, una serie apre la sua
+        scheda con stagioni ed episodi."""
+        if movie is not None and movie.series_rep and self.proxy.cards:
+            self.open_series(movie)
+        else:
+            self.play(movie)
+
+    def open_series(self, movie: MovieFile | None) -> None:
+        if movie is None:
+            return
+        rep = next((m for m in movie.series_group if m.series_rep), movie) if movie.series_group else movie
+        dialog = SeriesDialog(rep, self.model.poster_pixmap(rep), self.play, self.open_trailer, self,
+                              on_order=lambda order: self.set_episode_order(rep, order))
+
+        def poster_arrived(*_args) -> None:
+            pm = self.model.poster_pixmap(rep)
+            if pm is not None:
+                dialog.set_poster(pm)
+
+        self.loader.loaded.connect(poster_arrived)
+        try:
+            dialog.exec()
+        finally:
+            self.loader.loaded.disconnect(poster_arrived)
+
+    def _series_prefs(self) -> dict[int, str]:
+        prefs = {int(k): v for k, v in self.settings.extra.get("ordine_episodi", {}).items()}
+        if self.library is not None and self.library.available:
+            prefs.update(self.library.series_prefs())
+        return prefs
+
+    def _apply_series_prefs(self) -> None:
+        """Numerazione scelta per ogni serie (TMDb o italiana) e titoli degli episodi."""
+        prefs = self._series_prefs()
+        for group in organizer.mark_series(self.model.movies).values():
+            show = group[0].match
+            if show is None:
+                continue
+            show.episode_order = prefs.get(show.tmdb_id, "tmdb")
+            if show.episode_order != "tmdb":
+                organizer.assign_episode_titles(group)
+
+    def set_episode_order(self, rep: MovieFile, order: str) -> None:
+        """Dalla scheda della serie: numerazione TMDb o italiana. Ricorda la scelta (anche
+        nell'archivio sull'hard disk) e ricalcola titoli e nomi dei file."""
+        show = rep.match
+        if show is None:
+            return
+        show.episode_order = order
+        self.settings.extra.setdefault("ordine_episodi", {})[str(show.tmdb_id)] = order
+        self.settings.save()
+        if self.library is not None and self.library.available:
+            self.library.set_series_pref(show.tmdb_id, order)
+        organizer.assign_episode_titles(rep.series_group or [rep])
+        self._after_movie_edit(rep.series_group or [rep])
+
+    def play(self, movie: MovieFile | None) -> None:
+        """Apre il film con il lettore video predefinito di Windows."""
+        if movie is None:
+            return
+        if self.busy and not isinstance(self.worker, AnalyzeWorker):
+            # mentre si spostano i file, un film aperto resterebbe bloccato
+            QMessageBox.information(self, APP_NAME, "Attendi la fine dell'operazione, poi potrai guardare il film.")
+            return
+        if not movie.path.exists():
+            QMessageBox.warning(
+                self, APP_NAME,
+                f"Non trovo più il file:\n{movie.path}\n\nForse è stato spostato o rinominato da fuori. "
+                "Premi ANALIZZA per aggiornare l'elenco.",
+            )
+            return
+        # doppio clic sul ▶ = due richieste ravvicinate: il film si apre una volta sola
+        now = time.monotonic()
+        if self._last_play == (str(movie.path), ) and now - self._last_play_at < 1.5:
+            return
+        self._last_play, self._last_play_at = (str(movie.path), ), now
+        try:
+            os.startfile(str(movie.path))  # noqa: S606 - lettore predefinito dell'utente
+        except OSError as exc:
+            QMessageBox.warning(
+                self, APP_NAME,
+                "Windows non sa con quale programma aprire questo file "
+                f"({movie.path.suffix}).\n\nInstalla un lettore come VLC (gratuito) e riprova.\n\n"
+                f"Dettagli: {exc}",
+            )
+            return
+        self.progress_label.setText(f"▶  In proiezione: {movie.display_title()}")
+
+    def _reveal(self, movie: MovieFile | None) -> None:
+        if movie and movie.path.exists():
+            subprocess.Popen(["explorer", "/select,", str(movie.path)])  # noqa: S603,S607
+
+    def _context_menu(self, view: QAbstractItemView, pos) -> None:
+        idx = view.indexAt(pos)
+        movie = self._movie_at(idx)
+        if not movie:
+            return
+        menu = QMenu(self)
+        menu.setStyleSheet(
+            f"QMenu {{ background: {theme.SURFACE_2}; border: 1px solid {theme.BORDER}; border-radius: 8px; padding: 6px; }}"
+            f"QMenu::item {{ padding: 7px 18px; border-radius: 6px; }}"
+            f"QMenu::item:selected {{ background: {theme.SURFACE_3}; color: {theme.GOLD}; }}"
+        )
+        chosen = self._selected_movies()
+        if movie not in chosen:
+            chosen = [movie]
+        label = "🏷  Cambia genere…" if len(chosen) == 1 else f"🏷  Cambia genere a {len(chosen)} film…"
+        if len(chosen) == 1 and not movie.match:
+            label = "✍  Lo conosco: titolo e genere a mano…"
+        if movie.series_rep and self.proxy.cards:
+            menu.addAction("📺  Stagioni ed episodi…", lambda: self.open_series(movie))
+        else:
+            menu.addAction("▶  Guarda il film" if movie.kind == "film" else "▶  Guarda l'episodio",
+                           lambda: self.play(movie))
+        if movie.match or movie.manual_title:
+            menu.addAction("🎬  Trailer", lambda: self.open_trailer(movie))
+        menu.addSeparator()
+        menu.addAction(label, lambda: self.edit_genre(chosen))
+        menu.addAction("🔎  Cerca la serie giusta…" if movie.kind == "episode" else "🔎  Cerca il film giusto…",
+                       lambda: self.manual_search(movie))
+        menu.addAction("Escludi dall'operazione" if movie.selected else "Includi nell'operazione",
+                       lambda: self.proxy.setData(self.proxy.index(idx.row(), 0),
+                                                  Qt.CheckState.Unchecked if movie.selected else Qt.CheckState.Checked,
+                                                  Qt.ItemDataRole.CheckStateRole))
+        menu.addSeparator()
+        menu.addAction("📂  Mostra nella cartella", lambda: self._reveal(movie))
+        menu.addAction("🗑  Elimina file…", lambda: self.delete_movie(movie))
+        menu.exec(view.viewport().mapToGlobal(pos))
+
+    def open_trailer(self, movie: MovieFile | None) -> None:
+        """Apre il trailer su YouTube (quello trovato da TMDb, o una ricerca)."""
+        if movie is None:
+            return
+        url = trailer_url(movie)
+        if url:
+            QDesktopServices.openUrl(QUrl(url))
+
+    def delete_movie(self, movie: MovieFile | None) -> None:
+        """Sposta nel Cestino il file del film (e i suoi sottotitoli), dopo conferma."""
+        if movie is None or self.busy:
+            return
+        files = [movie.path] + [s for s in movie.sidecars if s.exists()]
+        if not movie.path.exists():
+            QMessageBox.warning(self, APP_NAME, "Il file non esiste più.")
+            return
+        size = human_size(movie.size)
+        extra = f"\n…e {len(files) - 1} file collegati (sottotitoli)." if len(files) > 1 else ""
+        others = organizer.duplicates_of(movie, self.model.movies)
+        keep = ""
+        if others:
+            keep = "\n\nResteranno:\n" + "\n".join(f"• {o.path.name}  ({human_size(o.size)})" for o in others[:4])
+        recyclable = trash.has_recycle_bin(movie.path)
+        where = ("Verrà spostato nel Cestino di Windows: potrai recuperarlo da lì."
+                 if recyclable else
+                 "⚠ Su questo disco (chiavetta USB o disco di rete) Windows non ha il Cestino:\n"
+                 "l'eliminazione sarà DEFINITIVA e non si potrà annullare.")
+        box = QMessageBox(QMessageBox.Icon.Warning, "Elimina file",
+                          f"Eliminare questo file?\n\n{movie.path.name}  ({size})\n{movie.path.parent}{extra}{keep}\n\n{where}",
+                          parent=self)
+        go = box.addButton("Sposta nel Cestino" if recyclable else "Elimina definitivamente",
+                           QMessageBox.ButtonRole.DestructiveRole)
+        box.addButton("Annulla", QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(QMessageBox.StandardButton.NoButton)
+        box.exec()
+        if box.clickedButton() is not go:
+            return
+        try:
+            trash.send_to_trash(files)
+        except OSError as exc:
+            QMessageBox.critical(self, APP_NAME, f"Non sono riuscito a eliminare il file:\n\n{exc}")
+            return
+        self.model.remove_movie(movie)
+        if self.library is not None:
+            self.library.remove([movie.path])
+        self._refresh_genres()
+        self._update_stats()
+        self._replan()
+        self._show_detail(self._current_movie())
+        self.progress_label.setText(f"Eliminato: {movie.path.name}" + (" (nel Cestino)" if recyclable else ""))

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import QPointF, QRect, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import (
-    QBrush, QColor, QFont, QIcon, QLinearGradient, QPainter, QPainterPath, QPen,
+    QFont, QIcon, QLinearGradient, QPainter, QPainterPath, QPen,
     QPixmap, QPolygonF, QRadialGradient,
 )
 from PySide6.QtWidgets import (

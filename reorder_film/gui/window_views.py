@@ -1,0 +1,296 @@
+"""Viste, Home, filtri, modalità e statistiche della finestra principale."""
+
+from __future__ import annotations
+
+from collections import Counter
+
+from PySide6.QtCore import QModelIndex, Qt
+from PySide6.QtGui import QFont
+from PySide6.QtWidgets import QAbstractItemView
+
+from .. import organizer
+from ..organizer import MovieFile
+from ..videoinfo import QUALITIES
+from . import theme
+from .helpers import film_key
+from .home import build_sections, saga_ids as home_saga_ids
+from .widgets import MOVIE_ROLE
+from .workers import AnalyzeWorker
+
+
+class ViewsMixin:
+    # ============================================================ helpers UI
+    def _set_view(self, mode: str, save: bool = True) -> None:
+        mode = mode if mode in ("home", "grid", "list") else "home"
+        {"home": self.home_btn, "grid": self.grid_btn, "list": self.list_btn}[mode].setChecked(True)
+        cards = mode != "list"  # nell'Elenco ogni episodio ha la sua riga
+        if self.proxy.cards != cards:
+            self.proxy.cards = cards
+            self.proxy.invalidateFilter()
+        if self.model.movies:
+            if mode == "home" and self._home_dirty:
+                self._refresh_home()
+            self.stack.setCurrentWidget({"home": self.home, "grid": self.grid, "list": self.table}[mode])
+            self._show_detail(self._current_movie())
+        if save:
+            self.settings.view_mode = mode
+            self.settings.save()
+
+    def _current_view(self) -> QAbstractItemView:
+        return self.table if self.list_btn.isChecked() else self.grid
+
+    def _view_mode(self) -> str:
+        return "home" if self.home_btn.isChecked() else "list" if self.list_btn.isChecked() else "grid"
+
+    def _in_home(self) -> bool:
+        return self.home_btn.isChecked()
+
+    def _refresh_home(self) -> None:
+        self.proxy.saga_ids = home_saga_ids(self.model.movies)
+        if self._in_home() or self.stack.currentWidget() is self.home:
+            self.home.rebuild(self.model, build_sections(self.model.movies, self.proxy.content))
+            self._home_dirty = False
+        else:
+            self._home_dirty = True
+
+    def _see_all(self, spec: dict) -> None:
+        """«Vedi tutti» di una riga della Home: le locandine con quel filtro/ordinamento."""
+        self.reset_filters()
+        for key, combo in (("genre", self.genre_combo), ("director", self.director_combo),
+                           ("period", self.period_combo), ("quality", self.quality_combo),
+                           ("status", self.status_combo), ("sort", self.sort_combo)):
+            if key in spec:
+                i = combo.findData(spec[key])
+                if i >= 0:
+                    combo.setCurrentIndex(i)
+        self._set_view("grid")
+
+    def _leave_home_for_results(self) -> None:
+        """Cercando o filtrando dalla Home si passa alle locandine filtrate."""
+        if self._in_home() and self.model.movies:
+            self._set_view("grid")
+
+    def _movie_at(self, proxy_index: QModelIndex) -> MovieFile | None:
+        if not proxy_index.isValid():
+            return None
+        return proxy_index.data(MOVIE_ROLE)
+
+    def _current_movie(self) -> MovieFile | None:
+        if self._in_home():
+            return self.home.current_movie
+        return self._movie_at(self._current_view().currentIndex())
+
+    def _set_collection_enabled(self, enabled: bool) -> None:
+        for w in (self.search_edit, self.genre_combo, self.director_combo, self.period_combo, self.quality_combo,
+                  self.status_combo, self.sort_combo, self.reset_filters_btn, self.select_all):
+            w.setEnabled(enabled)
+        self.action_btn.setEnabled(enabled and not self.busy and bool(self._changes()))
+
+    def _set_busy(self, busy: bool, text: str = "") -> None:
+        self.busy = busy
+        self.analyze_btn.setEnabled(not busy or isinstance(self.worker, AnalyzeWorker))
+        self.analyze_btn.setText("STOP" if busy and isinstance(self.worker, AnalyzeWorker) else "ANALIZZA")
+        self.path_edit.setEnabled(not busy)
+        for cb in (self.opt_rename, self.opt_organize):
+            cb.setEnabled(not busy)
+        self.opt_unmatched.setEnabled(not busy and self.opt_organize.isChecked())
+        self.opt_sagas.setEnabled(not busy and self.opt_organize.isChecked())
+        self.progress.setVisible(busy)
+        self.progress_label.setText(text)
+        if busy:
+            self.progress.setRange(0, 0)
+            self.action_btn.setEnabled(False)
+            self.undo_btn.setEnabled(False)
+        else:
+            self._update_undo_button()
+            self._set_collection_enabled(bool(self.model.movies))
+
+    def _on_progress(self, done: int, total: int, text: str) -> None:
+        if total:
+            self.progress.setRange(0, total)
+            self.progress.setValue(done)
+        self.progress_label.setText(text)
+
+    def _changes(self) -> list[MovieFile]:
+        return organizer.pending_changes(self.model.movies) if self.model.movies else []
+
+    def _update_undo_button(self) -> None:
+        last = organizer.latest_undo()
+        self.undo_btn.setEnabled(last is not None and not self.busy)
+        self.undo_btn.setToolTip(f"Ripristina i nomi e le posizioni precedenti ({last.stem[5:]})" if last else "Niente da annullare")
+
+
+    # ============================================================ aggiornamenti
+    def _options_changed(self) -> None:
+        self.opt_unmatched.setEnabled(self.opt_organize.isChecked() and not self.busy)
+        self.opt_sagas.setEnabled(self.opt_organize.isChecked() and not self.busy)
+        self.settings.group_sagas = self.opt_sagas.isChecked()
+        self.settings.rename = self.opt_rename.isChecked()
+        self.settings.organize = self.opt_organize.isChecked()
+        self.settings.unmatched_folder = self.opt_unmatched.isChecked()
+        self.settings.save()
+        self._plan_timer.start()
+
+    def _on_model_changed(self, top_left: QModelIndex, _br, roles=()) -> None:
+        if not self.busy and Qt.ItemDataRole.CheckStateRole in (roles or []):
+            self._plan_timer.start()
+        cur = self._current_movie()
+        if cur is not None and top_left.isValid() and self.model.movies[top_left.row()] is cur:
+            self._show_detail(cur)
+
+    def _replan(self) -> None:
+        if self.busy or not self.model.movies or not self.root:
+            self.summary.setText("")
+            return
+        organizer.plan(
+            self.model.movies, self.root,
+            rename=self.opt_rename.isChecked(),
+            organize=self.opt_organize.isChecked(),
+            unmatched_folder=self.opt_unmatched.isChecked(),
+            known_genres=set(self._genre_choices()),
+            group_sagas=self.opt_sagas.isChecked(),
+        )
+        self.model.refresh_all([Qt.ItemDataRole.DisplayRole])
+        changes = self._changes()
+        renames = sum(1 for m in changes if m.target.name != m.path.name)
+        moves = sum(1 for m in changes if m.target.parent != m.path.parent)
+        self.summary.setText(
+            f"<span style='color:{theme.TEXT}; font-size:15px'><b>{len(changes)}</b></span> film da sistemare<br>"
+            f"{renames} rinomine · {moves} spostamenti"
+        )
+        self.action_btn.setEnabled(bool(changes) and not self.busy)
+        self.organize_btn.setText(f"🛠  Riorganizza  ·  {len(changes)}" if changes else "🛠  Riorganizza")
+        self._show_detail(self._current_movie())
+
+    def _set_mode(self, mode: str, save: bool = True) -> None:
+        """Cineportale: solo la collezione, a tutto schermo. Riorganizza: numeri, opzioni,
+        riepilogo e «Ciak, si gira!», con l'Elenco che mostra dove finirà ogni file."""
+        organize = mode == "organize"
+        (self.organize_btn if organize else self.cinema_btn).setChecked(True)
+        self.stats_box.setVisible(organize)
+        self.action_bar.setVisible(organize)
+        if organize and not self.list_btn.isChecked():
+            self._view_before_organize = self._view_mode()
+            self._set_view("list", save=False)
+        elif not organize and getattr(self, "_view_before_organize", None):
+            self._set_view(self._view_before_organize, save=False)
+            self._view_before_organize = None
+        if save:
+            self.settings.extra["modalita"] = mode
+            self.settings.save()
+
+    def _update_stats(self) -> None:
+        # una scheda per film e una per serie (non per episodio)
+        organizer.mark_series(self.model.movies)
+        movies = [m for m in self.model.movies if m.kind == "film" or m.series_rep]
+        if self.proxy.content == "film":
+            movies = [m for m in movies if m.kind == "film"]
+        elif self.proxy.content == "tv":
+            movies = [m for m in movies if m.kind == "episode"]
+        self.stat_total.set_value(len(movies))
+        if not movies:
+            for card in (self.stat_matched, self.stat_unmatched, self.stat_genres):
+                card.set_value("—")
+            return
+        self.stat_matched.set_value(sum(1 for m in movies if m.identified or m.manual_genre))
+        self.stat_unmatched.set_value(sum(1 for m in movies if m.needs_review))
+        self.stat_genres.set_value(len({m.genre() for m in movies if m.genre()}))
+
+
+    def _set_content(self, content: str) -> None:
+        """Tutti / solo Film / solo Serie TV: vale per Home, Locandine ed Elenco."""
+        self.content_btns[content].setChecked(True)
+        self.proxy.set_filters(content=content)
+        self._home_dirty = True
+        self._refresh_home()
+        self._update_stats()
+
+    def _refresh_genres(self) -> None:
+        organizer.mark_series(self.model.movies)
+        organizer.mark_duplicates(self.model.movies)
+        self.model.refresh_all()
+        current = self.genre_combo.currentData()
+        # si contano i film, non i file: "Avatar - CD1" e "- CD2" valgono uno
+        # e ogni film conta in entrambi i suoi generi (principale e secondario)
+        counts = Counter(g for g, _ in {(g, film_key(m)) for m in self.model.movies for g in m.genres()})
+        self.genre_combo.blockSignals(True)
+        self.genre_combo.clear()
+        self.genre_combo.addItem("Tutti i generi", "")
+        for genre, n in sorted(counts.items()):
+            self.genre_combo.addItem(f"{genre}  ({n})", genre)
+        i = self.genre_combo.findData(current)
+        self.genre_combo.setCurrentIndex(max(i, 0))
+        self.genre_combo.blockSignals(False)
+        self.proxy.set_filters(genre=self.genre_combo.currentData() or "")
+        self._refresh_directors()
+        self._refresh_periods()
+        self._refresh_qualities()
+        self._refresh_home()
+
+    def _refresh_qualities(self) -> None:
+        current = self.quality_combo.currentData()
+        films = {(m.video.quality if m.video else None, film_key(m)) for m in self.model.movies}
+        counts = Counter(q for q, _ in films)
+        no_ita = len({film_key(m) for m in self.model.movies if m.video and m.video.italian_audio is False})
+        self.quality_combo.blockSignals(True)
+        self.quality_combo.clear()
+        self.quality_combo.addItem("Tutte le qualità", "")
+        for q in QUALITIES:
+            if counts.get(q):
+                self.quality_combo.addItem(f"{q}  ({counts[q]})", q)
+        if no_ita:
+            self.quality_combo.addItem(f"⚠ Senza audio italiano  ({no_ita})", "noita")
+        if counts.get(None):
+            self.quality_combo.addItem(f"Qualità non letta  ({counts[None]})", "unknown")
+        i = self.quality_combo.findData(current)
+        self.quality_combo.setCurrentIndex(max(i, 0))
+        self.quality_combo.blockSignals(False)
+        self.proxy.set_filters(quality=self.quality_combo.currentData() or "")
+
+    def _on_header_sort(self, column: int, order) -> None:
+        self.proxy.sort_mode = "column"
+        self.proxy.sort(column, order)
+
+    def reset_filters(self) -> None:
+        self.search_edit.clear()
+        for combo in (self.genre_combo, self.director_combo, self.period_combo, self.quality_combo, self.status_combo):
+            combo.setCurrentIndex(0)
+
+    def _refresh_periods(self) -> None:
+        current = self.period_combo.currentData()
+        films = {(m.display_year(), film_key(m)) for m in self.model.movies}
+        years = Counter(y for y, _ in films if y)
+        unknown = sum(1 for y, _ in films if not y)
+        decades = Counter()
+        for y, n in years.items():
+            decades[y // 10 * 10] += n
+        self.period_combo.blockSignals(True)
+        self.period_combo.clear()
+        self.period_combo.addItem("Tutti gli anni", "")
+        bold = QFont(self.period_combo.font())
+        bold.setBold(True)
+        for decade in sorted(decades, reverse=True):
+            self.period_combo.addItem(f"Anni {decade}  ({decades[decade]})", f"d{decade}")
+            self.period_combo.setItemData(self.period_combo.count() - 1, bold, Qt.ItemDataRole.FontRole)
+            for y in sorted((y for y in years if y // 10 * 10 == decade), reverse=True):
+                self.period_combo.addItem(f"      {y}  ({years[y]})", f"y{y}")
+        if unknown:
+            self.period_combo.addItem(f"Anno sconosciuto  ({unknown})", "none")
+        i = self.period_combo.findData(current)
+        self.period_combo.setCurrentIndex(max(i, 0))
+        self.period_combo.blockSignals(False)
+        self.proxy.set_filters(period=self.period_combo.currentData() or "")
+
+    def _refresh_directors(self) -> None:
+        current = self.director_combo.currentData()
+        counts = Counter(d for d, _ in {(d, m.match.tmdb_id) for m in self.model.movies if m.match
+                                        for d in (m.match.directors or [])})
+        self.director_combo.blockSignals(True)
+        self.director_combo.clear()
+        self.director_combo.addItem("Tutti i registi", "")
+        for name, n in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0].lower())):
+            self.director_combo.addItem(f"{name}  ({n})", name)
+        i = self.director_combo.findData(current)
+        self.director_combo.setCurrentIndex(max(i, 0))
+        self.director_combo.blockSignals(False)
+        self.proxy.set_filters(director=self.director_combo.currentData() or "")

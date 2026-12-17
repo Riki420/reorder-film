@@ -233,8 +233,15 @@ Struttura del codice:
 - `reorder_film/library.py`: archivio SQLite sull'hard disk;
 - `reorder_film/trash.py`: eliminazione nel Cestino di Windows;
 - `reorder_film/videoinfo.py`: qualità, durata e lingue dal file (MediaInfo);
-- `reorder_film/gui/home.py`: vista Home a righe di locandine;
-- `reorder_film/gui/`: interfaccia (PySide6).
+- `reorder_film/gui/`: interfaccia (PySide6):
+  - `main_window.py`: la finestra principale, che unisce le parti seguenti, ognuna nel suo file;
+  - `window_ui.py`: costruzione di barre, viste e scheda laterale;
+  - `window_views.py`: viste, Home, filtri, Cineportale/Riorganizza e statistiche;
+  - `window_analysis.py`: analisi, «Ciak, si gira!», annulla e copie di sicurezza;
+  - `window_actions.py`: azioni sui titoli (cerca, genere, serie, riproduci, elimina);
+  - `window_detail.py`: scheda del titolo selezionato e film simili;
+  - `helpers.py`: testi, HTML e immagini usati dalla finestra;
+  - `home.py`, `series_dialog.py`, `dialogs.py`, `model.py`, `widgets.py`, `workers.py`: Home, scheda della serie, finestre di dialogo, modello dei dati, disegno delle locandine, lavori in sottofondo.
 
 ---
 
