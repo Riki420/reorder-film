@@ -35,7 +35,7 @@ def test_cache_e_alias_dopo_la_rinomina():
     assert c._cache["pulp fiction|1994"]["t"] == c._cache["pulp fiction m1080p|1994"]["t"]
 
 
-def test_saga_regia_e_sport_in_una_chiamata(monkeypatch):
+def test_saga_regia_sport_e_simili_in_una_chiamata(monkeypatch):
     c = TMDbClient("chiave-finta")
     calls = []
 
@@ -46,15 +46,17 @@ def test_saga_regia_e_sport_in_una_chiamata(monkeypatch):
             "credits": {"crew": [{"job": "Director", "name": "John G. Avildsen"},
                                  {"job": "Writer", "name": "Sylvester Stallone"}]},
             "keywords": {"keywords": [{"name": "boxing"}, {"name": "underdog"}]},
+            "recommendations": {"results": [{"id": 1367, "title": "Rocky II", "release_date": "1979-06-15"}]},
         }
 
     monkeypatch.setattr(c, "_get", fake_get)
     rocky = MovieMatch(1366, "Rocky", "Rocky", 1976, "Dramma", ["Dramma"], None, "", 7.8)
     assert c.fill_collection(rocky)
-    assert calls == [("/movie/1366", "credits,keywords")]
+    assert calls == [("/movie/1366", "credits,keywords,recommendations")]
     assert rocky.collection == "Rocky - Collezione"
     assert rocky.directors == ["John G. Avildsen"]
     assert rocky.sport and rocky.genres == ["Sportivo", "Dramma"]
+    assert rocky.similar == [{"id": 1367, "title": "Rocky II", "year": 1979}]
     # la seconda volta viene dalla cache, anche offline
     again = MovieMatch(1366, "Rocky", "Rocky", 1976, "Dramma", ["Dramma"], None, "", 7.8)
     assert c.fill_collection(again, offline=True) and len(calls) == 1

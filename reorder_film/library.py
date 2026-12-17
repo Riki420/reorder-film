@@ -67,6 +67,10 @@ CREATE TABLE IF NOT EXISTS film (
     updated      REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS film_size ON film(size);
+CREATE TABLE IF NOT EXISTS media (     -- letto dal file: qualità, durata, lingue (dati dell'utente)
+    mkey TEXT PRIMARY KEY,              -- dimensione:data di modifica (resta uguale se si sposta)
+    data TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS tmdb (
     tmdb_id INTEGER PRIMARY KEY,
     data    TEXT NOT NULL,
@@ -402,6 +406,24 @@ class Library:
         keys = [(rel.lower(),) for m in movies if not (m.match or m.is_manual) and (rel := self._rel(m.path))]
         if keys:
             self._run(lambda c: c.executemany("DELETE FROM film WHERE key = ?", keys))
+
+    # ----------------------------------------------------- qualità e lingue
+    def get_media(self, keys: Iterable[str]) -> dict[str, dict]:
+        wanted = list(set(keys))
+        def read(c: sqlite3.Connection):
+            found = {}
+            for i in range(0, len(wanted), 500):
+                chunk = wanted[i:i + 500]
+                marks = ",".join("?" * len(chunk))
+                found.update({k: json.loads(d) for k, d in c.execute(
+                    f"SELECT mkey, data FROM media WHERE mkey IN ({marks})", chunk)})
+            return found
+        return self._run(read) or {}
+
+    def save_media(self, items: dict[str, dict]) -> None:
+        if items:
+            self._run(lambda c: c.executemany("INSERT OR REPLACE INTO media VALUES (?, ?)",
+                                              [(k, json.dumps(v)) for k, v in items.items()]))
 
     def remove(self, paths: Iterable[Path]) -> None:
         """Toglie dall'archivio i file eliminati."""

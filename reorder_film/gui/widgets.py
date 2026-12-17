@@ -354,6 +354,32 @@ class PosterDelegate(QStyledItemDelegate):
                 QPointF(cb.x() + 6, cb.y() + 11.5), QPointF(cb.x() + 9.5, cb.y() + 15), QPointF(cb.x() + 16, cb.y() + 7.5),
             ]))
 
+        # qualità del file (in alto a destra, accanto alla spunta) e avviso audio
+        v = movie.video
+        if v is not None and v.quality:
+            q_font = QFont("Segoe UI")
+            q_font.setPixelSize(11)
+            q_font.setBold(True)
+            p.setFont(q_font)
+            text = v.quality + (" HDR" if v.hdr else "")
+            tw = p.fontMetrics().horizontalAdvance(text) + 14
+            tag = QRectF(cb.x() - 6 - tw, cb.y(), tw, 22)
+            top = v.quality == "4K"
+            p.setPen(QPen(c(theme.GOLD if top else "#ffffff", 200), 1.2))
+            p.setBrush(c(theme.GOLD, 235) if top else c("#0d0d12", 205))
+            p.drawRoundedRect(tag, 6, 6)
+            p.setPen(c("#1a1204") if top else c("#ffffff"))
+            p.drawText(tag, Qt.AlignmentFlag.AlignCenter, text)
+            if v.italian_audio is False:
+                text = "NO ITA"
+                tw = p.fontMetrics().horizontalAdvance(text) + 14
+                warn = QRectF(cb.right() - tw, cb.y() + 28, tw, 22)
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(c(theme.ORANGE, 240))
+                p.drawRoundedRect(warn, 6, 6)
+                p.setPen(c("#1a1204"))
+                p.drawText(warn, Qt.AlignmentFlag.AlignCenter, text)
+
         # pulsante ▶ al passaggio del mouse
         if hover:
             pr = self.play_rect(option.rect)

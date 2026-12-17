@@ -13,7 +13,7 @@ from . import theme
 from .widgets import MOVIE_ROLE, POSTER_ROLE
 from .workers import PosterLoader
 
-COLUMNS = ["Film", "Genere", "Nome attuale", "Nuovo percorso", "Stato"]
+COLUMNS = ["Film", "Genere", "Nome attuale", "Nuovo percorso", "Stato", "Qualità"]
 SIZE = "w342"
 # Locandine grandi tenute in memoria (~0,7 MB l'una): con 10.000 film non possono stare
 # tutte in RAM. Le altre restano nella cache su disco e si ricaricano in un attimo.
@@ -152,6 +152,8 @@ class MovieModel(QAbstractTableModel):
                 return movie.path.name
             if col == 3:
                 return self.target_text(movie)
+            if col == 5:
+                return quality_label(movie)
             if col == 4:
                 if movie.status == "Errore" and movie.error:
                     return movie.error
@@ -206,18 +208,47 @@ class MovieModel(QAbstractTableModel):
         return self._pixmaps.get(f"{SIZE}{poster_path}")
 
 
+def quality_label(movie: MovieFile) -> str:
+    v = movie.video
+    if v is None or not v.quality:
+        return ""
+    text = v.quality + (" HDR" if v.hdr else "")
+    if v.italian_audio is False:
+        text += "  ·  ⚠ no audio ITA"
+    return text
+
+
+_QUALITY_RANK = {"4K": 4, "1080p": 3, "720p": 2, "SD": 1}
+
+# Ordinamenti: chiave crescente; per "recenti", voto, qualità si inverte nel proxy
+SORTS = {
+    "title": lambda m: m.display_title().lower(),
+    "added": lambda m: -(m.added or 0),
+    "year_desc": lambda m: -(m.display_year() or 0),
+    "year_asc": lambda m: m.display_year() or 9999,
+    "vote": lambda m: -(m.match.vote if m.match else 0),
+    "duration": lambda m: -(m.video.duration_ms if m.video else 0),
+    "quality": lambda m: -_QUALITY_RANK.get(m.video.quality if m.video else None, 0),
+}
+
+
 class MovieFilter(QSortFilterProxyModel):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.text = ""
         self.genre = ""
         self.director = ""
+        self.quality = ""  # "" | 4K | 1080p | 720p | SD | noita | unknown
+        self.sort_mode = "column"  # "column" = clic sull'intestazione dell'elenco
+        self.saga_ids: set[int] = set()  # saghe con almeno 2 film (filtro «Saghe»)
         self.period = ""  # "" tutti | "d1990" decennio | "y1994" anno | "none" anno sconosciuto
         self.status = "all"  # all | matched | unmatched
         self.setSortCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
 
     def set_filters(self, text: str | None = None, genre: str | None = None, status: str | None = None,
-                    director: str | None = None, period: str | None = None) -> None:
+                    director: str | None = None, period: str | None = None, quality: str | None = None) -> None:
+        if quality is not None:
+            self.quality = quality
         if period is not None:
             self.period = period
         if director is not None:
@@ -240,8 +271,20 @@ class MovieFilter(QSortFilterProxyModel):
             return False
         if self.status == "dup" and movie.copies < 2:
             return False
+        if self.status == "saga" and not (movie.match and movie.match.collection_id in self.saga_ids):
+            return False
         if self.genre and self.genre not in movie.genres():
             return False
+        if self.quality:
+            v = movie.video
+            if self.quality == "noita":
+                if v is None or v.italian_audio is not False:
+                    return False
+            elif self.quality == "unknown":
+                if v is not None and v.quality:
+                    return False
+            elif v is None or v.quality != self.quality:
+                return False
         if self.period:
             year = movie.display_year()
             if self.period == "none":
@@ -261,3 +304,21 @@ class MovieFilter(QSortFilterProxyModel):
             if self.text not in hay:
                 return False
         return True
+
+    def set_sort(self, mode: str) -> None:
+        """Ordina le locandine (titolo, aggiunti di recente, anno, voto, durata, qualità)."""
+        self.sort_mode = mode
+        self.invalidate()
+        self.sort(0, Qt.SortOrder.AscendingOrder)
+
+    def lessThan(self, left, right) -> bool:  # noqa: N802
+        key = SORTS.get(self.sort_mode)
+        if key is None:
+            return super().lessThan(left, right)
+        movies = self.sourceModel().movies
+        a, b = movies[left.row()], movies[right.row()]
+        ka, kb = key(a), key(b)
+        if ka != kb:
+            return ka < kb
+        return a.display_title().lower() < b.display_title().lower()
+

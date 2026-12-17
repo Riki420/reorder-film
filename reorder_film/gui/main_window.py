@@ -10,7 +10,7 @@ from collections import Counter
 from pathlib import Path
 
 from PySide6.QtCore import QItemSelectionModel, QModelIndex, QSize, Qt, QTimer
-from PySide6.QtGui import QAction, QFont, QKeySequence, QPixmap, QShortcut
+from PySide6.QtGui import QAction, QFont, QIcon, QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (
     QAbstractItemView, QButtonGroup, QCheckBox, QComboBox, QCompleter, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QInputDialog,
     QHeaderView, QLabel, QLineEdit, QListView, QMainWindow, QMenu, QMessageBox, QProgressBar,
@@ -20,13 +20,16 @@ from PySide6.QtWidgets import (
 from .. import APP_NAME, organizer, trash
 from ..config import Settings
 from ..library import DB_NAME, LIBRARY_DIR, Library
-from ..organizer import MovieFile
+from ..videoinfo import QUALITIES
+from ..organizer import MovieFile, split_part
 from ..parser import parse_filename
 from ..tmdb import TMDbClient
 from . import theme
 from .attribution import AboutDialog, TmdbBadge
 from .dialogs import DEFAULT_GENRES, GenreDialog, ManualSearchDialog, SettingsDialog
 from .model import MovieFilter, MovieModel
+from .home import HomeView, build_sections
+from .home import saga_ids as home_saga_ids
 from .widgets import MOVIE_ROLE, EmptyState, FilmStripHeader, PosterDelegate, StatCard, app_icon
 from .workers import AnalyzeWorker, ApplyWorker, PosterLoader, UndoWorker, start_thread, wait_all_threads
 
@@ -156,11 +159,13 @@ class MainWindow(QMainWindow):
         sl = QHBoxLayout(seg)
         sl.setContentsMargins(3, 3, 3, 3)
         sl.setSpacing(2)
+        self.home_btn = QPushButton("⌂  Home", objectName="segment", checkable=True)
         self.grid_btn = QPushButton("▦  Locandine", objectName="segment", checkable=True)
         self.list_btn = QPushButton("☰  Elenco", objectName="segment", checkable=True)
         group = QButtonGroup(self)
         group.setExclusive(True)
-        for b in (self.grid_btn, self.list_btn):
+        self.home_btn.clicked.connect(lambda: self._set_view("home"))
+        for b in (self.home_btn, self.grid_btn, self.list_btn):
             b.setCursor(Qt.CursorShape.PointingHandCursor)
             group.addButton(b)
             sl.addWidget(b)
@@ -174,13 +179,16 @@ class MainWindow(QMainWindow):
         self.search_edit.textChanged.connect(lambda _t: self._search_timer.start())
         tools.addWidget(self.search_edit, 1)
 
+        # seconda riga: i filtri
+        filters = QHBoxLayout()
+        filters.setSpacing(10)
         self.genre_combo = QComboBox()
         self.genre_combo.setMinimumWidth(190)
         self.genre_combo.addItem("Tutti i generi", "")
         self.genre_combo.currentIndexChanged.connect(
             lambda _i: self.proxy.set_filters(genre=self.genre_combo.currentData() or "")
         )
-        tools.addWidget(self.genre_combo)
+        filters.addWidget(self.genre_combo)
 
         # Registi: i più presenti in alto; si può anche scrivere per cercarne uno
         self.director_combo = QComboBox()
@@ -194,7 +202,7 @@ class MainWindow(QMainWindow):
         self.director_combo.currentIndexChanged.connect(
             lambda _i: self.proxy.set_filters(director=self.director_combo.currentData() or "")
         )
-        tools.addWidget(self.director_combo)
+        filters.addWidget(self.director_combo)
 
         # Anno: i decenni, ognuno con i suoi anni subito sotto
         self.period_combo = QComboBox()
@@ -204,7 +212,16 @@ class MainWindow(QMainWindow):
         self.period_combo.currentIndexChanged.connect(
             lambda _i: self.proxy.set_filters(period=self.period_combo.currentData() or "")
         )
-        tools.addWidget(self.period_combo)
+        filters.addWidget(self.period_combo)
+
+        # Qualità letta dal file, più l'avviso sull'audio italiano
+        self.quality_combo = QComboBox()
+        self.quality_combo.setMinimumWidth(190)
+        self.quality_combo.addItem("Tutte le qualità", "")
+        self.quality_combo.currentIndexChanged.connect(
+            lambda _i: self.proxy.set_filters(quality=self.quality_combo.currentData() or "")
+        )
+        filters.addWidget(self.quality_combo)
 
         self.status_combo = QComboBox()
         self.status_combo.setMinimumWidth(170)
@@ -213,16 +230,36 @@ class MainWindow(QMainWindow):
         self.status_combo.addItem("Da verificare", "unmatched")
         self.status_combo.addItem("Scelti a mano", "manual")
         self.status_combo.addItem("Doppioni", "dup")
+        self.status_combo.addItem("Saghe", "saga")
         self.status_combo.currentIndexChanged.connect(
             lambda _i: self.proxy.set_filters(status=self.status_combo.currentData())
         )
-        tools.addWidget(self.status_combo)
+        filters.addWidget(self.status_combo)
+        self.reset_filters_btn = QPushButton("✕  Azzera filtri", objectName="ghostButton")
+        self.reset_filters_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.reset_filters_btn.clicked.connect(self.reset_filters)
+        filters.addWidget(self.reset_filters_btn)
+        filters.addStretch(1)
+
+        self.sort_combo = QComboBox()
+        self.sort_combo.setMinimumWidth(210)
+        for label, mode in (("Ordina: titolo", "title"), ("Ordina: aggiunti di recente", "added"),
+                            ("Ordina: anno, dal più recente", "year_desc"), ("Ordina: anno, dal più vecchio", "year_asc"),
+                            ("Ordina: voto TMDb", "vote"), ("Ordina: durata", "duration"), ("Ordina: qualità", "quality")):
+            self.sort_combo.addItem(label, mode)
+        self.sort_combo.currentIndexChanged.connect(lambda _i: self.proxy.set_sort(self.sort_combo.currentData()))
+        # scegliere un filtro dalla Home porta alle locandine filtrate
+        for combo in (self.genre_combo, self.director_combo, self.period_combo, self.quality_combo,
+                      self.status_combo, self.sort_combo):
+            combo.currentIndexChanged.connect(lambda i: i > 0 and self._leave_home_for_results())
+        tools.addWidget(self.sort_combo)
 
         self.select_all = QCheckBox("Seleziona tutti")
         self.select_all.setChecked(True)
         self.select_all.clicked.connect(self._toggle_all)
         tools.addWidget(self.select_all)
         bl.addLayout(tools)
+        bl.addLayout(filters)
 
         # --- area centrale: viste + dettaglio
         splitter = QSplitter(Qt.Orientation.Horizontal)
@@ -267,6 +304,8 @@ class MainWindow(QMainWindow):
         hh.setSectionResizeMode(0, QHeaderView.ResizeMode.Interactive)
         hh.setSectionResizeMode(2, QHeaderView.ResizeMode.Interactive)
         hh.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
+        # un clic sull'intestazione dell'elenco ordina per quella colonna
+        hh.sortIndicatorChanged.connect(self._on_header_sort)
         hh.resizeSection(0, 320)
         hh.resizeSection(1, 130)
         hh.resizeSection(2, 300)
@@ -280,6 +319,16 @@ class MainWindow(QMainWindow):
             # "activated" = doppio clic oppure Invio sul film
             view.activated.connect(lambda idx: self.play(self._movie_at(idx)))
             view.selectionModel().currentChanged.connect(lambda cur, _prev: self._show_detail(self._movie_at(cur)))
+
+        # Home: una riga di locandine per categoria
+        self.home = HomeView()
+        self.home.current_changed.connect(self._show_detail)
+        self.home.activated.connect(self.play)
+        self.home.play_requested.connect(self.play)
+        self.home.see_all.connect(self._see_all)
+        self.home.context_menu.connect(self._context_menu)
+        self.stack.addWidget(self.home)
+        self._home_dirty = True
 
         self.detail = self._build_detail()
         splitter.addWidget(self.detail)
@@ -329,6 +378,11 @@ class MainWindow(QMainWindow):
 
         self.opt_unmatched.setEnabled(self.opt_organize.isChecked())
         self.opt_sagas.setEnabled(self.opt_organize.isChecked())
+        # la Home è la nuova vista iniziale: la si mostra una volta anche a chi usava le locandine
+        if not self.settings.extra.get("home_presentata"):
+            self.settings.view_mode = "home"
+            self.settings.extra["home_presentata"] = True
+            self.settings.save()
         self._set_view(self.settings.view_mode, save=False)
         self._set_collection_enabled(False)
         QShortcut(QKeySequence("Ctrl+F"), self, activated=self.search_edit.setFocus)
@@ -370,10 +424,23 @@ class MainWindow(QMainWindow):
         self.d_genres.setWordWrap(True)
         self.d_genres.setTextFormat(Qt.TextFormat.RichText)
         lay.addWidget(self.d_genres)
+        self.d_video = QLabel("")
+        self.d_video.setWordWrap(True)
+        self.d_video.setTextFormat(Qt.TextFormat.RichText)
+        lay.addWidget(self.d_video)
         self.d_overview = QLabel("")
         self.d_overview.setWordWrap(True)
         self.d_overview.setStyleSheet(f"color: #cfcbd8; line-height: 140%;")
         lay.addWidget(self.d_overview)
+
+        # Film simili (consigliati da TMDb): prima quelli che hai, poi gli altri
+        self.d_similar_title = QLabel("FILM SIMILI", objectName="sectionTitle")
+        lay.addWidget(self.d_similar_title)
+        self.d_similar_box = QWidget()
+        self.d_similar_lay = QVBoxLayout(self.d_similar_box)
+        self.d_similar_lay.setContentsMargins(0, 0, 0, 0)
+        self.d_similar_lay.setSpacing(4)
+        lay.addWidget(self.d_similar_box)
 
         lay.addSpacing(6)
         lay.addWidget(QLabel("FILE ATTUALE", objectName="sectionTitle"))
@@ -425,16 +492,50 @@ class MainWindow(QMainWindow):
 
     # ============================================================ helpers UI
     def _set_view(self, mode: str, save: bool = True) -> None:
-        mode = mode if mode in ("grid", "list") else "grid"
-        (self.grid_btn if mode == "grid" else self.list_btn).setChecked(True)
+        mode = mode if mode in ("home", "grid", "list") else "home"
+        {"home": self.home_btn, "grid": self.grid_btn, "list": self.list_btn}[mode].setChecked(True)
         if self.model.movies:
-            self.stack.setCurrentWidget(self.grid if mode == "grid" else self.table)
+            if mode == "home" and self._home_dirty:
+                self._refresh_home()
+            self.stack.setCurrentWidget({"home": self.home, "grid": self.grid, "list": self.table}[mode])
+            self._show_detail(self._current_movie())
         if save:
             self.settings.view_mode = mode
             self.settings.save()
 
     def _current_view(self) -> QAbstractItemView:
-        return self.grid if self.grid_btn.isChecked() else self.table
+        return self.table if self.list_btn.isChecked() else self.grid
+
+    def _view_mode(self) -> str:
+        return "home" if self.home_btn.isChecked() else "list" if self.list_btn.isChecked() else "grid"
+
+    def _in_home(self) -> bool:
+        return self.home_btn.isChecked()
+
+    def _refresh_home(self) -> None:
+        self.proxy.saga_ids = home_saga_ids(self.model.movies)
+        if self._in_home() or self.stack.currentWidget() is self.home:
+            self.home.rebuild(self.model, build_sections(self.model.movies))
+            self._home_dirty = False
+        else:
+            self._home_dirty = True
+
+    def _see_all(self, spec: dict) -> None:
+        """«Vedi tutti» di una riga della Home: le locandine con quel filtro/ordinamento."""
+        self.reset_filters()
+        for key, combo in (("genre", self.genre_combo), ("director", self.director_combo),
+                           ("period", self.period_combo), ("quality", self.quality_combo),
+                           ("status", self.status_combo), ("sort", self.sort_combo)):
+            if key in spec:
+                i = combo.findData(spec[key])
+                if i >= 0:
+                    combo.setCurrentIndex(i)
+        self._set_view("grid")
+
+    def _leave_home_for_results(self) -> None:
+        """Cercando o filtrando dalla Home si passa alle locandine filtrate."""
+        if self._in_home() and self.model.movies:
+            self._set_view("grid")
 
     def _movie_at(self, proxy_index: QModelIndex) -> MovieFile | None:
         if not proxy_index.isValid():
@@ -442,11 +543,13 @@ class MainWindow(QMainWindow):
         return proxy_index.data(MOVIE_ROLE)
 
     def _current_movie(self) -> MovieFile | None:
+        if self._in_home():
+            return self.home.current_movie
         return self._movie_at(self._current_view().currentIndex())
 
     def _set_collection_enabled(self, enabled: bool) -> None:
-        for w in (self.search_edit, self.genre_combo, self.director_combo, self.period_combo, self.status_combo,
-                  self.select_all):
+        for w in (self.search_edit, self.genre_combo, self.director_combo, self.period_combo, self.quality_combo,
+                  self.status_combo, self.sort_combo, self.reset_filters_btn, self.select_all):
             w.setEnabled(enabled)
         self.action_btn.setEnabled(enabled and not self.busy and bool(self._changes()))
 
@@ -547,7 +650,7 @@ class MainWindow(QMainWindow):
     def _on_scanned(self, movies: list[MovieFile]) -> None:
         self.model.set_movies(movies, self.root)
         if movies:
-            self._set_view("grid" if self.grid_btn.isChecked() else "list", save=False)
+            self._set_view(self._view_mode(), save=False)
         else:
             self.empty.set_text("Sala vuota", "Non ho trovato file video in questa cartella")
         self._update_stats()
@@ -819,6 +922,8 @@ class MainWindow(QMainWindow):
         return sorted(names, key=str.lower)
 
     def _selected_movies(self) -> list[MovieFile]:
+        if self._in_home():
+            return [self.home.current_movie] if self.home.current_movie else []
         view = self._current_view()
         rows = sorted({i.row() for i in view.selectionModel().selectedIndexes()})
         movies = [self._movie_at(self.proxy.index(r, 0)) for r in rows]
@@ -846,6 +951,8 @@ class MainWindow(QMainWindow):
                                    Qt.ItemDataRole.CheckStateRole)
 
     def _apply_search(self) -> None:
+        if self.search_edit.text().strip():
+            self._leave_home_for_results()
         self.proxy.set_filters(text=self.search_edit.text())
 
     def play(self, movie: MovieFile | None) -> None:
@@ -1016,6 +1123,61 @@ class MainWindow(QMainWindow):
         except ValueError:
             return f"📁 {movie.path.parent}"
 
+    def _show_similar(self, movie: MovieFile | None) -> None:
+        while self.d_similar_lay.count():
+            item = self.d_similar_lay.takeAt(0)
+            if item.widget():
+                item.widget().deleteLater()
+        similar = movie.match.similar if movie is not None and movie.match and movie.match.similar else []
+        owned_by_id: dict[int, MovieFile] = {}
+        for m in self.model.movies:
+            if m.match and m.match.tmdb_id not in owned_by_id and not (split_part(m) or 0) > 1:
+                owned_by_id[m.match.tmdb_id] = m
+        owned = [owned_by_id[s["id"]] for s in similar if s.get("id") in owned_by_id][:8]
+        others = [s for s in similar if s.get("id") not in owned_by_id][:6]
+        self.d_similar_title.setVisible(bool(owned or others))
+        self.d_similar_box.setVisible(bool(owned or others))
+        if owned:
+            head = QLabel("Nella tua collezione", objectName="muted")
+            self.d_similar_lay.addWidget(head)
+            for m in owned:
+                year = m.display_year()
+                btn = QPushButton(f"▸  {m.display_title()}" + (f"  ({year})" if year else ""))
+                btn.setObjectName("ghostButton")
+                btn.setStyleSheet("text-align: left; padding: 6px 10px;")
+                btn.setCursor(Qt.CursorShape.PointingHandCursor)
+                pm = self.model.poster_pixmap(m)
+                if pm is not None and not pm.isNull():
+                    btn.setIcon(QIcon(pm.scaled(28, 42, Qt.AspectRatioMode.KeepAspectRatio,
+                                                Qt.TransformationMode.SmoothTransformation)))
+                    btn.setIconSize(QSize(28, 42))
+                btn.clicked.connect(lambda _c=False, target=m: self._go_to_movie(target))
+                self.d_similar_lay.addWidget(btn)
+        if others:
+            links = "<br>".join(_similar_link(s) for s in others)
+            label = QLabel(f"<span style='color:{theme.MUTED}'>Da scoprire (su TMDb)</span><br>{links}")
+            label.setTextFormat(Qt.TextFormat.RichText)
+            label.setOpenExternalLinks(True)
+            label.setWordWrap(True)
+            self.d_similar_lay.addWidget(label)
+
+    def _go_to_movie(self, movie: MovieFile) -> None:
+        """Porta un film in primo piano (dalla sezione «Film simili»)."""
+        if self._in_home():
+            self.home.current_movie = movie
+            self._show_detail(movie)
+            return
+        row = next((i for i, m in enumerate(self.model.movies) if m is movie), None)
+        if row is None:
+            return
+        index = self.proxy.mapFromSource(self.model.index(row, 0))
+        if not index.isValid():  # nascosto dai filtri: li si azzera
+            self.reset_filters()
+            index = self.proxy.mapFromSource(self.model.index(row, 0))
+        view = self._current_view()
+        view.setCurrentIndex(index)
+        view.scrollTo(index)
+
     def _refresh_genres(self) -> None:
         organizer.mark_duplicates(self.model.movies)
         self.model.refresh_all()
@@ -1034,6 +1196,37 @@ class MainWindow(QMainWindow):
         self.proxy.set_filters(genre=self.genre_combo.currentData() or "")
         self._refresh_directors()
         self._refresh_periods()
+        self._refresh_qualities()
+        self._refresh_home()
+
+    def _refresh_qualities(self) -> None:
+        current = self.quality_combo.currentData()
+        films = {(m.video.quality if m.video else None, _film_key(m)) for m in self.model.movies}
+        counts = Counter(q for q, _ in films)
+        no_ita = len({_film_key(m) for m in self.model.movies if m.video and m.video.italian_audio is False})
+        self.quality_combo.blockSignals(True)
+        self.quality_combo.clear()
+        self.quality_combo.addItem("Tutte le qualità", "")
+        for q in QUALITIES:
+            if counts.get(q):
+                self.quality_combo.addItem(f"{q}  ({counts[q]})", q)
+        if no_ita:
+            self.quality_combo.addItem(f"⚠ Senza audio italiano  ({no_ita})", "noita")
+        if counts.get(None):
+            self.quality_combo.addItem(f"Qualità non letta  ({counts[None]})", "unknown")
+        i = self.quality_combo.findData(current)
+        self.quality_combo.setCurrentIndex(max(i, 0))
+        self.quality_combo.blockSignals(False)
+        self.proxy.set_filters(quality=self.quality_combo.currentData() or "")
+
+    def _on_header_sort(self, column: int, order) -> None:
+        self.proxy.sort_mode = "column"
+        self.proxy.sort(column, order)
+
+    def reset_filters(self) -> None:
+        self.search_edit.clear()
+        for combo in (self.genre_combo, self.director_combo, self.period_combo, self.quality_combo, self.status_combo):
+            combo.setCurrentIndex(0)
 
     def _refresh_periods(self) -> None:
         current = self.period_combo.currentData()
@@ -1110,7 +1303,7 @@ class MainWindow(QMainWindow):
                 f"background: {theme.SURFACE_2}; border-radius: 12px; color: {theme.BORDER}; font-size: 64px;")
             self.d_title.setText("Nessun film selezionato")
             self.d_meta.setText("Seleziona una locandina per vedere i dettagli.")
-            for w in (self.d_genres, self.d_overview, self.d_file, self.d_target):
+            for w in (self.d_genres, self.d_video, self.d_overview, self.d_file, self.d_target):
                 w.setText("")
             return
 
@@ -1162,6 +1355,8 @@ class MainWindow(QMainWindow):
             )
         else:
             self.d_genres.setText("")
+        self.d_video.setText(_video_html(movie))
+        self._show_similar(movie)
         overview = movie.match.overview if movie.match else ""
         self.d_overview.setText(overview[:600] + ("…" if len(overview) > 600 else ""))
         self.d_file.setText(_breakable(movie.path.name))
@@ -1182,6 +1377,32 @@ class MainWindow(QMainWindow):
             self.library.backup()
             self.library.close()
         super().closeEvent(event)
+
+
+def _similar_link(item: dict) -> str:
+    year = f" ({item['year']})" if item.get("year") else ""
+    return (f"<a style='color:{theme.TEXT}; text-decoration:none' "
+            f"href='https://www.themoviedb.org/movie/{item['id']}'>{item['title']}{year}</a>")
+
+
+def _video_html(movie: MovieFile) -> str:
+    v = movie.video
+    if v is None:
+        return ""
+    parts = []
+    if v.quality:
+        parts.append(f"<b style='color:{theme.GOLD}'>{v.quality}{' HDR' if v.hdr else ''}</b>")
+    if v.duration_text:
+        parts.append(f"⏱ {v.duration_text}")
+    if v.audio:
+        parts.append(f"🔊 {v.audio_text()}")
+    subs = [s for s in dict.fromkeys(v.subs) if s]
+    if subs:
+        parts.append(f"💬 {', '.join(subs)}")
+    html = "   ·   ".join(parts)
+    if v.italian_audio is False:
+        html += f"<br><span style='color:{theme.RED}; font-weight:600'>⚠ Nessuna traccia audio in italiano</span>"
+    return html
 
 
 def _antivirus_name() -> str | None:

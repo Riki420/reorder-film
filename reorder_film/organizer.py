@@ -15,6 +15,7 @@ from typing import Callable, Iterable
 from .config import app_data_dir, undo_dir
 from .parser import SIDECAR_EXTENSIONS, VIDEO_EXTENSIONS, ParsedName, parse_filename, safe_filename, title_has_part
 from .tmdb import MovieMatch
+from .videoinfo import VideoInfo, media_key
 
 _log = logging.getLogger(__name__)
 
@@ -41,8 +42,16 @@ class MovieFile:
     has_sibling_part: bool = False
     # Quante copie dello stesso film ci sono nella collezione (2+ = doppione)
     copies: int = 1
+    # Dal file: quando è arrivato sul disco, data di modifica, qualità/durata/lingue
+    added: float = 0.0
+    mtime: float = 0.0
+    video: VideoInfo | None = None
     # calcolati dal piano
     target: Path | None = None
+
+    @property
+    def media_key(self) -> str:
+        return media_key(self.size, self.mtime)
 
     @property
     def size(self) -> int:
@@ -129,6 +138,12 @@ def scan_folder(root: Path, recursive: bool = True, should_stop: Callable[[], bo
             if _is_sample(path):
                 continue
             movie = MovieFile(path=path, parsed=parse_filename(path.stem))
+            try:
+                st = path.stat()
+                # su Windows st_ctime è la data di creazione: quando il file è stato copiato qui
+                movie.added, movie.mtime = st.st_ctime, st.st_mtime
+            except OSError:
+                pass
             videos[path.stem.lower()] = movie
             movies.append(movie)
         # "Film pt1" + "Film pt2" nella stessa cartella: candidati a essere un film in due file

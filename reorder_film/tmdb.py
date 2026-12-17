@@ -57,6 +57,7 @@ class MovieMatch:
     collection_checked: bool = False
     directors: list[str] | None = None  # None = non ancora scaricati
     sport: bool | None = None           # film sportivo secondo le parole chiave di TMDb
+    similar: list[dict] | None = None   # consigliati da TMDb: [{"id", "title", "year"}]
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -194,8 +195,13 @@ class TMDbClient:
         crew = (item.get("credits") or {}).get("crew", [])
         directors = list(dict.fromkeys(p["name"] for p in crew if p.get("job") == "Director" and p.get("name")))
         keywords = {k.get("name", "").lower() for k in (item.get("keywords") or {}).get("keywords", [])}
+        similar = []
+        for rec in (item.get("recommendations") or {}).get("results", [])[:20]:
+            date = rec.get("release_date") or ""
+            similar.append({"id": rec.get("id"), "title": rec.get("title") or rec.get("original_title") or "",
+                            "year": int(date[:4]) if date[:4].isdigit() else None})
         return {"t": time.time(), "id": coll.get("id"), "name": coll.get("name"), "dirs": directors,
-                "sport": bool(keywords & SPORT_KEYWORDS)}
+                "sport": bool(keywords & SPORT_KEYWORDS), "sim": similar}
 
     @staticmethod
     def _apply_extra(match: MovieMatch, info: dict) -> None:
@@ -203,20 +209,22 @@ class TMDbClient:
         match.collection_checked = True
         match.directors = list(info.get("dirs") or [])
         match.sport = bool(info.get("sport"))
+        match.similar = list(info.get("sim") or [])
         apply_sport_genre(match)
 
     def fill_collection(self, match: MovieMatch, offline: bool = False) -> bool:
         """Aggiunge al film saga e regia (dalla cache o, se online, da TMDb: una chiamata)."""
-        if match.collection_checked and match.directors is not None and match.sport is not None:
+        if (match.collection_checked and match.directors is not None and match.sport is not None
+                and match.similar is not None):
             return True
         with self._cache_lock:
             info = self._collections.get(str(match.tmdb_id))
-        if info is None or "sport" not in info:  # voci vecchie: mancano regia o sport
+        if info is None or "sim" not in info:  # voci vecchie: mancano regia, sport o film simili
             if offline:
                 return False
             try:
                 item = self._get(f"/movie/{int(match.tmdb_id)}", _attempts=3, language=LANGUAGE,
-                                 append_to_response="credits,keywords")
+                                 append_to_response="credits,keywords,recommendations")
             except InvalidKeyError:
                 raise
             except TMDbError:
@@ -289,7 +297,7 @@ class TMDbClient:
         """Riscarica un film già riconosciuto tramite il suo ID (dati scaduti dopo 6 mesi)."""
         try:
             item = self._get(f"/movie/{int(tmdb_id)}", _attempts=3, language=LANGUAGE,
-                             append_to_response="credits,keywords")
+                             append_to_response="credits,keywords,recommendations")
         except InvalidKeyError:
             raise
         except TMDbError:

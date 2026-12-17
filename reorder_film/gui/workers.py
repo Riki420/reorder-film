@@ -15,6 +15,7 @@ from .. import organizer
 from ..library import Library
 from ..organizer import OFFLINE_STATUS, MovieFile
 from ..parser import deleet_variants, title_has_part
+from ..videoinfo import VideoInfo, read_video_info
 from ..tmdb import InvalidKeyError, OfflineError, TMDbClient, TMDbError
 
 # Riferimenti a tutti i thread avviati. Un QThread distrutto mentre gira ancora fa
@@ -152,6 +153,7 @@ class AnalyzeWorker(QThread):
                 self._run_offline(movies, known)
                 self._fill_collections(movies, offline=True)
                 self._save_library(movies)
+                self._read_video(movies)
                 return
             TMDbClient.purge_expired_posters()  # termini TMDb: niente dati più vecchi di 6 mesi
             total = len(movies)
@@ -184,6 +186,7 @@ class AnalyzeWorker(QThread):
             self._fill_collections(movies)
             self.client.save_cache()
             self._save_library(movies)
+            self._read_video(movies)
             self._fetch_posters(movies)
         except Exception as exc:  # noqa: BLE001 - l'interfaccia deve sempre sbloccarsi
             self.failed.emit(str(exc) or exc.__class__.__name__)
@@ -193,7 +196,8 @@ class AnalyzeWorker(QThread):
     def _fill_collections(self, movies: list[MovieFile], offline: bool = False) -> None:
         """Saghe: una chiamata a TMDb per film, una volta sola (poi resta in cache/archivio)."""
         todo = [m for m in movies if m.match and not (
-            m.match.collection_checked and m.match.directors is not None and m.match.sport is not None)]
+            m.match.collection_checked and m.match.directors is not None and m.match.sport is not None
+            and m.match.similar is not None)]
         if not todo or self._stop.is_set():
             return
         if offline:
@@ -216,6 +220,43 @@ class AnalyzeWorker(QThread):
                     pass
                 if throttle.ready(n, len(todo)):
                     self.progress.emit(n, len(todo), f"Cerco saghe e registi {n}/{len(todo)}")
+
+    def _read_video(self, movies: list[MovieFile]) -> None:
+        """Qualità, durata e lingue dal file video: dall'archivio se già lette (anche
+        dopo una rinomina), altrimenti lette ora, qualche file alla volta."""
+        lib = self.library if self.library is not None and self.library.available else None
+        cached = lib.get_media(m.media_key for m in movies) if lib else {}
+        todo = []
+        for idx, m in enumerate(movies):
+            data = cached.get(m.media_key)
+            if data is not None:
+                m.video = VideoInfo.from_dict(data)
+                self.movie_updated.emit(idx)
+            else:
+                todo.append(idx)
+        if not todo or self._stop.is_set():
+            return
+        throttle = _Throttle()
+        fresh: dict[str, dict] = {}
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            futures = {pool.submit(read_video_info, movies[i].path): i for i in todo}
+            for n, fut in enumerate(as_completed(futures), 1):
+                if self._stop.is_set():
+                    pool.shutdown(cancel_futures=True)
+                    break
+                idx = futures[fut]
+                info = fut.result()
+                if info is not None:
+                    movies[idx].video = info
+                    fresh[movies[idx].media_key] = info.to_dict()
+                    self.movie_updated.emit(idx)
+                if throttle.ready(n, len(todo)):
+                    self.progress.emit(n, len(todo), f"Leggo qualità e audio dei file {n}/{len(todo)}")
+                if lib and len(fresh) >= 50:
+                    lib.save_media(fresh)
+                    fresh = {}
+        if lib:
+            lib.save_media(fresh)
 
     def _save_library(self, movies: list[MovieFile]) -> None:
         if self.library is not None and self.library.available and not self._stop.is_set():

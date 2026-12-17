@@ -81,13 +81,19 @@ I pezzi finiscono in una cartella con il nome del film e si chiamano `Titolo (An
 - Opzione **«Raggruppa le saghe in una cartella»**: spegnila se preferisci le cartelle dei generi senza sottocartelle.
 
 ## Sfogliare la collezione
-- Viste **Locandine** ed **Elenco**. A destra la scheda del film: trama, anno, voto, regia, generi, saga, file attuale e destinazione.
+- **Home**, in stile Netflix: una riga scorrevole di locandine per categoria. Le righe sono *Aggiunti di recente*, *I più votati*, *In 4K*, *Saghe e trilogie*, una riga per ogni genere, *Film di …* per i registi con almeno 3 film, i decenni, *Senza audio italiano* e *Da verificare*. Ogni riga ha le frecce ‹ › e **Vedi tutti**, che apre le locandine già filtrate e ordinate. La rotella scorre la pagina, Maiusc+rotella la riga. Cercare o scegliere un filtro dalla Home porta direttamente ai risultati.
+- Viste **Locandine** ed **Elenco**. A destra la scheda del film: trama, anno, voto, regia, generi, saga, qualità, durata, lingue, film simili, file attuale e destinazione.
+- **Ordinamento**: titolo, aggiunti di recente (data in cui il file è arrivato sul disco), anno, voto TMDb, durata, qualità. Nell'Elenco si può anche cliccare l'intestazione di una colonna.
+- **Film simili**: nella scheda, i film consigliati da TMDb che **hai già** (un clic e ci vai) e quelli **da scoprire** (link alla pagina TMDb).
 - **Filtri** combinabili tra loro:
   - **Cerca**: titolo, titolo originale, nome del file, regista;
   - **Genere**: considera entrambi i generi di ogni film;
   - **Regista**: i più presenti in alto; puoi anche scrivere il nome per cercarlo;
   - **Anno**: decenni («Anni 1990»), anni singoli, «Anno sconosciuto»;
-  - **Stato**: tutti, riconosciuti, da verificare, scelti a mano.
+  - **Qualità**: 4K, 1080p, 720p, SD, «Senza audio italiano», «Qualità non letta»;
+  - **Stato**: tutti, riconosciuti, da verificare, scelti a mano, doppioni, saghe.
+
+  **✕ Azzera filtri** li riporta tutti a zero.
 
   I numeri tra parentesi contano i film, non i file: i due CD di Avatar valgono uno.
 - **▶ Guarda il film** lo apre con il lettore video di Windows.
@@ -97,6 +103,14 @@ I pezzi finiscono in una cartella con il nome del film e si chiamano `Titolo (An
 - Filtro **Stato → Doppioni** per vederli tutti insieme.
 - Nella scheda del film compare l'elenco delle copie, con nome, dimensione e cartella, e il tasto **🗑 Elimina questo file…**. Lo stesso comando c'è anche nel menu del tasto destro, per qualsiasi film.
 - Il file e i suoi sottotitoli vanno nel **Cestino di Windows**, quindi si recuperano da lì. Sulle chiavette USB e sui dischi di rete Windows non ha il Cestino: in quel caso l'app avvisa prima che l'eliminazione sarà definitiva.
+
+## Qualità, durata e lingue
+L'app legge le **intestazioni dei file video** (non il nome e non tutto il video) con MediaInfo. Ne ricava:
+- la **qualità** (4K, 1080p, 720p, SD, più HDR), mostrata con un'etichetta in alto a destra sulla locandina e nella colonna *Qualità* dell'Elenco;
+- la **durata**;
+- le **lingue dell'audio e dei sottotitoli** interni. Se tutte le tracce audio dichiarano una lingua e nessuna è italiana, compare l'etichetta arancione **NO ITA**. Molti file non dichiarano la lingua: in quel caso non c'è nessun avviso.
+
+La lettura richiede circa mezzo secondo per file su un disco USB, e si fa **una volta sola**: il risultato resta nell'archivio, anche dopo rinomine e spostamenti. Nei doppioni si vede subito quale copia è migliore.
 
 ## Correggere a mano
 Dalla scheda del film o con il tasto destro su una locandina:
@@ -167,8 +181,12 @@ Struttura del codice:
 - `reorder_film/organizer.py`: scansione, piano delle cartelle, spostamenti, annulla;
 - `reorder_film/library.py`: archivio SQLite sull'hard disk;
 - `reorder_film/trash.py`: eliminazione nel Cestino di Windows;
+- `reorder_film/videoinfo.py`: qualità, durata e lingue dal file (MediaInfo);
+- `reorder_film/gui/home.py`: vista Home a righe di locandine;
 - `reorder_film/gui/`: interfaccia (PySide6).
 
 ---
+
+Lettura dei file video: [MediaInfo](https://mediaarea.net/MediaInfo) (licenza BSD-2-Clause), tramite pymediainfo.
 
 Dati e locandine: [TMDB](https://www.themoviedb.org). Questo prodotto usa le API di TMDB ma non è approvato né certificato da TMDB.

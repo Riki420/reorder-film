@@ -36,7 +36,7 @@ class Settings:
     unmatched_folder: bool = True
     group_sagas: bool = True
     include_subfolders: bool = True
-    view_mode: str = "grid"
+    view_mode: str = "home"
     extra: dict = field(default_factory=dict)
 
     @classmethod
