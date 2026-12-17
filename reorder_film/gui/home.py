@@ -39,7 +39,8 @@ def saga_ids(movies: list[MovieFile]) -> set[int]:
 
 
 def build_sections(movies: list[MovieFile]) -> list[Section]:
-    """Le righe della Home. Una locandina per film: niente CD2 né doppioni ripetuti."""
+    """Le righe della Home: «Aggiunti di recente» e poi un decennio per riga.
+    Una locandina per film: niente CD2 né doppioni ripetuti."""
     seen: set = set()
     films: list[int] = []  # una riga del modello per film (la prima: CD1 o il file intero)
     order = sorted(range(len(movies)), key=lambda i: (split_part(movies[i]) or 0, movies[i].path.name.lower()))
@@ -58,42 +59,16 @@ def build_sections(movies: list[MovieFile]) -> list[Section]:
     sections: list[Section | None] = []
     recent = sorted(films, key=lambda i: -(by(i).added or 0))
     sections.append(section("Aggiunti di recente", recent, {"sort": "added"}))
-    top = sorted((i for i in films if by(i).match and by(i).match.vote >= 7.0), key=lambda i: -by(i).match.vote)
-    sections.append(section("I più votati", top, {"sort": "vote"}, minimum=3))
-    uhd = [i for i in films if by(i).video and by(i).video.quality == "4K"]
-    sections.append(section("In 4K", uhd, {"quality": "4K"}))
 
-    sagas = saga_ids(movies)
-    saga_rows = sorted((i for i in films if by(i).match and by(i).match.collection_id in sagas),
-                       key=lambda i: (by(i).match.collection or "", by(i).display_year() or 0))
-    sections.append(section("Saghe e trilogie", saga_rows, {"status": "saga"}))
-
-    genre_rows: dict[str, list[int]] = {}
-    for i in films:
-        for g in by(i).genres():
-            genre_rows.setdefault(g, []).append(i)
-    for genre, rows in sorted(genre_rows.items(), key=lambda kv: (-len(kv[1]), kv[0])):
-        rows.sort(key=lambda i: -(by(i).added or 0))
-        sections.append(section(genre, rows, {"genre": genre}))
-
-    directors = Counter(d for i in films if by(i).match for d in (by(i).match.directors or []))
-    for name, n in directors.most_common(6):
-        if n < 3:
-            break
-        rows = sorted((i for i in films if by(i).match and name in (by(i).match.directors or [])),
-                      key=lambda i: by(i).display_year() or 0)
-        sections.append(section(f"Film di {name}", rows, {"director": name}))
-
+    # Poi un decennio per riga, dal più recente; dentro, dal film più vecchio al più nuovo
     decades = Counter((by(i).display_year() or 0) // 10 * 10 for i in films if by(i).display_year())
-    for decade in sorted((d for d, n in decades.items() if n >= 4), reverse=True):
+    for decade in sorted(decades, reverse=True):
         rows = sorted((i for i in films if (by(i).display_year() or 0) // 10 * 10 == decade),
-                      key=lambda i: by(i).display_year() or 0)
+                      key=lambda i: (by(i).display_year() or 0, by(i).display_title().lower()))
         sections.append(section(f"Anni {decade}", rows, {"period": f"d{decade}"}))
-
-    no_ita = [i for i in films if by(i).video and by(i).video.italian_audio is False]
-    sections.append(section("Senza audio italiano", no_ita, {"quality": "noita"}))
-    review = [i for i in films if by(i).needs_review]
-    sections.append(section("Da verificare", review, {"status": "unmatched"}))
+    # I film senza anno non spariscono dalla Home
+    unknown = [i for i in films if not by(i).display_year()]
+    sections.append(section("Anno sconosciuto", unknown, {"period": "none"}))
     return [s for s in sections if s is not None]
 
 

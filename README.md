@@ -81,7 +81,7 @@ I pezzi finiscono in una cartella con il nome del film e si chiamano `Titolo (An
 - Opzione **«Raggruppa le saghe in una cartella»**: spegnila se preferisci le cartelle dei generi senza sottocartelle.
 
 ## Sfogliare la collezione
-- **Home**, in stile Netflix: una riga scorrevole di locandine per categoria. Le righe sono *Aggiunti di recente*, *I più votati*, *In 4K*, *Saghe e trilogie*, una riga per ogni genere, *Film di …* per i registi con almeno 3 film, i decenni, *Senza audio italiano* e *Da verificare*. Ogni riga ha le frecce ‹ › e **Vedi tutti**, che apre le locandine già filtrate e ordinate. La rotella scorre la pagina, Maiusc+rotella la riga. Cercare o scegliere un filtro dalla Home porta direttamente ai risultati.
+- **Home**, in stile Netflix: prima la riga **Aggiunti di recente**, poi un **decennio per riga** (Anni 2020, Anni 2010, …, dal più recente; dentro ogni riga i film vanno dal più vecchio al più nuovo) e, se ci sono, i film con **anno sconosciuto**. Ogni riga ha le frecce ‹ › e **Vedi tutti**, che apre le locandine già filtrate. La rotella scorre la pagina, Maiusc+rotella la riga. Cercare o scegliere un filtro dalla Home porta direttamente ai risultati.
 - Viste **Locandine** ed **Elenco**. A destra la scheda del film: trama, anno, voto, regia, generi, saga, qualità, durata, lingue, film simili, file attuale e destinazione.
 - **Ordinamento**: titolo, aggiunti di recente (data in cui il file è arrivato sul disco), anno, voto TMDb, durata, qualità. Nell'Elenco si può anche cliccare l'intestazione di una colonna.
 - **Film simili**: nella scheda, i film consigliati da TMDb che **hai già** (un clic e ci vai) e quelli **da scoprire** (link alla pagina TMDb).

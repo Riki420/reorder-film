@@ -87,22 +87,20 @@ def _collection(tmp_path):
 
 def test_righe_della_home(tmp_path):
     movies = _collection(tmp_path)
-    sections = {s.title: s for s in build_sections(movies)}
-    names = lambda title: [movies[i].path.name for i in sections[title].rows]  # noqa: E731
+    sections = build_sections(movies)
+    names = {s.title: [movies[i].path.name for i in s.rows] for s in sections}
 
+    # solo «Aggiunti di recente» e poi i decenni, dal più recente (niente categorie)
+    assert [s.title for s in sections] == ["Aggiunti di recente", "Anni 2000", "Anni 1990", "Anno sconosciuto"]
     # una locandina per film: Avatar CD2 non compare
-    assert names("Aggiunti di recente") == ["misterioso.mp4", "Avatar CD1.avi", "lotr2.mkv", "lotr1.mkv",
+    assert names["Aggiunti di recente"] == ["misterioso.mp4", "Avatar CD1.avi", "lotr2.mkv", "lotr1.mkv",
                                             "pulp.mkv", "kb.mkv", "iene.mkv"]
-    assert sections["Aggiunti di recente"].see_all == {"sort": "added"}
-    assert names("In 4K") == ["pulp.mkv"]
-    assert names("Saghe e trilogie") == ["lotr1.mkv", "lotr2.mkv"]
-    # i generi contano anche il secondario: Le iene è Crime ma anche Thriller
-    assert set(names("Thriller")) == {"pulp.mkv", "iene.mkv"}
-    assert sections["Thriller"].see_all == {"genre": "Thriller"}
-    assert names("Film di Quentin Tarantino") == ["iene.mkv", "pulp.mkv", "kb.mkv"]
-    assert names("Senza audio italiano") == ["kb.mkv"]
-    assert names("Da verificare") == ["misterioso.mp4"]
-    assert "I più votati" not in sections  # servono almeno 3 film con voto alto
+    assert sections[0].see_all == {"sort": "added"}
+    # dentro il decennio, dal film più vecchio
+    assert names["Anni 2000"] == ["lotr1.mkv", "lotr2.mkv", "kb.mkv", "Avatar CD1.avi"]
+    assert names["Anni 1990"] == ["iene.mkv", "pulp.mkv"]
+    assert sections[1].see_all == {"period": "d2000"}
+    assert names["Anno sconosciuto"] == ["misterioso.mp4"]
 
 
 def test_saghe_solo_con_due_film(tmp_path):
