@@ -281,3 +281,44 @@ def safe_filename(name: str) -> str:
     if name.upper() in RESERVED_NAMES:
         name = f"_{name}"
     return name or "Senza titolo"
+
+
+# ------------------------------------------------------------------ Serie TV
+# Episodi: "S01E02", "s1e2", "S01E01E02", "S01.E02", "1x03", "Stagione 2 Episodio 4",
+# "Season 2 Episode 4". "1920x1080" no: prima della x al massimo due cifre.
+EPISODE_RE = re.compile(
+    r"(?<![a-z0-9])s(\d{1,2})[\s._-]?e(\d{1,3})(?!\d)"
+    r"|(?<![a-z0-9])(\d{1,2})x(\d{2,3})(?![0-9])"
+    r"|\b(?:stagione|season|serie)[\s._-]*(\d{1,2})[\s._,-]*(?:episodio|episode|ep)[\s._-]*(\d{1,3})\b",
+    re.IGNORECASE,
+)
+# Cartelle di stagione: "Season 1", "Stagione 01", "S02"
+SEASON_FOLDER_RE = re.compile(r"^(?:season|stagione|serie|s)[\s._-]*\d{1,2}$", re.IGNORECASE)
+# Cartelle che contengono serie: tutto quello che c'è dentro resta intatto
+SERIES_FOLDERS = {"serie tv", "serietv", "serie", "tv shows", "tv series", "series", "telefilm", "tv"}
+
+
+def episode_numbers(stem: str) -> tuple[int, int] | None:
+    """(stagione, episodio) se il nome è quello di un episodio, altrimenti None."""
+    m = EPISODE_RE.search(stem)
+    if not m:
+        return None
+    nums = [g for g in m.groups() if g is not None]
+    return int(nums[0]), int(nums[1])
+
+
+def is_tv_episode(path, root=None) -> bool:
+    """Il file è un episodio di una serie TV? Dal nome, dalla cartella di stagione o
+    da una cartella «Serie TV» fra quelle che lo contengono (sotto la radice)."""
+    if episode_numbers(path.stem):
+        return True
+    if SEASON_FOLDER_RE.match(path.parent.name.strip()):
+        return True
+    parents = path.parents
+    for folder in parents:
+        if root is not None and folder == root:
+            break
+        if folder.name.strip().lower() in SERIES_FOLDERS:
+            return True
+    return False
+

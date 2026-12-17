@@ -626,6 +626,7 @@ class MainWindow(QMainWindow):
         if not self.client and not self.open_settings(first_run=True):
             return
         self.root = folder
+        self._episodes = 0
         self.settings.last_folder = str(folder)
         self.settings.save()
         self.model.set_movies([], folder)
@@ -648,6 +649,7 @@ class MainWindow(QMainWindow):
         worker.offline.connect(self._on_offline)
         worker.write_blocked.connect(self._on_write_blocked)
         worker.backup_available.connect(self._on_backup_available)
+        worker.episodes_found.connect(self._on_episodes_found)
         worker.done.connect(self._on_analysis_done)
         self._set_busy(True, "Scansione della cartella…")
         self._stats_timer.start()
@@ -658,13 +660,29 @@ class MainWindow(QMainWindow):
         if movies:
             self._set_view(self._view_mode(), save=False)
         else:
-            self.empty.set_text("Sala vuota", "Non ho trovato file video in questa cartella")
+            if getattr(self, "_episodes", 0):
+                self.empty.set_text("Solo serie TV", f"Ho trovato {self._episodes} episodi di serie TV e nessun film: "
+                                    "per ora le serie vengono lasciate intatte")
+            else:
+                self.empty.set_text("Sala vuota", "Non ho trovato file video in questa cartella")
         self._update_stats()
 
     def _on_analysis_failed(self, message: str) -> None:
         QMessageBox.critical(self, APP_NAME, f"Problema con TMDb:\n\n{message}")
         if "chiave" in message.lower():
             self.open_settings()
+
+    def _on_episodes_found(self, count: int) -> None:
+        self._episodes = count
+        if count and str(self.root).lower() not in self.settings.extra.get("serie_avvisate", []):
+            # la prima volta per questa cartella lo si spiega; poi basta la riga in basso
+            self.settings.extra.setdefault("serie_avvisate", []).append(str(self.root).lower())
+            self.settings.save()
+            QTimer.singleShot(0, lambda: QMessageBox.information(
+                self, "Serie TV trovate",
+                f"In questa cartella ci sono {count} episodi di serie TV (per esempio «Nome S01E02» "
+                "o cartelle «Stagione 1»).\n\nReorder Film per ora gestisce solo i film: gli episodi "
+                "vengono lasciati esattamente dove sono, senza rinominarli né spostarli."))
 
     def _on_backup_available(self, info) -> None:
         self._pending_backup = info  # si chiede alla fine dell'analisi
@@ -764,6 +782,10 @@ class MainWindow(QMainWindow):
             )
         else:
             self.progress_label.setText(f"Analisi completata: {ok} film riconosciuti su {n}." if n else "")
+        episodes = getattr(self, "_episodes", 0)
+        if episodes:
+            self.progress_label.setText(self.progress_label.text().rstrip(".")
+                                        + f" · {episodes} episodi di serie TV lasciati intatti.")
         self._show_detail(self._current_movie())
         QTimer.singleShot(0, self._offer_backup)
 

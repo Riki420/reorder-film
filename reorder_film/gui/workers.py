@@ -97,6 +97,7 @@ class AnalyzeWorker(QThread):
     offline = Signal(int)               # film senza dati salvati
     write_blocked = Signal(str)         # "denied" / "readonly": i film non si potranno spostare
     backup_available = Signal(object)   # BackupInfo: archivio nuovo/rovinato, ma c'è una copia sul PC
+    episodes_found = Signal(int)        # episodi di serie TV trovati e lasciati intatti
     done = Signal()
 
     def __init__(self, client: TMDbClient, root: Path, recursive: bool, existing: list[MovieFile] | None = None,
@@ -116,7 +117,9 @@ class AnalyzeWorker(QThread):
         try:
             if self.existing is None:
                 self.progress.emit(0, 0, "Scansione della cartella…")
-                movies = organizer.scan_folder(self.root, self.recursive, self._stop.is_set)
+                episodes: list[Path] = []
+                movies = organizer.scan_folder(self.root, self.recursive, self._stop.is_set, episodes)
+                self.episodes_found.emit(len(episodes))
                 for m in movies:
                     m.status = "Ricerca…"
                 self.scanned.emit(movies)

@@ -7,6 +7,13 @@ Le versioni seguono lo schema `MAGGIORE.MINORE.CORREZIONE`:
 
 Ogni versione ha il suo exe nella pagina **Releases** del repository GitHub.
 
+## 2.1.0 — 17 dicembre 2026
+
+### Serie TV protette
+- Gli **episodi di serie TV** vengono riconosciuti (`S01E02`, `1x03`, «Stagione 2 Episodio 4», cartelle «Season 1»/«Stagione 1», cartelle «Serie TV») e **lasciati esattamente dove sono**: niente rinomine, spostamenti o «Da verificare». Restano intatti anche i loro sottotitoli.
+- Dopo l'analisi l'app dice quanti episodi ha lasciato intatti; la prima volta lo spiega con un messaggio.
+- La gestione completa delle serie (riconoscimento con TMDb, cartelle «Serie/Stagione», episodi mancanti) arriverà in una versione successiva.
+
 ## 2.0.0 — 17 dicembre 2026
 
 ### Sfogliare la collezione

@@ -49,6 +49,13 @@ Film/
 └── .reorderfilm/                                     ← archivio della collezione (nascosto)
 ```
 
+## Serie TV
+Per ora Reorder Film gestisce **solo i film**. Gli episodi di serie TV vengono riconosciuti e **lasciati intatti**, senza rinominarli né spostarli:
+- dal nome, per esempio `Breaking.Bad.S01E02`, `La Casa di Carta 1x03`, «Stagione 2 Episodio 4»;
+- dalla cartella, per esempio «Season 1», «Stagione 01», o qualsiasi cosa dentro una cartella «Serie TV»/«Serie».
+
+Dopo l'analisi in basso compare «… episodi di serie TV lasciati intatti».
+
 ## Come riconosce i film
 **1. Pulisce il nome del file.** Toglie risoluzione, codec, lingue e sorgente (`1080p`, `x264`, `ITA`, `WEBDL`…), tag tra parentesi quadre, indirizzi web, nomi di **siti e canali di streaming** (altadefinizione, CB01, Cineblog01, StreamingCommunity, IlGenioDelloStreaming, `@NetfluzFilm`…) e parole come «streaming». Esempio:
 

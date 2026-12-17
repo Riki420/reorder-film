@@ -13,7 +13,9 @@ from pathlib import Path
 from typing import Callable, Iterable
 
 from .config import app_data_dir, undo_dir
-from .parser import SIDECAR_EXTENSIONS, VIDEO_EXTENSIONS, ParsedName, parse_filename, safe_filename, title_has_part
+from .parser import (
+    SIDECAR_EXTENSIONS, VIDEO_EXTENSIONS, ParsedName, is_tv_episode, parse_filename, safe_filename, title_has_part,
+)
 from .tmdb import MovieMatch
 from .videoinfo import VideoInfo, media_key
 
@@ -113,7 +115,10 @@ def _is_sample(path: Path) -> bool:
     return False
 
 
-def scan_folder(root: Path, recursive: bool = True, should_stop: Callable[[], bool] = lambda: False) -> list[MovieFile]:
+def scan_folder(root: Path, recursive: bool = True, should_stop: Callable[[], bool] = lambda: False,
+                episodes: list[Path] | None = None) -> list[MovieFile]:
+    """I film della cartella. Gli episodi di serie TV non sono film: restano fuori
+    (e quindi intatti) e, se si passa una lista in `episodes`, vi vengono elencati."""
     movies: list[MovieFile] = []
     walker: Iterable = (
         os.walk(root) if recursive
@@ -136,6 +141,10 @@ def scan_folder(root: Path, recursive: bool = True, should_stop: Callable[[], bo
                 continue
             path = directory / fname
             if _is_sample(path):
+                continue
+            if is_tv_episode(path, root):
+                if episodes is not None:
+                    episodes.append(path)
                 continue
             movie = MovieFile(path=path, parsed=parse_filename(path.stem))
             try:
@@ -330,6 +339,8 @@ def plan(
     for movie in movies:
         movie.target = None
         if not movie.selected or (movie.status == OFFLINE_STATUS and not movie.is_manual):
+            continue
+        if is_tv_episode(movie.path, root):  # per sicurezza: una serie TV non si tocca mai
             continue
 
         do_rename = rename and movie.identified
