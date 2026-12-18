@@ -15,7 +15,7 @@ from ..videoinfo import QUALITIES
 from . import theme
 from .helpers import disk_space, film_key
 from .home import build_sections, saga_ids as home_saga_ids
-from .icons import spaced
+from .icons import pixmap, spaced
 from .widgets import MOVIE_ROLE
 from .workers import AnalyzeWorker
 
@@ -164,7 +164,7 @@ class ViewsMixin:
             f"{renames} rinomine · {moves} spostamenti"
         )
         self.action_btn.setEnabled(bool(changes) and not self.busy)
-        self.organize_btn.setText(f"🛠  Riorganizza  ·  {len(changes)}" if changes else "🛠  Riorganizza")
+        spaced(self.organize_btn, f"Riorganizza  ·  {len(changes)}" if changes else "Riorganizza")
         self._show_detail(self._current_movie())
 
     def _set_mode(self, mode: str, save: bool = True) -> None:
@@ -192,11 +192,14 @@ class ViewsMixin:
         self._disk_checked = now
         info = disk_space(self.root) if self.root else None
         self.disk_label.setVisible(info is not None)
+        self.disk_icon.setVisible(info is not None)
         if info is None:
             return
         text, level, tip = info
         color = {"full": theme.RED, "low": theme.ORANGE}.get(level, theme.MUTED)
-        self.disk_label.setText(text + ("  ⚠" if level != "ok" else ""))
+        self.disk_icon.setPixmap(pixmap("warning" if level != "ok" else "disk", color, 16))
+        self.disk_icon.setToolTip(tip)
+        self.disk_label.setText(text)
         self.disk_label.setStyleSheet(f"color: {color};")
         self.disk_label.setToolTip(tip)
 

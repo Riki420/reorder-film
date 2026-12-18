@@ -112,6 +112,10 @@ QPushButton#genreChip {{
 }}
 QPushButton#genreChip:hover {{ border-color: {BTN_BORDER_HOVER}; background: {BTN_HOVER}; }}
 QPushButton#genreChip:checked {{ background: {GOLD}; color: #17120a; border-color: {GOLD}; }}
+QPushButton#headerIcon {{
+    background: transparent; border: 1px solid {BTN_BORDER}; border-radius: 8px; padding: 0;
+}}
+QPushButton#headerIcon:hover {{ background: rgba(255, 255, 255, 12); border-color: {BTN_BORDER_HOVER}; }}
 QFrame#segmentBox {{ background: {BTN}; border: 1px solid {BTN_BORDER}; border-radius: 9px; }}
 
 /* ----- Checkbox ----- */

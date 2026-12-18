@@ -103,7 +103,7 @@ class FilmStripHeader(QWidget):
 
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
-        self.setFixedHeight(104)
+        self.setFixedHeight(88)
         self._logo = logo_pixmap(128)
 
     def paintEvent(self, _event) -> None:  # noqa: N802
@@ -126,30 +126,30 @@ class FilmStripHeader(QWidget):
         hole_w, hole_h, gap = 14, 8, 12
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(c("#24232d"))
-        for yy in (6, r.height() - 6 - hole_h):
+        for yy in (5, r.height() - 5 - hole_h):
             xx = 8
             while xx < r.width():
                 p.drawRoundedRect(QRectF(xx, yy, hole_w, hole_h), 2.5, 2.5)
                 xx += hole_w + gap
         p.setPen(QPen(c(theme.BORDER), 1))
-        p.drawLine(0, 20, r.width(), 20)
-        p.drawLine(0, r.height() - 21, r.width(), r.height() - 21)
+        p.drawLine(0, 18, r.width(), 18)
+        p.drawLine(0, r.height() - 19, r.width(), r.height() - 19)
 
         # logo e titolo
-        p.drawPixmap(QRect(24, 28, 48, 48), self._logo)
+        p.drawPixmap(QRect(24, 25, 38, 38), self._logo)
         p.setPen(c(theme.TEXT))
-        p.setFont(theme.display_font(30))
-        p.drawText(QRect(86, 24, 600, 36), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, "REORDER")
+        p.setFont(theme.display_font(25))
+        p.drawText(QRect(74, 22, 600, 28), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, "REORDER")
         fm = p.fontMetrics()
-        x2 = 86 + fm.horizontalAdvance("REORDER ")
+        x2 = 74 + fm.horizontalAdvance("REORDER ")
         p.setPen(c(theme.GOLD))
-        p.drawText(QRect(x2, 24, 400, 36), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, "FILM")
+        p.drawText(QRect(x2, 22, 400, 28), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, "FILM")
         p.setPen(c(theme.MUTED))
         sub = QFont("Segoe UI")
-        sub.setPixelSize(12)
-        sub.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 2.5)
+        sub.setPixelSize(10)
+        sub.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 2.2)
         p.setFont(sub)
-        p.drawText(QRect(88, 58, 600, 20), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+        p.drawText(QRect(75, 49, 600, 16), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
                    "IL TUO ARCHIVIO, DA OSCAR")
         p.end()
 

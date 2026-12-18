@@ -123,7 +123,7 @@ def disk_space(root) -> tuple[str, str, str] | None:
         return None
     free, total = usage.free, usage.total
     drive = os.path.splitdrive(str(root))[0] or str(root)
-    text = f"💾  {drive} liberi {big_size(free)} su {big_size(total)}"
+    text = f"{drive} liberi {big_size(free)} su {big_size(total)}"
     share = free / total if total else 0
     if share < 0.03 or free < 10 * 1024 ** 3:
         return text, "full", "Disco quasi pieno: libera spazio prima di copiare altri film"

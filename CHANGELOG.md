@@ -7,6 +7,17 @@ Le versioni seguono lo schema `MAGGIORE.MINORE.CORREZIONE`:
 
 Ogni versione ha il suo exe nella pagina **Releases** del repository GitHub.
 
+## 4.1.0 — 18 dicembre 2026
+
+### 🧭 Intestazione riordinata
+- L'intestazione è più bassa: a sinistra il logo, **al centro Cineportale / Riorganizza**, a destra Modalità TV e i pulsanti a icona **Informazioni** e **Impostazioni**.
+- La riga della cartella contiene solo percorso, **Sfoglia** e **Analizza**; l'icona della cartella nel campo apre anch'essa la scelta della cartella.
+- **Seleziona tutti** si è spostato nella barra in basso di Riorganizza, accanto a «Ciak, si gira!», l'unico posto dove serve.
+- Lo spazio sul disco ha un'icona a linea (un triangolo di avviso quando sta finendo).
+
+### Correzioni
+- Nel pulsante «Riorganizza · N» ricompariva l'emoji 🛠.
+
 ## 4.0.0 — 18 dicembre 2026
 
 ### ▶ Il film parte solo dalla scheda
