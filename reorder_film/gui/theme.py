@@ -59,7 +59,7 @@ QLineEdit, QSpinBox, QComboBox {{
     selection-color: #000;
 }}
 QLineEdit:focus, QSpinBox:focus, QComboBox:focus {{ border: 1px solid {GOLD}; }}
-QLineEdit#pathEdit {{ font-size: 14px; padding: 11px 14px; }}
+QLineEdit#pathEdit {{ font-size: 13px; padding: 7px 10px; }}
 QComboBox::drop-down {{ border: none; width: 26px; }}
 QComboBox::down-arrow {{ image: url(__ARROW__); width: 12px; height: 12px; margin-right: 12px; }}
 QComboBox QAbstractItemView {{

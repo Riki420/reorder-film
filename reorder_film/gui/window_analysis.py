@@ -31,7 +31,7 @@ class AnalysisMixin:
 
     def open_settings(self, first_run: bool = False) -> bool:
         dlg = SettingsDialog(self.settings, self, first_run=first_run,
-                             on_backups=None if first_run else self.manage_backups)
+                             on_backups=None if first_run else self.manage_backups, on_about=self.open_about)
         if dlg.exec():
             self.client = TMDbClient(self.settings.api_key)
             self.loader.client = self.client

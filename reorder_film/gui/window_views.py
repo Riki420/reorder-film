@@ -16,7 +16,7 @@ from . import theme
 from .helpers import disk_space, film_key
 from .hero import hero_picks
 from .home import build_sections, saga_ids as home_saga_ids
-from .icons import pixmap, spaced
+from .icons import pixmap, set_icon, spaced
 from .widgets import MOVIE_ROLE, PosterDelegate
 from .workers import AnalyzeWorker
 
@@ -38,6 +38,43 @@ class ViewsMixin:
         if save:
             self.settings.view_mode = mode
             self.settings.save()
+        self._sync_nav()
+
+    # ------------------------------------------------- schede Home · Film · Serie TV
+    def _nav(self, key: str) -> None:
+        """Cineportale: Home, oppure tutti i film / tutte le serie in griglia (dalla A alla Z).
+        Riorganizza: le stesse schede mostrano l'Elenco (Tutti, solo film, solo serie)."""
+        content = {"home": "", "film": "film", "tv": "tv"}[key]
+        if self.sort_combo.currentIndex() != 0:
+            self.sort_combo.setCurrentIndex(0)  # dalla A alla Z («Vedi tutti» può averlo cambiato)
+        if self.proxy.content != content:
+            self._set_content(content)
+        if self.organize_btn.isChecked():
+            self._set_view("list")
+        else:
+            self._set_view("home" if key == "home" else "grid")
+
+    def _sync_nav(self) -> None:
+        """La scheda accesa segue vista e contenuto (anche dopo «Vedi tutti» o un filtro)."""
+        if not hasattr(self, "nav_btns"):
+            return
+        organize = self.organize_btn.isChecked()
+        first = self.nav_btns["home"]
+        label, ic = ("Tutti", "rows") if organize else ("Home", "home")
+        if first.text().strip() != label:
+            first.setText(label)
+            set_icon(first, ic, theme.MUTED, theme.GOLD)
+        content = self.proxy.content
+        if organize:
+            key = {"": "home", "film": "film", "tv": "tv"}.get(content)
+        elif self._view_mode() == "home":
+            key = "home"
+        else:
+            key = {"film": "film", "tv": "tv"}.get(content)  # griglia di tutto: nessuna scheda
+        self.nav_group.setExclusive(False)
+        for k, b in self.nav_btns.items():
+            b.setChecked(k == key)
+        self.nav_group.setExclusive(True)
 
     def _current_view(self) -> QAbstractItemView:
         return self.table if self.list_btn.isChecked() else self.grid
@@ -186,9 +223,16 @@ class ViewsMixin:
         elif not organize and getattr(self, "_view_before_organize", None):
             self._set_view(self._view_before_organize, save=False)
             self._view_before_organize = None
+        if not organize:
+            # nel Cineportale l'Elenco non c'è: si torna alla Home, che mostra tutto
+            if self._view_mode() == "list":
+                self._set_view("home", save=False)
+            if self._view_mode() == "home" and self.proxy.content:
+                self._set_content("")
         if save:
             self.settings.extra["modalita"] = mode
             self.settings.save()
+        self._sync_nav()
 
     def _update_disk(self, force: bool = False) -> None:
         """Spazio libero sul disco della collezione (al massimo ogni 10 secondi)."""
@@ -235,6 +279,7 @@ class ViewsMixin:
         self._home_dirty = True
         self._refresh_home()
         self._update_stats()
+        self._sync_nav()
 
     def _refresh_genres(self) -> None:
         organizer.mark_series(self.model.movies)

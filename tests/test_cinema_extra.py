@@ -587,3 +587,52 @@ def test_modalita_tv_scheda_prima_di_guarda(window):
     assert tv.detail is None and window.tv_view is tv
     key(Qt.Key.Key_Escape)
     assert window.tv_view is None
+
+
+# ------------------------------------------------ 4.3: schede e barra compatta
+def test_schede_home_film_serie(window):
+    window._set_mode("cinema", save=False)
+    nav = window.nav_btns
+    nav["film"].click()
+    assert window._view_mode() == "grid" and window.proxy.content == "film" and nav["film"].isChecked()
+    assert all(window._movie_at(window.proxy.index(r, 0)).kind == "film" for r in range(window.proxy.rowCount()))
+    titles = [window._movie_at(window.proxy.index(r, 0)).display_title() for r in range(window.proxy.rowCount())]
+    assert titles == sorted(titles, key=str.lower)        # tutti i film dalla A alla Z, senza anni
+    nav["tv"].click()
+    assert window.proxy.content == "tv" and window.proxy.rowCount() == 1 and nav["tv"].isChecked()
+    nav["home"].click()
+    assert window._view_mode() == "home" and window.proxy.content == "" and nav["home"].isChecked()
+    # «Vedi tutti» della Home: la griglia di tutto, nessuna scheda accesa
+    window._see_all({"sort": "added"})
+    assert window._view_mode() == "grid" and not any(b.isChecked() for b in nav.values())
+    nav["film"].click()
+    assert window.sort_combo.currentData() == "title"
+    # Riorganizza: le stesse schede mostrano l'Elenco; la prima si chiama «Tutti»
+    window._set_mode("organize", save=False)
+    assert window._view_mode() == "list" and nav["home"].text().strip() == "Tutti"
+    nav["tv"].click()
+    assert window._view_mode() == "list" and window.proxy.content == "tv"
+    window._set_mode("cinema", save=False)
+    assert window._view_mode() != "list" and nav["home"].text().strip() == "Home"
+
+
+def test_barra_compatta_senza_ordina_e_info(window):
+    # menu Ordina, Locandine/Elenco e Tutti/Film/Serie della riga filtri non sono più nella finestra
+    for w in (window.sort_combo, window.grid_btn, window.list_btn, window.content_btns["tv"]):
+        assert not w.isVisibleTo(window)
+    headers = [b.toolTip() for b in window.findChildren(QtWidgets.QPushButton, "headerIcon")]
+    assert headers == ["Impostazioni e informazioni"]
+    assert window.path_edit.maximumWidth() <= 320
+
+
+def test_informazioni_nelle_impostazioni(monkeypatch):
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    from reorder_film.config import Settings
+    from reorder_film.gui.dialogs import SettingsDialog
+    opened = []
+    dlg = SettingsDialog(Settings(api_key="x"), on_about=lambda: opened.append(1))
+    about = next(b for b in dlg.findChildren(QtWidgets.QPushButton) if "Informazioni" in b.text())
+    about.click()
+    app.processEvents()
+    assert opened == [1]

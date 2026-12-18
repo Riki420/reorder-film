@@ -87,18 +87,13 @@ class UiMixin:
         self.tv_btn.setToolTip("La collezione a schermo intero, da usare con le frecce e Invio (F11; Esc per uscire)")
         self.tv_btn.clicked.connect(self.enter_tv)
         right.addWidget(self.tv_btn)
-        about_btn = QPushButton("", objectName="headerIcon")
-        set_icon(about_btn, "info", theme.TEXT, size=18)
-        about_btn.setToolTip("Informazioni")
-        about_btn.clicked.connect(self.open_about)
         settings_btn = QPushButton("", objectName="headerIcon")
         set_icon(settings_btn, "gear", theme.TEXT, size=18)
-        settings_btn.setToolTip("Impostazioni")
+        settings_btn.setToolTip("Impostazioni e informazioni")
         settings_btn.clicked.connect(lambda: self.open_settings())
-        for b in (about_btn, settings_btn):
-            b.setCursor(Qt.CursorShape.PointingHandCursor)
-            b.setFixedSize(38, 38)
-            right.addWidget(b)
+        settings_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        settings_btn.setFixedSize(38, 38)
+        right.addWidget(settings_btn)
         hl.addLayout(right, 0, 2)
         outer.addWidget(header)
 
@@ -108,44 +103,36 @@ class UiMixin:
         bl.setSpacing(12)
         outer.addWidget(body, 1)
 
-        # --- la cartella della collezione
-        row = QHBoxLayout()
-        row.setSpacing(10)
-        self.path_edit = QLineEdit(objectName="pathEdit")
-        self.path_edit.setPlaceholderText("Percorso della cartella con i tuoi film, es.  D:\\Film")
-        self.path_edit.returnPressed.connect(self.analyze)
-        folder = self.path_edit.addAction(icon("folder", theme.MUTED), QLineEdit.ActionPosition.LeadingPosition)
-        folder.setToolTip("Scegli la cartella…")
-        folder.triggered.connect(self.browse)
-        browse = QPushButton("Sfoglia…")
-        browse.setCursor(Qt.CursorShape.PointingHandCursor)
-        browse.clicked.connect(self.browse)
-        self.analyze_btn = QPushButton("Analizza", objectName="goldButton")
-        set_icon(self.analyze_btn, "search", DARK)
-        self.analyze_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.analyze_btn.setMinimumWidth(150)
-        for b in (browse, self.analyze_btn):
-            b.setMinimumHeight(42)
-        row.addWidget(self.path_edit, 1)
-        row.addWidget(browse)
-        row.addWidget(self.analyze_btn)
-        bl.addLayout(row)
-
-        # --- avanzamento
+        # --- una riga sola: stato a sinistra; spazio sul disco, cartella e Analizza a destra
         prog_row = QHBoxLayout()
+        prog_row.setSpacing(10)
         self.progress = QProgressBar()
         self.progress.setTextVisible(False)
         self.progress.setVisible(False)
         self.progress_label = QLabel("", objectName="muted")
         prog_row.addWidget(self.progress, 1)
-        prog_row.addWidget(self.progress_label)
-        prog_row.addStretch(0)
+        prog_row.addWidget(self.progress_label, 1)
         self.disk_icon = QLabel()
         self.disk_icon.setVisible(False)
         prog_row.addWidget(self.disk_icon)
         self.disk_label = QLabel("", objectName="muted")
         self.disk_label.setVisible(False)
         prog_row.addWidget(self.disk_label)
+        prog_row.addSpacing(8)
+        self.path_edit = QLineEdit(objectName="pathEdit")
+        self.path_edit.setPlaceholderText("Cartella dei film, es. E:\\")
+        self.path_edit.setToolTip("La cartella con i tuoi film: scrivila o clicca la cartella per sceglierla")
+        self.path_edit.setFixedWidth(300)
+        self.path_edit.returnPressed.connect(self.analyze)
+        folder = self.path_edit.addAction(icon("folder", theme.TEXT), QLineEdit.ActionPosition.LeadingPosition)
+        folder.setToolTip("Scegli la cartella…")
+        folder.triggered.connect(self.browse)
+        self.analyze_btn = QPushButton("Analizza", objectName="goldButton")
+        set_icon(self.analyze_btn, "search", DARK)
+        self.analyze_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.analyze_btn.setMinimumWidth(120)
+        prog_row.addWidget(self.path_edit)
+        prog_row.addWidget(self.analyze_btn)
         bl.addLayout(prog_row)
 
         # --- statistiche
@@ -162,27 +149,32 @@ class UiMixin:
         stats.setContentsMargins(0, 0, 0, 0)
         bl.addWidget(self.stats_box)
 
-        # --- barra strumenti della collezione
+        # --- barra strumenti: le schede Home · Film · Serie TV, la ricerca e i comandi
         tools = QHBoxLayout()
         tools.setSpacing(10)
+        # vista e contenuto si scelgono dalle schede; questi pulsanti tengono solo lo stato
+        self.home_btn = QPushButton("Home", checkable=True)
+        self.grid_btn = QPushButton("Locandine", checkable=True)
+        self.list_btn = QPushButton("Elenco", checkable=True)
+        group = QButtonGroup(self)
+        group.setExclusive(True)
+        for b in (self.home_btn, self.grid_btn, self.list_btn):
+            group.addButton(b)
         seg = QFrame(objectName="segmentBox")
         sl = QHBoxLayout(seg)
         sl.setContentsMargins(3, 3, 3, 3)
         sl.setSpacing(2)
-        self.home_btn = QPushButton("Home", objectName="segment", checkable=True)
-        self.grid_btn = QPushButton("Locandine", objectName="segment", checkable=True)
-        self.list_btn = QPushButton("Elenco", objectName="segment", checkable=True)
-        for b, name in ((self.home_btn, "home"), (self.grid_btn, "grid"), (self.list_btn, "rows")):
-            set_icon(b, name, theme.MUTED, theme.GOLD)
-        group = QButtonGroup(self)
-        group.setExclusive(True)
-        self.home_btn.clicked.connect(lambda: self._set_view("home"))
-        for b in (self.home_btn, self.grid_btn, self.list_btn):
+        self.nav_group = QButtonGroup(self)
+        self.nav_btns: dict[str, QPushButton] = {}
+        for key, label, ic in (("home", "Home", "home"), ("film", "Film", "film"), ("tv", "Serie TV", "tv")):
+            b = QPushButton(label, objectName="segment", checkable=True)
+            set_icon(b, ic, theme.MUTED, theme.GOLD)
             b.setCursor(Qt.CursorShape.PointingHandCursor)
-            group.addButton(b)
+            b.setMinimumWidth(104)
+            b.clicked.connect(lambda _c=False, k=key: self._nav(k))
+            self.nav_group.addButton(b)
             sl.addWidget(b)
-        self.grid_btn.clicked.connect(lambda: self._set_view("grid"))
-        self.list_btn.clicked.connect(lambda: self._set_view("list"))
+            self.nav_btns[key] = b
         tools.addWidget(seg)
 
         self.search_edit = QLineEdit()
@@ -207,24 +199,16 @@ class UiMixin:
         # seconda riga: i filtri
         filters = QHBoxLayout()
         filters.setSpacing(10)
-        kind_box = QFrame(objectName="segmentBox")
-        kl = QHBoxLayout(kind_box)
-        kl.setContentsMargins(3, 3, 3, 3)
-        kl.setSpacing(2)
+        # Film / Serie TV si scelgono dalle schede: questi pulsanti tengono solo lo stato
         kind_group = QButtonGroup(self)
         kind_group.setExclusive(True)
         self.content_btns = {}
-        for key, label, ic in (("", "Tutti", ""), ("film", "Film", "film"), ("tv", "Serie TV", "tv")):
-            b = QPushButton(label, objectName="segment", checkable=True)
-            if ic:
-                set_icon(b, ic, theme.MUTED, theme.GOLD)
-            b.setCursor(Qt.CursorShape.PointingHandCursor)
+        for key, label in (("", "Tutti"), ("film", "Film"), ("tv", "Serie TV")):
+            b = QPushButton(label, checkable=True)
             b.clicked.connect(lambda _c=False, k=key: self._set_content(k))
             kind_group.addButton(b)
-            kl.addWidget(b)
             self.content_btns[key] = b
         self.content_btns[""].setChecked(True)
-        filters.addWidget(kind_box)
         self.genre_combo = QComboBox()
         self.genre_combo.setMinimumWidth(190)
         self.genre_combo.addItem("Tutti i generi", "")
@@ -296,7 +280,7 @@ class UiMixin:
         for combo in (self.genre_combo, self.director_combo, self.period_combo, self.quality_combo,
                       self.status_combo, self.sort_combo):
             combo.currentIndexChanged.connect(lambda i: i > 0 and self._leave_home_for_results())
-        tools.addWidget(self.sort_combo)
+        # niente menu «Ordina»: Film e Serie TV in ordine alfabetico, «Vedi tutti» sceglie da sé
 
         bl.addLayout(tools)
         bl.addLayout(filters)

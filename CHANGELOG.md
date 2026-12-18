@@ -7,6 +7,14 @@ Le versioni seguono lo schema `MAGGIORE.MINORE.CORREZIONE`:
 
 Ogni versione ha il suo exe nella pagina **Releases** del repository GitHub.
 
+## 4.3.0 — 18 dicembre 2026
+
+### 🧹 Finestra più pulita
+- **Cartella e Analizza** stanno in una riga sola, compatta, insieme ai messaggi e allo spazio sul disco: niente più striscia a tutta larghezza. L'icona della cartella nel campo apre la scelta della cartella (il pulsante «Sfoglia» non serve più).
+- **Schede Home · Film · Serie TV** al posto di Home / Locandine / Elenco e dei pulsanti Tutti / Film / Serie TV: **Film** e **Serie TV** mostrano tutti i titoli in griglia, dalla A alla Z e senza divisione per anno. In Riorganizza le stesse schede (Tutti · Film · Serie TV) mostrano l'Elenco.
+- **Informazioni** si apre dalle **Impostazioni** (pulsante «Informazioni su Reorder Film»): in alto restano solo Modalità TV e l'ingranaggio.
+- Tolto il menu **Ordina**.
+
 ## 4.2.0 — 18 dicembre 2026
 
 ### 🖼 Locandine pulite nel Cineportale

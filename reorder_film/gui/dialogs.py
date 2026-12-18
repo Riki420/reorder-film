@@ -23,7 +23,7 @@ TMDB_API_PAGE = "https://www.themoviedb.org/settings/api"
 
 class SettingsDialog(QDialog):
     def __init__(self, settings: Settings, parent: QWidget | None = None, first_run: bool = False,
-                 on_backups=None):
+                 on_backups=None, on_about=None):
         super().__init__(parent)
         self.settings = settings
         self.setWindowTitle("Impostazioni")
@@ -117,6 +117,17 @@ class SettingsDialog(QDialog):
         lay.addWidget(notice_widget(self))
 
         buttons = QHBoxLayout()
+        if on_about is not None:
+            # «Informazioni» sta qui, non più nell'intestazione della finestra
+            about = QPushButton("Informazioni su Reorder Film", objectName="ghostButton")
+            set_icon(about, "info", theme.TEXT)
+
+            def open_about() -> None:
+                self.reject()
+                QTimer.singleShot(0, on_about)
+
+            about.clicked.connect(open_about)
+            buttons.addWidget(about)
         buttons.addStretch(1)
         cancel = QPushButton("Annulla")
         cancel.setObjectName("ghostButton")

@@ -16,7 +16,7 @@ L'ultima versione di `ReorderFilm.exe` si scarica dalla pagina **Releases** del 
 
 ## Come si usa
 1. Avvia `ReorderFilm.exe` e, al primo avvio, incolla la chiave TMDb.
-2. Scegli la cartella dei film (per esempio quella sull'hard disk esterno) e premi **Analizza**.
+2. In alto a destra, sotto l'intestazione, scrivi la cartella dei film (per esempio `E:\`) o clicca l'icona della cartella per sceglierla, poi premi **Analizza**.
 3. Sfoglia il risultato e correggi quello che non ti convince (vedi *Correggere a mano*). Togli la spunta ai film da non toccare.
 4. Controlla il riepilogo in basso («26 film da sistemare · 25 rinomine · 26 spostamenti») e premi **Ciak, si gira!**
 
@@ -74,8 +74,8 @@ E:\
 - I sottotitoli seguono il loro episodio. Una serie **non riconosciuta resta dov'è**, finché non la cerchi a mano («Non è questa serie? Cerca…»).
 
 **Nell'app**
-- Pulsanti **Tutti / 🎬 Film / 📺 Serie TV** nella seconda riga: valgono per Home, Locandine ed Elenco.
-- Nella Home e nelle Locandine una serie è **una sola scheda**, con l'etichetta blu «SERIE · 24 EP · 3 ST». Nell'Elenco ogni episodio ha la sua riga («📺 Breaking Bad · S01E02 · Senza ritorno»).
+- Schede **Home · Film · Serie TV** accanto alla ricerca: **Film** mostra tutti i film in griglia, **Serie TV** tutte le serie, dalla A alla Z e senza la divisione per anno; la Home mostra tutto. In Riorganizza le stesse schede (Tutti · Film · Serie TV) mostrano l'Elenco.
+- Nella Home e nelle griglie una serie è **una sola scheda**, con l'etichetta blu «SERIE · 24 EP · 3 ST». Nell'Elenco ogni episodio ha la sua riga («📺 Breaking Bad · S01E02 · Senza ritorno»).
 - Filtri, ordinamenti e Home funzionano anche per le serie: genere, anno, «Ideata da» al posto della regia, qualità.
 - Nella scheda della serie: ideatori, trama, trailer, serie simili, e soprattutto **stagioni ed episodi**: «Stagione 1: 7/7 ✓ completa», «Stagione 2: 10/13 · mancano 4, 7, 12», «Stagione 3: nessun episodio (ne esistono 13)». Contano solo gli episodi già usciti.
 - **Stagioni ed episodi** nella scheda di una serie apre la scelta degli episodi: si sceglie la stagione e poi l'episodio da guardare (doppio clic o Invio). Ci sono tutti gli episodi della stagione: quelli che hai con ▶, durata e qualità, quelli che mancano in grigio, quelli non ancora usciti con la data.
@@ -117,17 +117,17 @@ I pezzi finiscono in una cartella con il nome del film e si chiamano `Titolo (An
 - Opzione **«Raggruppa le saghe in una cartella»**: spegnila se preferisci le cartelle dei generi senza sottocartelle.
 
 ## Cineportale e Riorganizza
-Al centro dell'intestazione due schede separano le due anime dell'app (a destra ci sono **Modalità TV**, **Informazioni** ⓘ e **Impostazioni** ⚙):
-- **Cineportale**: sfogli e guardi la collezione (Home, Locandine, Elenco, filtri, schede di film e serie), senza nient'altro intorno.
+Al centro dell'intestazione due schede separano le due anime dell'app (a destra ci sono **Modalità TV** e **Impostazioni** ⚙, che contiene anche **Informazioni su Reorder Film**):
+- **Cineportale**: sfogli e guardi la collezione (Home, Film, Serie TV, filtri, schede di film e serie), senza nient'altro intorno.
 - **Riorganizza**: numeri della collezione, opzioni, riepilogo, **Seleziona tutti**, «Annulla ultima operazione» e **«Ciak, si gira!»**, nella barra in basso. Si apre sull'Elenco, che mostra dove finirà ogni file. Il pulsante indica quanti file sono da sistemare (es. «Riorganizza · 9»).
 
 ## Sfogliare la collezione
 - **Home**, in stile Netflix: in cima la **vetrina**, un grande riquadro con l'immagine di scena di un titolo in evidenza (metà fra gli ultimi arrivati, metà a caso fra quelli con un buon voto) che cambia da solo ogni 9 secondi con una dissolvenza; i pallini in basso a destra passano a un altro titolo, **Apri la scheda** (o un clic sul riquadro) apre la sua scheda. Poi la riga **Aggiunti di recente**, poi un **decennio per riga** (Anni 2020, Anni 2010, …, dal più recente; dentro ogni riga i film vanno dal più vecchio al più nuovo) e, se ci sono, i film con **anno sconosciuto**. Ogni riga ha le frecce ‹ › e **Vedi tutti**, che apre le locandine già filtrate. La rotella scorre la pagina, Maiusc+rotella la riga. Cercare o scegliere un filtro dalla Home porta direttamente ai risultati.
-- Viste **Locandine** ed **Elenco**. **Un clic su una locandina** apre la **scheda** del titolo, a pop-up sopra la collezione (nell'Elenco: doppio clic o Invio; anche dal tasto destro: «Apri la scheda»). **Il film si avvia solo dalla scheda**, con **Guarda il film**: un clic sulla locandina non lo fa mai partire. **Ctrl/Maiusc + clic** seleziona più titoli senza aprire la scheda. Nel **Cineportale** le locandine sono pulite (titolo, anno e voto): generi, qualità e doppioni compaiono passandoci sopra col mouse, e la locandina si solleva un poco. Spunta, stato e titoli esclusi si vedono solo in **Riorganizza**. La scheda compare con una breve dissolvenza. Nella scheda **← →** (o le frecce ai lati) passano al titolo precedente o successivo, **Invio** fa partire il film, **Esc** o un clic fuori la chiudono. La scheda contiene:
+- **Un clic su una locandina** apre la **scheda** del titolo, a pop-up sopra la collezione (nell'Elenco: doppio clic o Invio; anche dal tasto destro: «Apri la scheda»). **Il film si avvia solo dalla scheda**, con **Guarda il film**: un clic sulla locandina non lo fa mai partire. **Ctrl/Maiusc + clic** seleziona più titoli senza aprire la scheda. Nel **Cineportale** le locandine sono pulite (titolo, anno e voto): generi, qualità e doppioni compaiono passandoci sopra col mouse, e la locandina si solleva un poco. Spunta, stato e titoli esclusi si vedono solo in **Riorganizza**. La scheda compare con una breve dissolvenza. Nella scheda **← →** (o le frecce ai lati) passano al titolo precedente o successivo, **Invio** fa partire il film, **Esc** o un clic fuori la chiudono. La scheda contiene:
   - in alto, sopra l'immagine di scena: **locandina**, titolo, anno, durata, generi, **voto** (verde da 7 in su) e i pulsanti **Guarda il film** (per una serie **Stagioni ed episodi**), **Trailer**, **Preferito** (il cuore) e **Liste**;
   - a sinistra **trama**, **stagioni** (per le serie), **la saga** (gli altri film della stessa saga che hai, come piccole locandine in ordine di uscita) e **film simili**;
   - a destra il riquadro **Dettagli**: regia e generi (**un clic** mostra tutti i titoli di quel regista o genere), saga, titolo originale, qualità, durata, audio (con l'avviso se manca l'italiano), sottotitoli e dimensione; sotto, il **file** (nome, cartella e se verrà rinominato o è «già in ordine») e gli strumenti per **sistemare** (cambia genere, cerca il titolo giusto, mostra nella cartella).
-- **Ordinamento**: titolo, aggiunti di recente (data in cui il file è arrivato sul disco), anno, voto TMDb, durata, qualità. Nell'Elenco si può anche cliccare l'intestazione di una colonna.
+- **Ordine**: le schede Film e Serie TV sono dalla A alla Z; «Vedi tutti» di una riga della Home tiene l'ordine di quella riga (per esempio gli ultimi arrivati). Nell'Elenco di Riorganizza si può cliccare l'intestazione di una colonna.
 - **Trailer**: tasto «🎬 Guarda il trailer» nella scheda (e nel menu del tasto destro). Apre su YouTube il trailer trovato da TMDb, prima in italiano e poi in inglese; se non c'è, apre la ricerca «titolo anno trailer ita».
 - **Film simili**: nella scheda, i film consigliati da TMDb che **hai già** (un clic e ci vai) e quelli **da scoprire** (link alla pagina TMDb).
 - **Filtri** combinabili tra loro:
