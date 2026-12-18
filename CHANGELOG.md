@@ -7,6 +7,21 @@ Le versioni seguono lo schema `MAGGIORE.MINORE.CORREZIONE`:
 
 Ogni versione ha il suo exe nella pagina **Releases** del repository GitHub.
 
+## 4.0.0 — 18 dicembre 2026
+
+### ▶ Il film parte solo dalla scheda
+- Niente più pulsante ▶ sulle locandine: **un clic apre sempre la scheda**, e il film si avvia da lì con **Guarda il film** (o Invio).
+- Anche il tasto destro e «Cosa guardo stasera?» aprono la scheda invece del lettore video.
+
+### 🪟 Nuovo layout della scheda
+- In alto, sopra l'immagine di scena: locandina, titolo, anno, durata, generi, voto e i pulsanti **Guarda**, **Trailer**, **Preferito** e **Liste**.
+- Sotto, su due colonne: a sinistra trama, stagioni, saga e simili; a destra il riquadro **Dettagli** (regia e generi cliccabili, saga, titolo originale, qualità, durata, audio, sottotitoli, dimensione), il file e gli strumenti.
+
+### 🎨 Pulsanti più professionali in tutta l'app
+- **Icone a linea** disegnate apposta, monocromatiche e nitide, al posto delle emoji colorate (pulsanti, menu del tasto destro, ricerca).
+- Pulsanti **piatti**, senza sfumature, con la stessa altezza e lo stesso arrotondamento ovunque; testi in minuscolo («Analizza», «Ciak, si gira!», «Guarda il film»).
+- Colori con un significato preciso: oro per l'azione principale, rosso per guardare e applicare, grigio per le secondarie; al passaggio del mouse un leggero schiarimento invece del bordo oro.
+
 ## 3.9.0 — 18 dicembre 2026
 
 ### 🪟 La scheda diventa un pop-up

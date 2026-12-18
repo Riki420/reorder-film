@@ -15,6 +15,10 @@ RED = "#d7263d"
 RED_DARK = "#9e1a2c"
 GREEN = "#3ecf8e"
 ORANGE = "#f08a4b"
+BTN = "#1c1c25"            # pulsanti secondari
+BTN_HOVER = "#252530"
+BTN_BORDER = "#2f2f3c"
+BTN_BORDER_HOVER = "#454557"
 
 
 def c(hex_color: str, alpha: int = 255) -> QColor:
@@ -64,52 +68,51 @@ QComboBox QAbstractItemView {{
 }}
 QSpinBox::up-button, QSpinBox::down-button {{ width: 0; border: none; }}
 
-/* ----- Pulsanti ----- */
+/* ----- Pulsanti -----
+   piatti, stessa altezza e stesso raggio ovunque; il colore dice l'importanza:
+   oro = azione principale, rosso = guarda / applica, grigio = secondarie, trasparente = terziarie */
 QPushButton {{
-    background: {SURFACE_2};
-    border: 1px solid {BORDER};
-    border-radius: 10px;
-    padding: 9px 16px;
+    background: {BTN};
+    border: 1px solid {BTN_BORDER};
+    border-radius: 8px;
+    padding: 8px 16px;
+    font-size: 13px;
     font-weight: 600;
+    color: {TEXT};
 }}
-QPushButton:hover {{ background: {SURFACE_3}; border-color: {GOLD_DARK}; }}
+QPushButton:hover {{ background: {BTN_HOVER}; border-color: {BTN_BORDER_HOVER}; }}
 QPushButton:pressed {{ background: {SURFACE}; }}
+QPushButton:focus {{ outline: none; }}
 QPushButton:disabled {{ color: #55525f; border-color: #22222c; background: #121218; }}
-QPushButton#goldButton {{
-    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #f3c766, stop:1 {GOLD_DARK});
-    color: #1a1204; border: none;
+QPushButton#goldButton {{ background: {GOLD}; color: #17120a; border: 1px solid {GOLD}; }}
+QPushButton#goldButton:hover {{ background: #f2c565; border-color: #f2c565; }}
+QPushButton#goldButton:pressed {{ background: #d4a03f; border-color: #d4a03f; }}
+QPushButton#goldButton:disabled {{ background: #3a3222; border-color: #3a3222; color: #6d6450; }}
+QPushButton#actionButton, QPushButton#playButton {{
+    background: {RED}; color: white; border: 1px solid {RED}; border-radius: 8px;
+    font-weight: 700;
 }}
-QPushButton#goldButton:hover {{ background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #ffd77d, stop:1 {GOLD}); }}
-QPushButton#goldButton:disabled {{ background: #3a3222; color: #6d6450; }}
-QPushButton#actionButton {{
-    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #ec3a50, stop:1 {RED_DARK});
-    color: white; border: none; border-radius: 12px;
-    padding: 14px 30px; font-size: 16px; font-weight: 800; letter-spacing: 2px;
-}}
-QPushButton#actionButton:hover {{ background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #ff5064, stop:1 {RED}); }}
-QPushButton#actionButton:disabled {{ background: #3a1c22; color: #7a5a60; }}
-QPushButton#playButton {{
-    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #ec3a50, stop:1 {RED_DARK});
-    color: white; border: none; border-radius: 10px; padding: 12px 16px;
-    font-size: 14px; font-weight: 800; letter-spacing: 1px;
-}}
-QPushButton#playButton:hover {{ background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #ff5064, stop:1 {RED}); }}
-QPushButton#ghostButton {{ background: transparent; border: 1px solid {BORDER}; }}
-QPushButton#ghostButton:hover {{ border-color: {GOLD}; color: {GOLD}; }}
+QPushButton#actionButton {{ padding: 12px 26px; font-size: 15px; }}
+QPushButton#playButton {{ padding: 12px 18px; font-size: 15px; }}
+QPushButton#actionButton:hover, QPushButton#playButton:hover {{ background: #e5384f; border-color: #e5384f; }}
+QPushButton#actionButton:pressed, QPushButton#playButton:pressed {{ background: {RED_DARK}; border-color: {RED_DARK}; }}
+QPushButton#actionButton:disabled {{ background: #3a1c22; border-color: #3a1c22; color: #7a5a60; }}
+QPushButton#ghostButton {{ background: transparent; border: 1px solid {BTN_BORDER}; }}
+QPushButton#ghostButton:hover {{ background: rgba(255, 255, 255, 10); border-color: {BTN_BORDER_HOVER}; }}
 QPushButton#iconButton {{ background: transparent; border: none; padding: 6px; border-radius: 8px; font-size: 18px; }}
 QPushButton#iconButton:hover {{ background: {SURFACE_3}; }}
 QPushButton#segment {{
-    background: transparent; border: none; border-radius: 8px; padding: 7px 14px; color: {MUTED};
+    background: transparent; border: none; border-radius: 6px; padding: 7px 14px; color: {MUTED};
 }}
-QPushButton#segment:checked {{ background: {SURFACE_3}; color: {GOLD}; }}
+QPushButton#segment:checked {{ background: {SURFACE_3}; color: {TEXT}; }}
 QPushButton#segment:hover:!checked {{ color: {TEXT}; }}
 QPushButton#genreChip {{
-    background: {SURFACE_2}; border: 1px solid {BORDER}; border-radius: 16px;
-    padding: 8px 12px; font-weight: 600; color: {TEXT};
+    background: {BTN}; border: 1px solid {BTN_BORDER}; border-radius: 14px;
+    padding: 7px 12px; font-weight: 600; color: {TEXT};
 }}
-QPushButton#genreChip:hover {{ border-color: {GOLD}; color: {GOLD}; }}
-QPushButton#genreChip:checked {{ background: {GOLD}; color: #1a1204; border-color: {GOLD}; }}
-QFrame#segmentBox {{ background: {SURFACE_2}; border: 1px solid {BORDER}; border-radius: 10px; }}
+QPushButton#genreChip:hover {{ border-color: {BTN_BORDER_HOVER}; background: {BTN_HOVER}; }}
+QPushButton#genreChip:checked {{ background: {GOLD}; color: #17120a; border-color: {GOLD}; }}
+QFrame#segmentBox {{ background: {BTN}; border: 1px solid {BTN_BORDER}; border-radius: 9px; }}
 
 /* ----- Checkbox ----- */
 QCheckBox {{ spacing: 9px; color: {TEXT}; }}
@@ -168,44 +171,53 @@ QLabel#chip {{
 }}
 QLabel#link {{ color: {GOLD}; }}
 
-/* ----- Scheda laterale ----- */
+/* ----- Scheda ----- */
 QLabel#infoChip {{
-    color: {TEXT}; border: 1px solid {BORDER}; border-radius: 10px; padding: 3px 10px; font-size: 12px;
+    color: {TEXT}; background: rgba(255, 255, 255, 8); border: 1px solid {BTN_BORDER};
+    border-radius: 6px; padding: 4px 9px; font-size: 12px;
 }}
 QPushButton#chipLink, QPushButton#chipLinkAccent {{
-    background: {SURFACE_2}; color: {TEXT}; border: 1px solid {BORDER}; border-radius: 10px;
-    padding: 4px 12px; font-size: 12px; font-weight: 600; min-height: 0;
+    background: transparent; color: {TEXT}; border: 1px solid {BTN_BORDER}; border-radius: 6px;
+    padding: 5px 11px; font-size: 12px; font-weight: 600;
 }}
-QPushButton#chipLinkAccent {{ color: {GOLD}; border-color: {GOLD_DARK}; }}
-QPushButton#chipLink:hover, QPushButton#chipLinkAccent:hover {{ border-color: {GOLD}; color: {GOLD}; }}
+QPushButton#chipLinkAccent {{ color: {GOLD}; border-color: #5a4720; }}
+QPushButton#chipLink:hover, QPushButton#chipLinkAccent:hover {{ background: rgba(255, 255, 255, 12); border-color: {BTN_BORDER_HOVER}; }}
 QPushButton#toolButton {{
-    background: transparent; border: 1px solid {BORDER}; border-radius: 8px; padding: 6px 10px;
-    text-align: left; font-size: 12px; color: {MUTED};
+    background: transparent; border: none; border-radius: 6px; padding: 8px 10px;
+    text-align: left; font-size: 13px; font-weight: 500; color: {MUTED};
 }}
-QPushButton#toolButton:hover {{ border-color: {GOLD}; color: {GOLD}; }}
-QPushButton#roundButton {{
-    background: {SURFACE_2}; border: 1px solid {BORDER}; border-radius: 10px; padding: 8px 4px; font-size: 15px;
+QPushButton#toolButton:hover {{ background: rgba(255, 255, 255, 10); color: {TEXT}; }}
+QPushButton#dangerButton {{
+    background: transparent; border: none; border-radius: 6px; padding: 8px 10px;
+    text-align: left; font-size: 13px; font-weight: 500; color: #e05a6b;
 }}
-QPushButton#roundButton:hover {{ border-color: {GOLD}; }}
+QPushButton#dangerButton:hover {{ background: rgba(215, 38, 61, 30); color: #ff7586; }}
+QPushButton#squareButton {{
+    background: {BTN}; border: 1px solid {BTN_BORDER}; border-radius: 8px; padding: 10px;
+}}
+QPushButton#squareButton:hover {{ background: {BTN_HOVER}; border-color: {BTN_BORDER_HOVER}; }}
 QToolButton#posterThumb, QToolButton#posterThumbCurrent {{
     background: transparent; border: 1px solid transparent; border-radius: 8px; padding: 3px;
-    color: {MUTED}; font-size: 10px;
+    color: {MUTED}; font-size: 11px;
 }}
-QToolButton#posterThumb:hover {{ border-color: {GOLD}; color: {GOLD}; }}
-QToolButton#posterThumbCurrent {{ border-color: {GOLD_DARK}; color: {GOLD}; }}
+QToolButton#posterThumb:hover {{ background: rgba(255, 255, 255, 10); color: {TEXT}; }}
+QToolButton#posterThumbCurrent {{ border-color: #5a4720; color: {GOLD}; }}
 QLabel#detailTitle {{ color: {TEXT}; }}
+QFrame#factsBox {{ background: rgba(255, 255, 255, 6); border: 1px solid {BTN_BORDER}; border-radius: 12px; }}
+QLabel#factKey {{ color: {MUTED}; font-size: 12px; }}
+QLabel#factValue {{ color: {TEXT}; font-size: 13px; }}
 QFrame#detailPanelPopup {{ background: transparent; border: none; }}
 QFrame#detailPanelPopup QScrollArea {{ background: transparent; border: none; border-radius: 18px; }}
 QPushButton#popupClose {{
     background: rgba(10, 10, 14, 170); color: {TEXT}; border: 1px solid {BORDER}; border-radius: 19px;
-    font-size: 16px; padding: 0;
+    padding: 0;
 }}
-QPushButton#popupClose:hover {{ border-color: {GOLD}; color: {GOLD}; }}
+QPushButton#popupClose:hover {{ background: {BTN_HOVER}; border-color: {BTN_BORDER_HOVER}; }}
 QPushButton#popupNav {{
     background: rgba(19, 19, 25, 200); color: {TEXT}; border: 1px solid {BORDER}; border-radius: 14px;
-    font-size: 34px; padding: 0 0 6px 0;
+    padding: 0;
 }}
-QPushButton#popupNav:hover {{ border-color: {GOLD}; color: {GOLD}; }}
+QPushButton#popupNav:hover {{ background: {BTN_HOVER}; border-color: {BTN_BORDER_HOVER}; }}
 
 QProgressBar {{
     background: {SURFACE_2}; border: none; border-radius: 2px; max-height: 4px; min-height: 4px;

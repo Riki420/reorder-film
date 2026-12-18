@@ -16,9 +16,9 @@ L'ultima versione di `ReorderFilm.exe` si scarica dalla pagina **Releases** del 
 
 ## Come si usa
 1. Avvia `ReorderFilm.exe` e, al primo avvio, incolla la chiave TMDb.
-2. Scegli la cartella dei film (per esempio quella sull'hard disk esterno) e premi **ANALIZZA**.
+2. Scegli la cartella dei film (per esempio quella sull'hard disk esterno) e premi **Analizza**.
 3. Sfoglia il risultato e correggi quello che non ti convince (vedi *Correggere a mano*). Togli la spunta ai film da non toccare.
-4. Controlla il riepilogo in basso («26 film da sistemare · 25 rinomine · 26 spostamenti») e premi **CIAK, SI GIRA!**
+4. Controlla il riepilogo in basso («26 film da sistemare · 25 rinomine · 26 spostamenti») e premi **Ciak, si gira!**
 
 Nulla viene modificato prima di «Ciak, si gira!», e **Annulla ultima operazione** riporta tutto com'era.
 
@@ -78,7 +78,7 @@ E:\
 - Nella Home e nelle Locandine una serie è **una sola scheda**, con l'etichetta blu «SERIE · 24 EP · 3 ST». Nell'Elenco ogni episodio ha la sua riga («📺 Breaking Bad · S01E02 · Senza ritorno»).
 - Filtri, ordinamenti e Home funzionano anche per le serie: genere, anno, «Ideata da» al posto della regia, qualità.
 - Nella scheda della serie: ideatori, trama, trailer, serie simili, e soprattutto **stagioni ed episodi**: «Stagione 1: 7/7 ✓ completa», «Stagione 2: 10/13 · mancano 4, 7, 12», «Stagione 3: nessun episodio (ne esistono 13)». Contano solo gli episodi già usciti.
-- **▶** sulla locandina di una serie (o «📺 Stagioni ed episodi» nella sua scheda) apre stagioni ed episodi: si sceglie la stagione e poi l'episodio da guardare (doppio clic o Invio). Ci sono tutti gli episodi della stagione: quelli che hai con ▶, durata e qualità, quelli che mancano in grigio, quelli non ancora usciti con la data.
+- **Stagioni ed episodi** nella scheda di una serie apre la scelta degli episodi: si sceglie la stagione e poi l'episodio da guardare (doppio clic o Invio). Ci sono tutti gli episodi della stagione: quelli che hai con ▶, durata e qualità, quelli che mancano in grigio, quelli non ancora usciti con la data.
 - **Numerazione degli episodi**: nella scheda della serie si sceglie «Come TMDb» o «Italiana». Alcune serie in Italia sono uscite numerate diversamente: in «Mucca e Pollo», per esempio, TMDb conta anche i segmenti di «Io sono Donnola» (senza titolo italiano), quindi il 4x03 italiano per TMDb è l'E04. La numerazione italiana salta gli episodi senza titolo italiano. L'app la propone quando riconosce lo schema, e la scelta viene ricordata per la serie.
 - La spunta, il genere e la ricerca manuale di una scheda serie valgono per **tutti i suoi episodi**.
 
@@ -119,17 +119,14 @@ I pezzi finiscono in una cartella con il nome del film e si chiamano `Titolo (An
 ## Cineportale e Riorganizza
 In alto a sinistra due schede separano le due anime dell'app:
 - **🎬 Cineportale**: sfogli e guardi la collezione (Home, Locandine, Elenco, filtri, schede di film e serie), senza nient'altro intorno.
-- **🛠 Riorganizza**: numeri della collezione, opzioni, riepilogo, «Annulla ultima operazione» e **«Ciak, si gira!»**. Si apre sull'Elenco, che mostra dove finirà ogni file. Il pulsante indica quanti file sono da sistemare (es. «Riorganizza · 9»).
+- **Riorganizza**: numeri della collezione, opzioni, riepilogo, «Annulla ultima operazione» e **«Ciak, si gira!»**. Si apre sull'Elenco, che mostra dove finirà ogni file. Il pulsante indica quanti file sono da sistemare (es. «Riorganizza · 9»).
 
 ## Sfogliare la collezione
 - **Home**, in stile Netflix: prima la riga **Aggiunti di recente**, poi un **decennio per riga** (Anni 2020, Anni 2010, …, dal più recente; dentro ogni riga i film vanno dal più vecchio al più nuovo) e, se ci sono, i film con **anno sconosciuto**. Ogni riga ha le frecce ‹ › e **Vedi tutti**, che apre le locandine già filtrate. La rotella scorre la pagina, Maiusc+rotella la riga. Cercare o scegliere un filtro dalla Home porta direttamente ai risultati.
-- Viste **Locandine** ed **Elenco**. **Un clic su una locandina** apre la **scheda** del titolo, a pop-up sopra la collezione (nell'Elenco: doppio clic o Invio). **▶** sulla locandina fa partire subito il film; **Ctrl/Maiusc + clic** seleziona più titoli senza aprire la scheda. Nella scheda **← →** (o le frecce ai lati) passano al titolo precedente o successivo, **Invio** fa partire il film, **Esc** o un clic fuori la chiudono. La scheda contiene:
-  - in alto l'immagine di scena con la **locandina**, il titolo, l'anno e il **voto** (verde da 7 in su);
-  - sotto, i dati del file come etichette: **qualità**, **durata**, **audio**, **sottotitoli** e **dimensione** (con l'avviso se manca l'audio italiano);
-  - subito in vista **▶ Guarda** (per una serie **📺 Stagioni ed episodi**), **🎬 Trailer**, **♡ Preferito** e **📋 Liste**;
-  - **generi** e **regista** come etichette: **un clic** mostra tutti i titoli di quel genere o di quel regista;
-  - **trama**, **stagioni** (per le serie), **la saga** (gli altri film della stessa saga che hai, come piccole locandine in ordine di uscita) e **film simili**;
-  - in fondo il **file** (nome e cartella, e se verrà rinominato o è «già in ordine») e gli strumenti per **sistemare** (cambia genere, cerca il titolo giusto, mostra nella cartella).
+- Viste **Locandine** ed **Elenco**. **Un clic su una locandina** apre la **scheda** del titolo, a pop-up sopra la collezione (nell'Elenco: doppio clic o Invio; anche dal tasto destro: «Apri la scheda»). **Il film si avvia solo dalla scheda**, con **Guarda il film**: un clic sulla locandina non lo fa mai partire. **Ctrl/Maiusc + clic** seleziona più titoli senza aprire la scheda. Nella scheda **← →** (o le frecce ai lati) passano al titolo precedente o successivo, **Invio** fa partire il film, **Esc** o un clic fuori la chiudono. La scheda contiene:
+  - in alto, sopra l'immagine di scena: **locandina**, titolo, anno, durata, generi, **voto** (verde da 7 in su) e i pulsanti **Guarda il film** (per una serie **Stagioni ed episodi**), **Trailer**, **Preferito** (il cuore) e **Liste**;
+  - a sinistra **trama**, **stagioni** (per le serie), **la saga** (gli altri film della stessa saga che hai, come piccole locandine in ordine di uscita) e **film simili**;
+  - a destra il riquadro **Dettagli**: regia e generi (**un clic** mostra tutti i titoli di quel regista o genere), saga, titolo originale, qualità, durata, audio (con l'avviso se manca l'italiano), sottotitoli e dimensione; sotto, il **file** (nome, cartella e se verrà rinominato o è «già in ordine») e gli strumenti per **sistemare** (cambia genere, cerca il titolo giusto, mostra nella cartella).
 - **Ordinamento**: titolo, aggiunti di recente (data in cui il file è arrivato sul disco), anno, voto TMDb, durata, qualità. Nell'Elenco si può anche cliccare l'intestazione di una colonna.
 - **Trailer**: tasto «🎬 Guarda il trailer» nella scheda (e nel menu del tasto destro). Apre su YouTube il trailer trovato da TMDb, prima in italiano e poi in inglese; se non c'è, apre la ricerca «titolo anno trailer ita».
 - **Film simili**: nella scheda, i film consigliati da TMDb che **hai già** (un clic e ci vai) e quelli **da scoprire** (link alla pagina TMDb).
@@ -144,17 +141,17 @@ In alto a sinistra due schede separano le due anime dell'app:
   **✕ Azzera filtri** li riporta tutti a zero.
 
   I numeri tra parentesi contano i film, non i file: i due CD di Avatar valgono uno.
-- **▶ Guarda il film** lo apre con il lettore video di Windows.
+- **Guarda il film**, nella scheda, lo apre con il lettore video di Windows.
 - **Sfondo di scena**: in cima alla scheda c'è l'immagine di scena del film o della serie (da TMDb), sfumata dietro la locandina. Viene scaricata una volta sola e resta nell'archivio sull'hard disk (come le locandine, scade dopo 6 mesi).
 - **💾 Spazio sul disco**: in alto a destra, «E:\ liberi 120 GB su 2 TB». Diventa arancione quando lo spazio sta finendo (meno del 10% o di 50 GB) e rosso quando il disco è quasi pieno.
 
 ## Cosa guardo stasera?
-Il pulsante **🎲 Cosa guardo stasera?** propone **tre titoli a caso**, con locandina, anno, generi, durata, voto e trama. Da ognuno: **▶ Guarda** (per una serie: **📺 Episodi**) oppure **Scheda**. **🎲 Altri 3** pesca nuove proposte senza ripetere quelle già viste.
+Il pulsante **Cosa guardo stasera?** propone **tre titoli a caso**, con locandina, anno, generi, durata, voto e trama. **Apri la scheda** apre la scheda di quello scelto, da cui guardarlo. **Altri 3** pesca nuove proposte senza ripetere quelle già viste.
 Rispetta i filtri: scegli prima *Commedia* e *Anni 1990*, oppure solo *Serie TV*, e le proposte arrivano da lì.
 
 ## Preferiti e liste personali
-- **♥ Preferiti**: dal tasto destro su una locandina (anche su più titoli selezionati) o dal pulsante **♡ Preferito** nella scheda.
-- **Liste tue**: *📋 Liste → ➕ Nuova lista…* («Natale», «Con i bambini», «Da rivedere»…). Dallo stesso menu metti o togli un titolo da ogni lista, e rinomini o elimini una lista (i film restano dove sono).
+- **♥ Preferiti**: dal tasto destro su una locandina (anche su più titoli selezionati) o dal cuore nella scheda.
+- **Liste tue**: *Liste → Nuova lista…* («Natale», «Con i bambini», «Da rivedere»…). Dallo stesso menu metti o togli un titolo da ogni lista, e rinomini o elimini una lista (i film restano dove sono).
 - Ogni lista è una **riga della Home**, subito dopo «Aggiunti di recente», ed è una voce del filtro **Stato**.
 - **📋 Le mie liste** (pulsante accanto alla ricerca): tutte le liste in una finestra, ognuna con le sue prime locandine a ventaglio, quanti titoli contiene e i primi nomi. **Apri ›** (o un clic sulla scheda) mostra le locandine di quella lista, con gli altri filtri azzerati; da lì puoi anche creare, rinominare ed eliminare le liste. Se un titolo della lista non è più sul disco, la scheda lo dice.
 - Le liste stanno nell'**archivio sull'hard disk** (quindi le ritrovi sull'altro PC) e nelle copie di sicurezza. Un titolo riconosciuto resta nella lista anche se il file viene rinominato o spostato.
@@ -275,6 +272,7 @@ Struttura del codice:
   - `window_analysis.py`: analisi, «Ciak, si gira!», annulla e copie di sicurezza;
   - `window_actions.py`: azioni sui titoli (cerca, genere, serie, riproduci, elimina);
   - `window_detail.py`, `detail_widgets.py` e `detail_popup.py`: scheda a pop-up del titolo, sfondo di scena, saga e film simili;
+  - `icons.py`: le icone a linea dei pulsanti e dei menu;
   - `window_lists.py` e `my_lists.py`: Preferiti, liste personali e finestra «Le mie liste»;
   - `window_tv.py` e `tv_mode.py`: modalità TV a schermo intero;
   - `tonight.py`: «Cosa guardo stasera?»;

@@ -4,12 +4,14 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QImage, QPixmap
+from PySide6.QtWidgets import QLabel
 
 from .. import organizer
 from ..organizer import MovieFile, split_part
 from . import theme
-from .detail_widgets import info_chip, link_chip
-from .helpers import BACKDROP_SIZE, breakable, human_size, rounded, series_html, similar_link, trailer_label
+from .detail_widgets import FlowBox, link_chip
+from .icons import set_icon, spaced
+from .helpers import BACKDROP_SIZE, breakable, human_size, rounded, series_html, similar_link
 from .model import MOVIE_ROLE, SIZE
 
 
@@ -184,8 +186,8 @@ class DetailMixin:
         has = movie is not None
         self._detail_movie = movie
         self._thumbs_wanted.clear()
-        for w in (self.d_play, self.d_search, self.d_fav, self.d_lists, self.d_open, self.d_genre, self.d_chips,
-                  self.d_tags, self.d_file_title, self.d_file, self.d_target, self.d_tools_title):
+        for w in (self.d_play, self.d_search, self.d_fav, self.d_lists, self.d_open, self.d_genre, self.d_facts,
+                  self.d_file_title, self.d_file, self.d_target, self.d_tools_title):
             w.setVisible(has)
         self.d_trailer.setVisible(has and bool(movie.match or movie.manual_title))
         self._show_duplicates(movie)
@@ -208,17 +210,15 @@ class DetailMixin:
                 w.setVisible(False)
             self._show_saga(None)
             self._show_similar(None)
-            self.d_chips.clear()
-            self.d_tags.clear()
+            self._clear_facts()
             return
 
         series_card = movie.series_rep and self.proxy.cards
         self._show_poster(movie)
         self._set_backdrop(movie)
         self._show_heading(movie)
-        self._show_chips(movie)
         self._show_actions(movie, series_card)
-        self._show_tags(movie)
+        self._show_facts(movie)
 
         overview = movie.match.overview if movie.match else ""
         self.d_overview.setText(overview[:900] + ("…" if len(overview) > 900 else ""))
@@ -261,93 +261,121 @@ class DetailMixin:
         meta = []
         if movie.display_year():
             meta.append(str(movie.display_year()))
-        if movie.match:
-            if movie.match.original_title and movie.match.original_title.lower() != movie.match.title.lower():
-                meta.append(movie.match.original_title)
-        elif movie.manual_title:
-            meta.append("Inserito a mano")
-        else:
-            meta.append("Non riconosciuto: cercalo su TMDb o inseriscilo a mano")
+        if movie.video and movie.video.duration_text:
+            meta.append(movie.video.duration_text)
+        if movie.genres():
+            meta.append(", ".join(movie.genres()[:2]))
+        # titolo originale, regia e generi completi sono nel riquadro «Dettagli»
+        if not movie.match:
+            meta.append("Inserito a mano" if movie.manual_title else
+                        "Non riconosciuto: cercalo su TMDb o inseriscilo a mano")
         self.d_meta.setText("  ·  ".join(meta))
         vote = movie.match.vote if movie.match else 0
         if vote:
             color = theme.GREEN if vote >= 7 else theme.GOLD if vote >= 5.5 else theme.ORANGE
-            self.d_vote.setText(f"<span style='color:{color}; font-size:17px; font-weight:800'>★ {vote:.1f}</span>"
-                                f"<span style='color:{theme.MUTED}'>  / 10 su TMDb</span>")
+            self.d_vote.setText(f"<span style='color:{color}; font-size:18px; font-weight:800'>★ {vote:.1f}</span>"
+                                f"<span style='color:{theme.MUTED}'>&nbsp;&nbsp;/ 10 su TMDb</span>")
         else:
             self.d_vote.setText("")
 
-    def _show_chips(self, movie: MovieFile) -> None:
-        """Qualità, durata, audio e sottotitoli come etichette."""
-        self.d_chips.clear()
+    def _show_actions(self, movie: MovieFile, series_card: bool) -> None:
+        if movie.kind == "film":
+            text, ic = "Guarda il film", "play"
+        elif series_card:
+            text, ic = "Stagioni ed episodi", "tv"
+        else:
+            code = movie.episode.code if movie.episode and movie.episode.code else ""
+            text, ic = (f"Guarda {code}" if code else "Guarda l'episodio"), "play"
+        self.d_play.setText(text)
+        set_icon(self.d_play, ic, "#ffffff")  # rimette anche lo stacco dall'icona
+        has_trailer = bool(movie.match and movie.match.trailer)
+        lang = {"it": "ITA", "en": "ENG"}.get((movie.match.trailer_lang or "") if movie.match else "", "")
+        spaced(self.d_trailer, ("Trailer" + (f" {lang}" if lang else "")) if has_trailer else "Cerca il trailer")
+        self.d_trailer.setToolTip("Apre il trailer su YouTube" if has_trailer else
+                                  "Cerca il trailer su YouTube")
+        fav = self.in_list("Preferiti", movie)
+        set_icon(self.d_fav, "heart-fill" if fav else "heart", "#ff4d63" if fav else theme.TEXT, size=18)
+        self.d_fav.setToolTip("Togli dai Preferiti" if fav else "Aggiungi ai Preferiti (diventano una riga della Home)")
+        lists = [n for n in self.lists if n != "Preferiti" and self.in_list(n, movie)]
+        spaced(self.d_lists, str(len(lists)) if lists else "")
+        self.d_lists.setToolTip("Nelle liste: " + ", ".join(lists) if lists else
+                                "Metti il titolo in una tua lista: «Natale», «Con i bambini»…")
+        spaced(self.d_search, "Non è questa serie? Cerca…" if movie.kind == "episode" else "Non è questo film? Cerca…")
+        self.d_genre.setText("Cambia genere…" if movie.match else "Lo conosco: titolo e genere a mano…")
+        set_icon(self.d_genre, "tag" if movie.match else "edit", theme.GOLD if movie.needs_review else theme.MUTED)
+
+    # ------------------------------------------------------- riquadro dettagli
+    def _clear_facts(self) -> None:
+        grid = self.d_facts_grid
+        while grid.count():
+            w = grid.takeAt(0).widget()
+            if w is not None:
+                w.hide()
+                w.setParent(None)
+                w.deleteLater()
+
+    def _fact(self, key: str, value) -> None:
+        """Una riga del riquadro: nome a sinistra, valore (testo o etichette) a destra."""
+        row = self.d_facts_grid.rowCount()
+        label = QLabel(key, objectName="factKey")
+        label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
+        label.setContentsMargins(0, 2, 0, 0)
+        if isinstance(value, str):
+            value = QLabel(value, objectName="factValue")
+            value.setWordWrap(True)
+            value.setTextFormat(Qt.TextFormat.RichText)
+        self.d_facts_grid.addWidget(label, row, 0)
+        self.d_facts_grid.addWidget(value, row, 1)
+
+    def _show_facts(self, movie: MovieFile) -> None:
+        """Regia, generi, saga e i dati del file, in un riquadro ordinato."""
+        self._clear_facts()
+        if movie.match and movie.match.directors:
+            box = FlowBox()
+            for name in movie.match.directors[:3]:
+                box.add(link_chip(name, lambda _c=False, n=name: self._filter_collection({"director": n}),
+                                  "Un clic mostra tutti i suoi titoli"))
+            self._fact("Ideata da" if movie.kind == "episode" else "Regia", box)
+        genres = movie.genres()
+        if genres:
+            box = FlowBox()
+            for i, g in enumerate(genres):
+                box.add(link_chip(g, lambda _c=False, g=g: self._filter_collection({"genre": g}),
+                                  f"Tutti i titoli «{g}»", accent=i == 0))
+            self._fact("Generi", box)
+        if movie.match and movie.match.collection:
+            self._fact("Saga", organizer.saga_folder_name(movie.match.collection))
+        if movie.match and movie.match.original_title and \
+                movie.match.original_title.lower() != movie.match.title.lower():
+            self._fact("Titolo originale", movie.match.original_title)
         v = movie.video
         if v is not None:
             if v.quality:
-                self.d_chips.add(info_chip(v.quality + (" HDR" if v.hdr else ""), theme.GOLD))
+                self._fact("Qualità", f"<b style='color:{theme.GOLD}'>{v.quality}</b>" + (" · HDR" if v.hdr else ""))
             if v.duration_text:
-                self.d_chips.add(info_chip(f"⏱ {v.duration_text}"))
+                self._fact("Durata", v.duration_text)
             if v.audio:
-                self.d_chips.add(info_chip(f"🔊 {v.audio_text()}", tooltip="Tracce audio"))
+                audio = v.audio_text()
+                if v.italian_audio is False:
+                    audio += "<br><span style='color:#ff7586'>Nessuna traccia in italiano</span>"
+                self._fact("Audio", audio)
             subs = [x for x in dict.fromkeys(v.subs) if x]
             if subs:
-                self.d_chips.add(info_chip("💬 " + ", ".join(subs[:4]) + ("…" if len(subs) > 4 else ""),
-                                           tooltip="Sottotitoli: " + ", ".join(subs)))
+                self._fact("Sottotitoli", ", ".join(subs))
         if movie.size:
-            self.d_chips.add(info_chip(f"💾 {human_size(movie.size)}"))
-        self.d_chips.setVisible(self.d_chips.count() > 0)
-        missing_ita = v is not None and v.italian_audio is False
-        self.d_warning.setText("⚠  Nessuna traccia audio in italiano" if missing_ita else "")
-        self.d_warning.setVisible(missing_ita)
-
-    def _show_actions(self, movie: MovieFile, series_card: bool) -> None:
-        self.d_play.setText("▶   GUARDA IL FILM" if movie.kind == "film" else
-                            "📺   STAGIONI ED EPISODI" if series_card else
-                            f"▶   GUARDA {movie.episode.code}" if movie.episode and movie.episode.code
-                            else "▶   GUARDA L'EPISODIO")
-        self.d_trailer.setText(trailer_label(movie).replace("Guarda il trailer", "Trailer")
-                               .replace("Cerca il trailer su YouTube", "Trailer su YouTube"))
-        fav = self.in_list("Preferiti", movie)
-        self.d_fav.setText("♥" if fav else "♡")
-        self.d_fav.setStyleSheet(f"color: {theme.RED};" if fav else "")
-        self.d_fav.setToolTip("Togli dai Preferiti" if fav else "Aggiungi ai Preferiti (diventano una riga della Home)")
-        lists = [n for n in self.lists if n != "Preferiti" and self.in_list(n, movie)]
-        self.d_lists.setText(f"📋 {len(lists)} ▾" if lists else "📋 ▾")
-        self.d_lists.setToolTip("Nelle liste: " + ", ".join(lists) if lists else
-                                "Metti il titolo in una tua lista: «Natale», «Con i bambini»…")
-        self.d_search.setText("🔎  Non è questa serie? Cerca…" if movie.kind == "episode"
-                              else "🔎  Non è questo film? Cerca…")
-        n = len(self._selected_movies())
-        if n > 1:
-            self.d_genre.setText(f"🏷  Cambia genere a {n} titoli…")
-        elif movie.match:
-            self.d_genre.setText("🏷  Cambia genere…")
-        else:
-            self.d_genre.setText("✍  Lo conosco: titolo e genere a mano…")
-        self.d_genre.setObjectName("goldButton" if movie.needs_review else "toolButton")
-        self.d_genre.style().unpolish(self.d_genre)
-        self.d_genre.style().polish(self.d_genre)
-
-    def _show_tags(self, movie: MovieFile) -> None:
-        """Generi, regia e saga come etichette: un clic filtra la collezione."""
-        self.d_tags.clear()
-        for i, g in enumerate(movie.genres()):
-            label = f"✎ {g}" if i == 0 and movie.manual_genre else g
-            self.d_tags.add(link_chip(label, lambda _c=False, g=g: self._filter_collection({"genre": g}),
-                                      f"Tutti i titoli «{g}»", accent=i == 0))
-        if movie.match:
-            for name in (movie.match.directors or [])[:3]:
-                who = "Ideata da" if movie.kind == "episode" else "Regia"
-                self.d_tags.add(link_chip(f"🎬 {name}", lambda _c=False, n=name: self._filter_collection(
-                    {"director": n}), f"{who}: {name} · un clic mostra i suoi titoli"))
-        self.d_tags.setVisible(self.d_tags.count() > 0)
+            self._fact("Dimensione", human_size(movie.size))
+        self.d_facts.setVisible(self.d_facts_grid.count() > 0)
         note = ""
         if movie.manual_genre:
             note = "Genere scelto a mano" + (f" · TMDb diceva: {movie.match.genre}" if movie.match
                                              and movie.match.genre else "")
-        elif len(movie.genres()) > 1:
+        elif len(genres) > 1:
             note = "La cartella usa il primo genere; i filtri li trovano tutti."
         self.d_genre_note.setText(note)
         self.d_genre_note.setVisible(bool(note))
+        missing_ita = v is not None and v.italian_audio is False
+        self.d_warning.setText("Attenzione: nel file non c'è una traccia audio in italiano." if missing_ita else "")
+        self.d_warning.setVisible(missing_ita)
 
     def _show_file(self, movie: MovieFile, series_card: bool) -> None:
         target = self.model.target_text(movie)

@@ -11,6 +11,7 @@ from PySide6.QtWidgets import QDialog, QFrame, QHBoxLayout, QLabel, QPushButton,
 
 from ..organizer import MovieFile, split_part
 from . import theme
+from .icons import set_icon
 from .helpers import film_key, rounded
 
 PICKS = 3
@@ -97,11 +98,10 @@ class _Card(QFrame):
         self.plot.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
         lay.addWidget(self.plot, 1)
         row = QHBoxLayout()
-        self.play = QPushButton("▶  Guarda", objectName="goldButton")
-        self.show_btn = QPushButton("Scheda", objectName="ghostButton")
-        for b in (self.play, self.show_btn):
-            b.setCursor(Qt.CursorShape.PointingHandCursor)
-            row.addWidget(b)
+        self.show_btn = QPushButton("Apri la scheda", objectName="goldButton")
+        set_icon(self.show_btn, "info", "#17120a")
+        self.show_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        row.addWidget(self.show_btn)
         lay.addLayout(row)
         self.setFixedWidth(POSTER_W + 60)
         self.setMinimumHeight(POSTER_H + 250)  # locandina, titolo, dati, trama e pulsanti
@@ -112,7 +112,6 @@ class _Card(QFrame):
         self.meta.setText(describe(movie))
         plot = (movie.match.overview if movie.match else "") or "Nessuna trama disponibile."
         self.plot.setText(plot if len(plot) <= 230 else plot[:227].rsplit(" ", 1)[0] + "…")
-        self.play.setText("📺  Episodi" if movie.kind == "episode" else "▶  Guarda")
         self.set_poster(pixmap)
 
     def set_poster(self, pixmap: QPixmap | None) -> None:
@@ -158,13 +157,13 @@ class TonightDialog(QDialog):
         self.cards: list[_Card] = []
         for _ in range(min(PICKS, len(pool))):
             card = _Card(self)
-            card.play.clicked.connect(lambda _c=False, c=card: self._do(self._play, c))
             card.show_btn.clicked.connect(lambda _c=False, c=card: self._do(self._show, c))
             self.cards.append(card)
             row.addWidget(card)
         lay.addLayout(row, 1)
         buttons = QHBoxLayout()
-        self.again = QPushButton("🎲  Altri 3", objectName="goldButton")
+        self.again = QPushButton("Altri 3", objectName="ghostButton")
+        set_icon(self.again, "dice", theme.TEXT)
         self.again.setCursor(Qt.CursorShape.PointingHandCursor)
         self.again.clicked.connect(self.shuffle)
         self.again.setVisible(len(pool) > PICKS)

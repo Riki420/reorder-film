@@ -196,7 +196,7 @@ def test_preferiti_dalla_finestra(window):
     assert not window.in_list("Preferiti", inception)
     assert window.proxy.rowCount() == 0
     window._show_detail(inception)
-    assert window.d_fav.text() == "♡" and "Aggiungi" in window.d_fav.toolTip()
+    assert "Aggiungi" in window.d_fav.toolTip()
 
 
 def test_modalita_tv_con_le_frecce(window):
@@ -372,10 +372,10 @@ def test_scheda_laterale(window):
     window._show_detail(inception)
     # i generi ci sono anche senza saga (prima sparivano) e sono cliccabili
     window._show_detail(pulp)
-    assert [b.text() for b in window.d_tags.findChildren(QtWidgets.QPushButton)] == ["Azione"]
+    assert [b.text() for b in window.d_facts.findChildren(QtWidgets.QPushButton)] == ["Azione"]
     window._show_detail(inception)
-    tags = {b.text(): b for b in window.d_tags.findChildren(QtWidgets.QPushButton)}
-    assert set(tags) == {"Azione", "🎬 Christopher Nolan"}
+    tags = {b.text(): b for b in window.d_facts.findChildren(QtWidgets.QPushButton)}
+    assert set(tags) == {"Azione", "Christopher Nolan"}
     assert window.d_kicker.text() == "FILM  ·  SAGA"
     # la saga: Avatar e Inception, in ordine di uscita, una volta sola (niente CD2)
     assert not window.d_saga.isHidden()
@@ -385,13 +385,13 @@ def test_scheda_laterale(window):
     assert len(window.d_similar.findChildren(QtWidgets.QToolButton)) == 1
     assert "Altro" in window.d_similar_more.text()
     # un clic sul regista filtra la collezione
-    tags["🎬 Christopher Nolan"].click()
+    tags["Christopher Nolan"].click()
     assert window.director_combo.currentData() == "Christopher Nolan"
     assert window.proxy.rowCount() == 1
-    # una serie: «STAGIONI ED EPISODI» e niente saga
+    # una serie: «Stagioni ed episodi» e niente saga
     bb = next(m for m in movies if m.series_rep)
     window._show_detail(bb)
-    assert "STAGIONI" in window.d_play.text() and window.d_saga.isHidden()
+    assert window.d_play.text().strip() == "Stagioni ed episodi" and window.d_saga.isHidden()
     assert not window.d_series.isHidden() and window.d_kicker.text() == "SERIE TV"
     window._show_detail(None)
     assert window.d_play.isHidden() and window.d_title.text() == "Nessun titolo selezionato"
@@ -411,6 +411,7 @@ def test_scheda_a_popup(window, monkeypatch):
     window.grid.setCurrentIndex(index)
     rect = window.grid.visualRect(index)
     delegate = window.grid.itemDelegate()
+    assert not hasattr(delegate, "play_requested")  # dalla locandina il film non parte più
     opt = QtWidgets.QStyleOptionViewItem()
     opt.rect = rect
     center = QPointF(rect.center().x(), rect.bottom() - 20)   # sul titolo, non su ▶ né sulla spunta

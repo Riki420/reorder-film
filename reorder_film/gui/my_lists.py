@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel
 
 from ..organizer import MovieFile, split_part
 from . import theme
+from .icons import set_icon
 from .helpers import film_key
 
 FAVORITES = "Preferiti"
@@ -152,12 +153,14 @@ class ListCard(QFrame):
         lay.addStretch(1)
         row = QHBoxLayout()
         row.setSpacing(6)
-        self.open_btn = QPushButton("Apri  ›", objectName="goldButton")
+        self.open_btn = QPushButton("Apri", objectName="goldButton")
         self.open_btn.setEnabled(bool(entry.movies))
         row.addWidget(self.open_btn, 1)
-        self.rename_btn = QPushButton("✏", objectName="ghostButton")
+        self.rename_btn = QPushButton("", objectName="ghostButton")
+        set_icon(self.rename_btn, "edit", theme.TEXT)
         self.rename_btn.setToolTip("Rinomina la lista")
-        self.delete_btn = QPushButton("🗑", objectName="ghostButton")
+        self.delete_btn = QPushButton("", objectName="ghostButton")
+        set_icon(self.delete_btn, "trash", theme.TEXT)
         self.delete_btn.setToolTip("Elimina la lista (i film restano dove sono)")
         for b in (self.open_btn, self.rename_btn, self.delete_btn):
             b.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -215,7 +218,8 @@ class MyListsDialog(QDialog):
         lay.addWidget(self.scroll, 1)
 
         buttons = QHBoxLayout()
-        new = QPushButton("➕  Nuova lista", objectName="goldButton")
+        new = QPushButton("Nuova lista", objectName="goldButton")
+        set_icon(new, "plus", "#17120a")
         new.setCursor(Qt.CursorShape.PointingHandCursor)
         new.clicked.connect(self._do_new)
         close = QPushButton("Chiudi", objectName="ghostButton")

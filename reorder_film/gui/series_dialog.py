@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
 
 from ..organizer import MovieFile, episode_order, italian_order_suggested, season_listing
 from . import theme
+from .icons import set_icon, spaced
 
 PLAYABLE = Qt.ItemDataRole.UserRole + 1  # l'episodio (MovieFile) da riprodurre, se è sul disco
 
@@ -107,15 +108,18 @@ class SeriesDialog(QDialog):
             info.addWidget(overview)
         info.addStretch(1)
         buttons = QHBoxLayout()
-        self.play_btn = QPushButton("▶   GUARDA", objectName="playButton")
+        self.play_btn = QPushButton("Guarda", objectName="playButton")
+        set_icon(self.play_btn, "play", "#ffffff")
         self.play_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.play_btn.clicked.connect(self._play_selected)
         buttons.addWidget(self.play_btn)
-        trailer_btn = QPushButton("🎬  Trailer", objectName="ghostButton")
+        trailer_btn = QPushButton("Trailer", objectName="ghostButton")
+        set_icon(trailer_btn, "play-circle", theme.TEXT)
         trailer_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         trailer_btn.clicked.connect(lambda: trailer(rep))
         buttons.addWidget(trailer_btn)
-        folder_btn = QPushButton("📂  Cartella della stagione", objectName="ghostButton")
+        folder_btn = QPushButton("Cartella della stagione", objectName="ghostButton")
+        set_icon(folder_btn, "folder", theme.TEXT)
         folder_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         folder_btn.clicked.connect(self._open_folder)
         buttons.addWidget(folder_btn)
@@ -272,7 +276,7 @@ class SeriesDialog(QDialog):
         m = self._selected_file()
         self.play_btn.setEnabled(m is not None)
         code = m.episode.code if m is not None and m.episode else ""
-        self.play_btn.setText(f"▶   GUARDA {code}" if code else "▶   GUARDA")
+        spaced(self.play_btn, f"Guarda {code}" if code else "Guarda")
 
     def _play_selected(self) -> None:
         m = self._selected_file()

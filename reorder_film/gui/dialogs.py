@@ -14,6 +14,7 @@ from ..organizer import MovieFile, episode_order, is_generic_title, new_base_nam
 from ..parser import safe_filename
 from ..tmdb import MovieMatch, TMDbClient
 from . import theme
+from .icons import set_icon
 from .widgets import logo_pixmap
 from .workers import CallWorker, PosterLoader, start_thread
 
@@ -72,7 +73,8 @@ class SettingsDialog(QDialog):
         self.key_edit.setPlaceholderText("Incolla qui la chiave…")
         self.key_edit.setEchoMode(QLineEdit.EchoMode.Password)
         row.addWidget(self.key_edit, 1)
-        self.show_btn = QPushButton("👁")
+        self.show_btn = QPushButton("")
+        set_icon(self.show_btn, "eye", theme.TEXT, size=18)
         self.show_btn.setObjectName("iconButton")
         self.show_btn.setCheckable(True)
         self.show_btn.setToolTip("Mostra/nascondi")
@@ -95,7 +97,8 @@ class SettingsDialog(QDialog):
             note.setObjectName("muted")
             note.setWordWrap(True)
             lay.addWidget(note)
-            backups_btn = QPushButton("🗂  Ripristina una copia di sicurezza…")
+            backups_btn = QPushButton("Ripristina una copia di sicurezza…")
+            set_icon(backups_btn, "undo", theme.TEXT)
             backups_btn.setObjectName("ghostButton")
 
             def open_backups() -> None:
@@ -194,8 +197,9 @@ class ManualSearchDialog(QDialog):
         group = QButtonGroup(self)
         group.setExclusive(True)
         self.media_btns: dict[str, QPushButton] = {}
-        for key, label in (("movie", "🎬  Film"), ("tv", "📺  Serie TV")):
+        for key, label in (("movie", "Film"), ("tv", "Serie TV")):
             b = QPushButton(label, objectName="segment", checkable=True)
+            set_icon(b, "film" if key == "movie" else "tv", theme.MUTED, theme.GOLD)
             b.setCursor(Qt.CursorShape.PointingHandCursor)
             b.clicked.connect(lambda _c=False, k=key: self._set_media(k))
             group.addButton(b)
@@ -271,7 +275,8 @@ class ManualSearchDialog(QDialog):
         self.clear_btn.setObjectName("ghostButton")
         self.clear_btn.clicked.connect(self._clear)
         buttons.addWidget(self.clear_btn)
-        self.back_btn = QPushButton("← Indietro")
+        self.back_btn = QPushButton("Indietro")
+        set_icon(self.back_btn, "left", theme.TEXT)
         self.back_btn.setObjectName("ghostButton")
         self.back_btn.clicked.connect(self._back)
         buttons.addWidget(self.back_btn)
@@ -615,7 +620,8 @@ class GenreDialog(QDialog):
         # --- pulsanti
         buttons = QHBoxLayout()
         if any(m.manual_genre for m in movies) and any(m.match for m in movies):
-            reset = QPushButton("↺  Usa il genere di TMDb", objectName="ghostButton")
+            reset = QPushButton("Usa il genere di TMDb", objectName="ghostButton")
+            set_icon(reset, "undo", theme.TEXT)
             reset.clicked.connect(self._reset)
             buttons.addWidget(reset)
         buttons.addStretch(1)

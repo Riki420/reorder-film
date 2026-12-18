@@ -7,6 +7,8 @@ from PySide6.QtWidgets import QInputDialog, QLineEdit, QMenu, QMessageBox
 
 from .. import APP_NAME
 from ..organizer import MovieFile
+from . import theme
+from .icons import icon
 from .my_lists import FAVORITES, ListEntry, MyListsDialog, list_entries
 
 
@@ -132,7 +134,7 @@ class ListsMixin:
         """«Le mie liste»: tutte le liste, ognuna con le sue locandine."""
         if not self._lists_ready():
             QMessageBox.information(self, APP_NAME, "Le liste si salvano nell'archivio sull'hard disk: "
-                                                    "scegli la cartella dei film e premi ANALIZZA.")
+                                                    "scegli la cartella dei film e premi «Analizza».")
             return
         MyListsDialog(self.list_entries, self.model.poster_pixmap, self.loader, self.open_list,
                       lambda: self.new_list([]), self.rename_list, self.delete_list, self).exec()
@@ -151,9 +153,10 @@ class ListsMixin:
     def _add_list_actions(self, menu: QMenu, movies: list[MovieFile]) -> None:
         """♥ Preferiti e il sottomenu delle liste, per il tasto destro e la scheda."""
         fav = all(self.in_list(FAVORITES, m) for m in movies)
-        menu.addAction("💔  Togli dai Preferiti" if fav else "♥  Aggiungi ai Preferiti",
+        menu.addAction(icon("heart-fill" if fav else "heart", "#ff4d63" if fav else theme.TEXT),
+                       "Togli dai Preferiti" if fav else "Aggiungi ai Preferiti",
                        lambda: self.toggle_favorite(movies))
-        sub = menu.addMenu("📋  Liste")
+        sub = menu.addMenu(icon("list", theme.TEXT), "Liste")
         for name in self.lists:
             if name == FAVORITES:
                 continue
@@ -164,8 +167,8 @@ class ListsMixin:
             act.triggered.connect(lambda _c=False, n=name, i=inside: self.set_in_list(n, movies, not i))
         if len(self.lists) > 1:
             sub.addSeparator()
-        sub.addAction("➕  Nuova lista…", lambda: self.new_list(movies))
-        sub.addAction("📋  Le mie liste…", self.show_my_lists)
+        sub.addAction(icon("plus", theme.TEXT), "Nuova lista…", lambda: self.new_list(movies))
+        sub.addAction(icon("list", theme.TEXT), "Le mie liste…", self.show_my_lists)
         if len(self.lists) > 1:
-            sub.addAction("✏  Rinomina una lista…", self.rename_list)
-            sub.addAction("🗑  Elimina una lista…", self.delete_list)
+            sub.addAction(icon("edit", theme.TEXT), "Rinomina una lista…", self.rename_list)
+            sub.addAction(icon("trash", theme.TEXT), "Elimina una lista…", self.delete_list)

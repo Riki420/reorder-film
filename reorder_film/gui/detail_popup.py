@@ -8,6 +8,7 @@ from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import QFrame, QGraphicsDropShadowEffect, QPushButton, QVBoxLayout, QWidget
 
 from . import theme
+from .icons import set_icon
 
 CARD_W = 820       # larghezza massima della scheda
 MARGIN = 36        # spazio minimo attorno alla scheda
@@ -34,11 +35,14 @@ class DetailPopup(QWidget):
         lay.addWidget(content)
         self.content = content
 
-        self.close_btn = QPushButton("✕", self.card, objectName="popupClose")
+        self.close_btn = QPushButton("", self.card, objectName="popupClose")
+        set_icon(self.close_btn, "x", theme.TEXT, size=18)
         self.close_btn.setToolTip("Chiudi (Esc)")
-        self.prev_btn = QPushButton("‹", self, objectName="popupNav")
+        self.prev_btn = QPushButton("", self, objectName="popupNav")
+        set_icon(self.prev_btn, "left", theme.TEXT, size=26)
         self.prev_btn.setToolTip("Titolo precedente (←)")
-        self.next_btn = QPushButton("›", self, objectName="popupNav")
+        self.next_btn = QPushButton("", self, objectName="popupNav")
+        set_icon(self.next_btn, "right", theme.TEXT, size=26)
         self.next_btn.setToolTip("Titolo successivo (→)")
         for b in (self.close_btn, self.prev_btn, self.next_btn):
             b.setCursor(Qt.CursorShape.PointingHandCursor)

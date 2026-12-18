@@ -180,7 +180,7 @@ class EmptyState(QWidget):
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
         self.title = "Si spengono le luci…"
-        self.subtitle = "Scegli la cartella dei tuoi film e premi ANALIZZA"
+        self.subtitle = "Scegli la cartella dei tuoi film e premi «Analizza»"
 
     def set_text(self, title: str, subtitle: str) -> None:
         self.title, self.subtitle = title, subtitle
@@ -224,7 +224,6 @@ class PosterDelegate(QStyledItemDelegate):
     POSTER_H = 240
     CARD_H = POSTER_H + 62
 
-    play_requested = Signal(object)  # MovieFile
     open_requested = Signal(object)  # MovieFile: clic sulla locandina, apre la scheda
 
     def sizeHint(self, _option, _index) -> QSize:  # noqa: N802
@@ -235,21 +234,10 @@ class PosterDelegate(QStyledItemDelegate):
         rect = QRectF(item_rect).adjusted(8, 8, -8, -8)
         return QRectF(rect.right() - 34, rect.y() + 4, 30, 30)
 
-    @classmethod
-    def play_rect(cls, item_rect: QRect) -> QRectF:
-        rect = QRectF(item_rect).adjusted(8, 8, -8, -8)
-        center = QPointF(rect.center().x(), rect.y() + cls.POSTER_H / 2 - 6)
-        return QRectF(center.x() - 28, center.y() - 28, 56, 56)
-
     def editorEvent(self, event, model, option, index) -> bool:  # noqa: N802
         from PySide6.QtCore import QEvent
 
         if event.type() == QEvent.Type.MouseButtonRelease and event.button() == Qt.MouseButton.LeftButton:
-            if self.play_rect(option.rect).contains(event.position()):
-                movie = index.data(MOVIE_ROLE)
-                if movie is not None:
-                    self.play_requested.emit(movie)
-                    return True
             if self.check_rect(option.rect).contains(event.position()):
                 state = index.data(Qt.ItemDataRole.CheckStateRole)
                 new = Qt.CheckState.Unchecked if state == Qt.CheckState.Checked else Qt.CheckState.Checked
@@ -393,21 +381,6 @@ class PosterDelegate(QStyledItemDelegate):
                 p.drawRoundedRect(warn, 6, 6)
                 p.setPen(c("#1a1204"))
                 p.drawText(warn, Qt.AlignmentFlag.AlignCenter, text)
-
-        # pulsante ▶ al passaggio del mouse
-        if hover:
-            pr = self.play_rect(option.rect)
-            p.setPen(QPen(c("#ffffff", 230), 2))
-            p.setBrush(c(theme.RED, 225))
-            p.drawEllipse(pr)
-            tri = QPolygonF([
-                QPointF(pr.center().x() - 8, pr.center().y() - 12),
-                QPointF(pr.center().x() - 8, pr.center().y() + 12),
-                QPointF(pr.center().x() + 13, pr.center().y()),
-            ])
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(c("#ffffff"))
-            p.drawPolygon(tri)
 
         # stato: completato / in ricerca
         if movie.status == "Fatto":
@@ -576,10 +549,10 @@ class BackdropHeader(QWidget):
         self._backdrop = QPixmap()
         self._scaled: QPixmap | None = None
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(20, 20, 20, 4)
+        lay.setContentsMargins(32, 28, 32, 8)
         lay.addStretch(1)
         row = QHBoxLayout()
-        row.setSpacing(16)
+        row.setSpacing(26)
         self.poster = QLabel()
         self.poster.setFixedSize(poster_size)
         self.poster.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -591,7 +564,7 @@ class BackdropHeader(QWidget):
         self.kicker.setStyleSheet(f"color: {theme.GOLD};")
         info.addWidget(self.kicker)
         self.title = QLabel("", objectName="detailTitle")
-        self.title.setFont(theme.display_font(30))
+        self.title.setFont(theme.display_font(34))
         self.title.setWordWrap(True)
         info.addWidget(self.title)
         self.meta = QLabel("", objectName="muted")
@@ -601,6 +574,10 @@ class BackdropHeader(QWidget):
         self.vote = QLabel("")
         self.vote.setTextFormat(Qt.TextFormat.RichText)
         info.addWidget(self.vote)
+        info.addSpacing(8)
+        self.actions = QHBoxLayout()  # i pulsanti principali, accanto alla locandina
+        self.actions.setSpacing(8)
+        info.addLayout(self.actions)
         row.addLayout(info, 1)
         lay.addLayout(row)
 

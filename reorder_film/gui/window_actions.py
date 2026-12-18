@@ -16,6 +16,7 @@ from ..parser import parse_episode
 from . import theme
 from .dialogs import DEFAULT_GENRES, GenreDialog, ManualSearchDialog
 from .helpers import expand_series, human_size, trailer_url
+from .icons import icon
 from .series_dialog import SeriesDialog
 from .tonight import TonightDialog, candidates
 from .workers import AnalyzeWorker
@@ -263,7 +264,7 @@ class ActionsMixin:
             QMessageBox.warning(
                 self, APP_NAME,
                 f"Non trovo più il file:\n{movie.path}\n\nForse è stato spostato o rinominato da fuori. "
-                "Premi ANALIZZA per aggiornare l'elenco.",
+                "Premi «Analizza» per aggiornare l'elenco.",
             )
             return
         # doppio clic sul ▶ = due richieste ravvicinate: il film si apre una volta sola
@@ -314,29 +315,29 @@ class ActionsMixin:
         chosen = self._selected_movies()
         if movie not in chosen:
             chosen = [movie]
-        label = "🏷  Cambia genere…" if len(chosen) == 1 else f"🏷  Cambia genere a {len(chosen)} film…"
+        label = "Cambia genere…" if len(chosen) == 1 else f"Cambia genere a {len(chosen)} titoli…"
         if len(chosen) == 1 and not movie.match:
-            label = "✍  Lo conosco: titolo e genere a mano…"
+            label = "Lo conosco: titolo e genere a mano…"
+        # il film si avvia solo dalla scheda: qui la si apre
+        menu.addAction(icon("info", theme.TEXT), "Apri la scheda", lambda: self.open_detail(movie))
         if movie.series_rep and self.proxy.cards:
-            menu.addAction("📺  Stagioni ed episodi…", lambda: self.open_series(movie))
-        else:
-            menu.addAction("▶  Guarda il film" if movie.kind == "film" else "▶  Guarda l'episodio",
-                           lambda: self.play(movie))
+            menu.addAction(icon("tv", theme.TEXT), "Stagioni ed episodi…", lambda: self.open_series(movie))
         if movie.match or movie.manual_title:
-            menu.addAction("🎬  Trailer", lambda: self.open_trailer(movie))
+            menu.addAction(icon("play-circle", theme.TEXT), "Trailer", lambda: self.open_trailer(movie))
         menu.addSeparator()
         self._add_list_actions(menu, chosen)
         menu.addSeparator()
-        menu.addAction(label, lambda: self.edit_genre(chosen))
-        menu.addAction("🔎  Cerca la serie giusta…" if movie.kind == "episode" else "🔎  Cerca il film o la serie giusta…",
+        menu.addAction(icon("tag", theme.TEXT), label, lambda: self.edit_genre(chosen))
+        menu.addAction(icon("search", theme.TEXT),
+                       "Cerca la serie giusta…" if movie.kind == "episode" else "Cerca il film o la serie giusta…",
                        lambda: self.manual_search(movie))
         menu.addAction("Escludi dall'operazione" if movie.selected else "Includi nell'operazione",
                        lambda: self.proxy.setData(self.proxy.index(idx.row(), 0),
                                                   Qt.CheckState.Unchecked if movie.selected else Qt.CheckState.Checked,
                                                   Qt.ItemDataRole.CheckStateRole))
         menu.addSeparator()
-        menu.addAction("📂  Mostra nella cartella", lambda: self._reveal(movie))
-        menu.addAction("🗑  Elimina file…", lambda: self.delete_movie(movie))
+        menu.addAction(icon("folder", theme.TEXT), "Mostra nella cartella", lambda: self._reveal(movie))
+        menu.addAction(icon("trash", "#e05a6b"), "Elimina file…", lambda: self.delete_movie(movie))
         menu.exec(view.viewport().mapToGlobal(pos))
 
     def open_trailer(self, movie: MovieFile | None) -> None:

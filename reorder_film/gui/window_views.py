@@ -15,6 +15,7 @@ from ..videoinfo import QUALITIES
 from . import theme
 from .helpers import disk_space, film_key
 from .home import build_sections, saga_ids as home_saga_ids
+from .icons import spaced
 from .widgets import MOVIE_ROLE
 from .workers import AnalyzeWorker
 
@@ -93,7 +94,7 @@ class ViewsMixin:
     def _set_busy(self, busy: bool, text: str = "") -> None:
         self.busy = busy
         self.analyze_btn.setEnabled(not busy or isinstance(self.worker, AnalyzeWorker))
-        self.analyze_btn.setText("STOP" if busy and isinstance(self.worker, AnalyzeWorker) else "ANALIZZA")
+        spaced(self.analyze_btn, "Interrompi" if busy and isinstance(self.worker, AnalyzeWorker) else "Analizza")
         self.path_edit.setEnabled(not busy)
         for cb in (self.opt_rename, self.opt_organize):
             cb.setEnabled(not busy)
