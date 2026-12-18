@@ -194,6 +194,18 @@ QToolButton#posterThumb, QToolButton#posterThumbCurrent {{
 QToolButton#posterThumb:hover {{ border-color: {GOLD}; color: {GOLD}; }}
 QToolButton#posterThumbCurrent {{ border-color: {GOLD_DARK}; color: {GOLD}; }}
 QLabel#detailTitle {{ color: {TEXT}; }}
+QFrame#detailPanelPopup {{ background: transparent; border: none; }}
+QFrame#detailPanelPopup QScrollArea {{ background: transparent; border: none; border-radius: 18px; }}
+QPushButton#popupClose {{
+    background: rgba(10, 10, 14, 170); color: {TEXT}; border: 1px solid {BORDER}; border-radius: 19px;
+    font-size: 16px; padding: 0;
+}}
+QPushButton#popupClose:hover {{ border-color: {GOLD}; color: {GOLD}; }}
+QPushButton#popupNav {{
+    background: rgba(19, 19, 25, 200); color: {TEXT}; border: 1px solid {BORDER}; border-radius: 14px;
+    font-size: 34px; padding: 0 0 6px 0;
+}}
+QPushButton#popupNav:hover {{ border-color: {GOLD}; color: {GOLD}; }}
 
 QProgressBar {{
     background: {SURFACE_2}; border: none; border-radius: 2px; max-height: 4px; min-height: 4px;

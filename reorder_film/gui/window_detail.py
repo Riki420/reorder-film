@@ -10,7 +10,7 @@ from ..organizer import MovieFile, split_part
 from . import theme
 from .detail_widgets import info_chip, link_chip
 from .helpers import BACKDROP_SIZE, breakable, human_size, rounded, series_html, similar_link, trailer_label
-from .model import SIZE
+from .model import MOVIE_ROLE, SIZE
 
 
 class DetailMixin:
@@ -127,13 +127,62 @@ class DetailMixin:
             tv.image_loaded(key, self._backdrops[key])
 
     def _refresh_strips(self) -> None:
-        if self._thumbs_wanted is not None:
-            movie = self._current_movie()
-            self._show_saga(movie)
-            self._show_similar(movie)
+        self._show_saga(self._detail_movie)
+        self._show_similar(self._detail_movie)
+
+    # ------------------------------------------------------------ il pop-up
+    def open_detail(self, movie: MovieFile | None) -> None:
+        """La scheda del titolo, a pop-up sopra la collezione."""
+        if movie is None:
+            return
+        if movie is not self._current_movie():
+            self._go_to_movie(movie)
+        self._show_detail(movie)
+        self._update_detail_nav()
+        self.detail_popup.open()
+
+    def close_detail(self) -> None:
+        self.detail_popup.hide()
+        view = self.home if self._in_home() else self._current_view()
+        view.setFocus()
+
+    def detail_open(self) -> bool:
+        return self.detail_popup.isVisible()
+
+    def _nav_view(self):
+        """La vista (o la riga della Home) in cui si scorre con ← →, e l'indice attuale."""
+        if self._in_home():
+            for view in self.home._carousels:
+                idx = view.currentIndex()
+                if idx.isValid():
+                    return view, idx
+            return None, None
+        view = self._current_view()
+        return view, view.currentIndex()
+
+    def _update_detail_nav(self) -> None:
+        view, idx = self._nav_view()
+        if view is None or not idx.isValid():
+            self.detail_popup.set_nav(False, False)
+            return
+        rows = view.model().rowCount()
+        self.detail_popup.set_nav(idx.row() > 0, idx.row() < rows - 1)
+
+    def _detail_step(self, d: int) -> None:
+        view, idx = self._nav_view()
+        if view is None or not idx.isValid():
+            return
+        target = view.model().index(idx.row() + d, 0)
+        if not target.isValid():
+            return
+        view.setCurrentIndex(target)  # aggiorna la scheda (currentChanged)
+        view.scrollTo(target)
+        self._show_detail(target.data(MOVIE_ROLE))
+        self._update_detail_nav()
 
     def _show_detail(self, movie: MovieFile | None) -> None:
         has = movie is not None
+        self._detail_movie = movie
         self._thumbs_wanted.clear()
         for w in (self.d_play, self.d_search, self.d_fav, self.d_lists, self.d_open, self.d_genre, self.d_chips,
                   self.d_tags, self.d_file_title, self.d_file, self.d_target, self.d_tools_title):
@@ -141,6 +190,8 @@ class DetailMixin:
         self.d_trailer.setVisible(has and bool(movie.match or movie.manual_title))
         self._show_duplicates(movie)
         if not has:
+            if getattr(self, "detail_popup", None) is not None and self.detail_popup.isVisible():
+                self.detail_popup.hide()  # il titolo non c'è più (nuova analisi, eliminato…)
             self.d_poster.setPixmap(QPixmap())
             self.d_poster.setText("🎞")
             self.d_poster.setStyleSheet(

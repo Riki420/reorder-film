@@ -395,3 +395,64 @@ def test_scheda_laterale(window):
     assert not window.d_series.isHidden() and window.d_kicker.text() == "SERIE TV"
     window._show_detail(None)
     assert window.d_play.isHidden() and window.d_title.text() == "Nessun titolo selezionato"
+
+
+def test_scheda_a_popup(window, monkeypatch):
+    from PySide6.QtCore import QEvent, QPointF, Qt
+    from PySide6.QtGui import QKeyEvent, QMouseEvent
+    window.resize(1400, 900)
+    window.show()
+    window._set_view("grid")
+    played = []
+    monkeypatch.setattr(type(window), "_activate", lambda self, m: played.append(m.display_title()))
+    popup = window.detail_popup
+    # clic semplice su una locandina: si apre la scheda di quel titolo
+    index = window.proxy.index(0, 0)
+    window.grid.setCurrentIndex(index)
+    rect = window.grid.visualRect(index)
+    delegate = window.grid.itemDelegate()
+    opt = QtWidgets.QStyleOptionViewItem()
+    opt.rect = rect
+    center = QPointF(rect.center().x(), rect.bottom() - 20)   # sul titolo, non su ▶ né sulla spunta
+    release = QMouseEvent(QEvent.Type.MouseButtonRelease, center, center, Qt.MouseButton.LeftButton,
+                          Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier)
+    delegate.editorEvent(release, window.proxy, opt, index)
+    assert popup.isVisible() and window._detail_movie is window._movie_at(index)
+    first = window._detail_movie
+    assert window.d_title.text() == first.display_title()
+    # con Ctrl il clic seleziona soltanto
+    popup.hide()
+    ctrl = QMouseEvent(QEvent.Type.MouseButtonRelease, center, center, Qt.MouseButton.LeftButton,
+                       Qt.MouseButton.NoButton, Qt.KeyboardModifier.ControlModifier)
+    delegate.editorEvent(ctrl, window.proxy, opt, index)
+    assert not popup.isVisible()
+
+    def key(k):
+        popup.keyPressEvent(QKeyEvent(QEvent.Type.KeyPress, k, Qt.KeyboardModifier.NoModifier))
+
+    window.open_detail(first)
+    assert popup.isVisible() and not popup.prev_btn.isVisible() and popup.next_btn.isVisible()
+    key(Qt.Key.Key_Right)                       # → il titolo dopo
+    assert window._detail_movie is not first
+    assert window._detail_movie is window._movie_at(window.grid.currentIndex())
+    key(Qt.Key.Key_Left)
+    assert window._detail_movie is first
+    key(Qt.Key.Key_Return)                      # Invio: guarda
+    assert played == [first.display_title()]
+    # le azioni della scheda valgono per il titolo mostrato, anche se ne sono selezionati altri
+    window.grid.selectAll()
+    window.d_fav.click()
+    assert window.in_list("Preferiti", first)
+    assert {m.display_title() for m in window.model.movies if window.in_list("Preferiti", m)} == {first.display_title()}
+    # un clic fuori o Esc chiude
+    outside = QPointF(5, 5)
+    popup.mousePressEvent(QMouseEvent(QEvent.Type.MouseButtonPress, outside, outside, Qt.MouseButton.LeftButton,
+                                      Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier))
+    assert not popup.isVisible()
+    window.open_detail(first)
+    key(Qt.Key.Key_Escape)
+    assert not popup.isVisible()
+    # entrando in modalità TV la scheda si chiude
+    window.open_detail(first)
+    window.enter_tv()
+    assert not popup.isVisible()

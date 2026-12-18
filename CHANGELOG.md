@@ -7,6 +7,16 @@ Le versioni seguono lo schema `MAGGIORE.MINORE.CORREZIONE`:
 
 Ogni versione ha il suo exe nella pagina **Releases** del repository GitHub.
 
+## 3.9.0 — 18 dicembre 2026
+
+### 🪟 La scheda diventa un pop-up
+- Niente più barra laterale: le locandine usano tutta la larghezza della finestra.
+- **Un clic sulla locandina** apre la scheda a pop-up, più grande, sopra la collezione scurita. Nell'Elenco si apre con doppio clic o Invio.
+- **▶** sulla locandina fa ancora partire subito il film; **Ctrl/Maiusc + clic** seleziona più titoli senza aprire la scheda.
+- Nella scheda: **← →** (o le frecce ai lati) per il titolo precedente o successivo, **Invio** per guardare, **Esc** o un clic fuori per chiudere.
+- I pulsanti della scheda (Preferito, Liste, Cambia genere…) valgono per il titolo mostrato; per più titoli insieme c'è il tasto destro.
+- «Scheda» in «Cosa guardo stasera?» apre direttamente il pop-up.
+
 ## 3.8.0 — 18 dicembre 2026
 
 ### 🎞 Scheda del film e della serie rinnovata

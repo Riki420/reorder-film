@@ -22,7 +22,6 @@ from PySide6.QtWidgets import (
     QProgressBar,
     QPushButton,
     QScrollArea,
-    QSplitter,
     QStackedWidget,
     QTableView,
     QVBoxLayout,
@@ -32,6 +31,7 @@ from PySide6.QtWidgets import (
 from . import theme
 from .attribution import TmdbBadge
 from .home import HomeView
+from .detail_popup import DetailPopup
 from .detail_widgets import FlowBox, PosterStrip
 from .widgets import BackdropHeader, EmptyState, FilmStripHeader, PosterDelegate, StatCard
 
@@ -274,10 +274,7 @@ class UiMixin:
         bl.addLayout(tools)
         bl.addLayout(filters)
 
-        # --- area centrale: viste + dettaglio
-        splitter = QSplitter(Qt.Orientation.Horizontal)
-        splitter.setHandleWidth(1)
-        splitter.setStyleSheet(f"QSplitter::handle {{ background: {theme.BORDER}; }}")
+        # --- area centrale: le viste (la scheda si apre a pop-up sopra)
         self.stack = QStackedWidget()
         self.empty = EmptyState()
         self.stack.addWidget(self.empty)
@@ -292,6 +289,7 @@ class UiMixin:
         self.grid.setMouseTracking(True)
         delegate = PosterDelegate(self.grid)
         delegate.play_requested.connect(self._activate)
+        delegate.open_requested.connect(self.open_detail)
         self.grid.setItemDelegate(delegate)
         self.grid.setModel(self.proxy)
         self.grid.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
@@ -324,31 +322,27 @@ class UiMixin:
         hh.resizeSection(2, 300)
         hh.resizeSection(4, 120)
         self.stack.addWidget(self.table)
-        splitter.addWidget(self.stack)
 
         for view in (self.grid, self.table):
             view.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
             view.customContextMenuRequested.connect(lambda pos, v=view: self._context_menu(v, pos))
-            # "activated" = doppio clic oppure Invio sul film
-            view.activated.connect(lambda idx: self._activate(self._movie_at(idx)))
+            # "activated" = doppio clic oppure Invio: apre la scheda
+            view.activated.connect(lambda idx: self.open_detail(self._movie_at(idx)))
             view.selectionModel().currentChanged.connect(lambda cur, _prev: self._show_detail(self._movie_at(cur)))
 
         # Home: una riga di locandine per categoria
         self.home = HomeView()
         self.home.current_changed.connect(self._show_detail)
-        self.home.activated.connect(self._activate)
+        self.home.activated.connect(self.open_detail)
+        self.home.open_requested.connect(self.open_detail)
         self.home.play_requested.connect(self._activate)
         self.home.see_all.connect(self._see_all)
         self.home.context_menu.connect(self._context_menu)
         self.stack.addWidget(self.home)
         self._home_dirty = True
 
+        bl.addWidget(self.stack, 1)
         self.detail = self._build_detail()
-        splitter.addWidget(self.detail)
-        splitter.setStretchFactor(0, 1)
-        splitter.setStretchFactor(1, 0)
-        splitter.setSizes([1000, 340])
-        bl.addWidget(splitter, 1)
 
         # --- barra azioni
         bar = self.action_bar = QFrame(objectName="actionBar")
@@ -408,9 +402,7 @@ class UiMixin:
                   context=Qt.ShortcutContext.WidgetWithChildrenShortcut)
 
     def _build_detail(self) -> QWidget:
-        panel = QFrame(objectName="detailPanel")
-        panel.setMinimumWidth(320)
-        panel.setMaximumWidth(440)
+        panel = QFrame(objectName="detailPanelPopup")
         outer = QVBoxLayout(panel)
         outer.setContentsMargins(0, 0, 0, 0)
         scroll = QScrollArea()
@@ -424,7 +416,7 @@ class UiMixin:
         top.setContentsMargins(0, 0, 0, 0)
         top.setSpacing(0)
         # in alto l'immagine di scena (da TMDb) sfumata; sopra, locandina, titolo e dati
-        self.d_header = BackdropHeader(QSize(120, 180), 300)
+        self.d_header = BackdropHeader(QSize(160, 240), 380)
         top.addWidget(self.d_header)
         self.d_poster = self.d_header.poster
         self.d_poster.setStyleSheet(f"background: {theme.SURFACE_2}; border-radius: 10px; color: {theme.MUTED};")
@@ -440,7 +432,7 @@ class UiMixin:
         body = QWidget()
         top.addWidget(body, 1)
         lay = QVBoxLayout(body)
-        lay.setContentsMargins(20, 10, 20, 20)
+        lay.setContentsMargins(28, 12, 28, 28)
         lay.setSpacing(10)
 
         def section(text: str) -> QLabel:
@@ -461,21 +453,21 @@ class UiMixin:
         self.d_play = QPushButton("▶   GUARDA IL FILM", objectName="playButton")
         self.d_play.setCursor(Qt.CursorShape.PointingHandCursor)
         self.d_play.setToolTip("Apre il film con il tuo lettore video predefinito (doppio clic o Invio)")
-        self.d_play.clicked.connect(lambda: self._activate(self._current_movie()))
+        self.d_play.clicked.connect(lambda: self._activate(self._detail_movie))
         lay.addWidget(self.d_play)
         actions = QHBoxLayout()
         actions.setSpacing(8)
         self.d_trailer = QPushButton("🎬  Trailer", objectName="goldButton")
         self.d_trailer.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.d_trailer.clicked.connect(lambda: self.open_trailer(self._current_movie()))
+        self.d_trailer.clicked.connect(lambda: self.open_trailer(self._detail_movie))
         self.d_fav = QPushButton("♡", objectName="roundButton")
         self.d_fav.setFixedWidth(50)
         self.d_fav.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.d_fav.clicked.connect(lambda: self.toggle_favorite(self._selected_movies()))
+        self.d_fav.clicked.connect(lambda: self.toggle_favorite([self._detail_movie]))
         self.d_lists = QPushButton("📋 ▾", objectName="roundButton")
         self.d_lists.setMinimumWidth(64)
         self.d_lists.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.d_lists.clicked.connect(lambda: self._lists_menu_at(self.d_lists))
+        self.d_lists.clicked.connect(lambda: self._lists_menu_at(self.d_lists, [self._detail_movie]))
         actions.addWidget(self.d_trailer, 1)
         actions.addWidget(self.d_fav)
         actions.addWidget(self.d_lists)
@@ -532,11 +524,11 @@ class UiMixin:
         # strumenti per correggere, più discreti
         self.d_tools_title = section("SISTEMA")
         self.d_genre = QPushButton("🏷  Cambia genere…", objectName="toolButton")
-        self.d_genre.clicked.connect(lambda: self.edit_genre(self._selected_movies()))
+        self.d_genre.clicked.connect(lambda: self.edit_genre([self._detail_movie]))
         self.d_search = QPushButton("🔎  Non è questo film? Cerca…", objectName="toolButton")
-        self.d_search.clicked.connect(lambda: self.manual_search(self._current_movie()))
+        self.d_search.clicked.connect(lambda: self.manual_search(self._detail_movie))
         self.d_open = QPushButton("📂  Mostra nella cartella", objectName="toolButton")
-        self.d_open.clicked.connect(lambda: self._reveal(self._current_movie()))
+        self.d_open.clicked.connect(lambda: self._reveal(self._detail_movie))
         for b in (self.d_genre, self.d_search, self.d_open):
             b.setCursor(Qt.CursorShape.PointingHandCursor)
             lay.addWidget(b)
@@ -554,8 +546,13 @@ class UiMixin:
             f"QPushButton {{ color: {theme.RED}; border: 1px solid {theme.RED}; border-radius: 8px; padding: 9px; }}"
             f"QPushButton:hover {{ background: {theme.RED}; color: white; }}")
         self.d_delete.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.d_delete.clicked.connect(lambda: self.delete_movie(self._current_movie()))
+        self.d_delete.clicked.connect(lambda: self.delete_movie(self._detail_movie))
         lay.addWidget(self.d_delete)
         lay.addStretch(1)
+        self._detail_movie = None
         self._show_detail(None)
+        self.detail_popup = DetailPopup(panel, self.centralWidget())
+        self.detail_popup.closed.connect(self.close_detail)
+        self.detail_popup.step.connect(self._detail_step)
+        self.detail_popup.play.connect(lambda: self._activate(self._detail_movie))
         return panel

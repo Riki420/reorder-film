@@ -78,7 +78,7 @@ E:\
 - Nella Home e nelle Locandine una serie è **una sola scheda**, con l'etichetta blu «SERIE · 24 EP · 3 ST». Nell'Elenco ogni episodio ha la sua riga («📺 Breaking Bad · S01E02 · Senza ritorno»).
 - Filtri, ordinamenti e Home funzionano anche per le serie: genere, anno, «Ideata da» al posto della regia, qualità.
 - Nella scheda della serie: ideatori, trama, trailer, serie simili, e soprattutto **stagioni ed episodi**: «Stagione 1: 7/7 ✓ completa», «Stagione 2: 10/13 · mancano 4, 7, 12», «Stagione 3: nessun episodio (ne esistono 13)». Contano solo gli episodi già usciti.
-- **Doppio clic** (o ▶) sulla locandina di una serie apre la sua **scheda**: si sceglie la stagione e poi l'episodio da guardare (doppio clic o Invio). Ci sono tutti gli episodi della stagione: quelli che hai con ▶, durata e qualità, quelli che mancano in grigio, quelli non ancora usciti con la data. Si apre anche da «📺 Stagioni ed episodi» nella scheda laterale.
+- **▶** sulla locandina di una serie (o «📺 Stagioni ed episodi» nella sua scheda) apre stagioni ed episodi: si sceglie la stagione e poi l'episodio da guardare (doppio clic o Invio). Ci sono tutti gli episodi della stagione: quelli che hai con ▶, durata e qualità, quelli che mancano in grigio, quelli non ancora usciti con la data.
 - **Numerazione degli episodi**: nella scheda della serie si sceglie «Come TMDb» o «Italiana». Alcune serie in Italia sono uscite numerate diversamente: in «Mucca e Pollo», per esempio, TMDb conta anche i segmenti di «Io sono Donnola» (senza titolo italiano), quindi il 4x03 italiano per TMDb è l'E04. La numerazione italiana salta gli episodi senza titolo italiano. L'app la propone quando riconosce lo schema, e la scelta viene ricordata per la serie.
 - La spunta, il genere e la ricerca manuale di una scheda serie valgono per **tutti i suoi episodi**.
 
@@ -123,7 +123,7 @@ In alto a sinistra due schede separano le due anime dell'app:
 
 ## Sfogliare la collezione
 - **Home**, in stile Netflix: prima la riga **Aggiunti di recente**, poi un **decennio per riga** (Anni 2020, Anni 2010, …, dal più recente; dentro ogni riga i film vanno dal più vecchio al più nuovo) e, se ci sono, i film con **anno sconosciuto**. Ogni riga ha le frecce ‹ › e **Vedi tutti**, che apre le locandine già filtrate. La rotella scorre la pagina, Maiusc+rotella la riga. Cercare o scegliere un filtro dalla Home porta direttamente ai risultati.
-- Viste **Locandine** ed **Elenco**. A destra la **scheda** del titolo scelto:
+- Viste **Locandine** ed **Elenco**. **Un clic su una locandina** apre la **scheda** del titolo, a pop-up sopra la collezione (nell'Elenco: doppio clic o Invio). **▶** sulla locandina fa partire subito il film; **Ctrl/Maiusc + clic** seleziona più titoli senza aprire la scheda. Nella scheda **← →** (o le frecce ai lati) passano al titolo precedente o successivo, **Invio** fa partire il film, **Esc** o un clic fuori la chiudono. La scheda contiene:
   - in alto l'immagine di scena con la **locandina**, il titolo, l'anno e il **voto** (verde da 7 in su);
   - sotto, i dati del file come etichette: **qualità**, **durata**, **audio**, **sottotitoli** e **dimensione** (con l'avviso se manca l'audio italiano);
   - subito in vista **▶ Guarda** (per una serie **📺 Stagioni ed episodi**), **🎬 Trailer**, **♡ Preferito** e **📋 Liste**;
@@ -270,11 +270,11 @@ Struttura del codice:
 - `reorder_film/videoinfo.py`: qualità, durata e lingue dal file (MediaInfo);
 - `reorder_film/gui/`: interfaccia (PySide6):
   - `main_window.py`: la finestra principale, che unisce le parti seguenti, ognuna nel suo file;
-  - `window_ui.py`: costruzione di barre, viste e scheda laterale;
+  - `window_ui.py`: costruzione di barre, viste e scheda;
   - `window_views.py`: viste, Home, filtri, Cineportale/Riorganizza e statistiche;
   - `window_analysis.py`: analisi, «Ciak, si gira!», annulla e copie di sicurezza;
   - `window_actions.py`: azioni sui titoli (cerca, genere, serie, riproduci, elimina);
-  - `window_detail.py` e `detail_widgets.py`: scheda del titolo selezionato, sfondo di scena, saga e film simili;
+  - `window_detail.py`, `detail_widgets.py` e `detail_popup.py`: scheda a pop-up del titolo, sfondo di scena, saga e film simili;
   - `window_lists.py` e `my_lists.py`: Preferiti, liste personali e finestra «Le mie liste»;
   - `window_tv.py` e `tv_mode.py`: modalità TV a schermo intero;
   - `tonight.py`: «Cosa guardo stasera?»;

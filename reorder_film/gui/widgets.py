@@ -225,6 +225,7 @@ class PosterDelegate(QStyledItemDelegate):
     CARD_H = POSTER_H + 62
 
     play_requested = Signal(object)  # MovieFile
+    open_requested = Signal(object)  # MovieFile: clic sulla locandina, apre la scheda
 
     def sizeHint(self, _option, _index) -> QSize:  # noqa: N802
         return QSize(self.CARD_W + 16, self.CARD_H + 16)
@@ -262,6 +263,11 @@ class PosterDelegate(QStyledItemDelegate):
                 else:
                     model.setData(index, new, Qt.ItemDataRole.CheckStateRole)
                 return True
+            # clic semplice sulla locandina: la scheda (Ctrl/Maiusc servono a selezionarne più d'una)
+            mods = event.modifiers() & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier)
+            movie = index.data(MOVIE_ROLE)
+            if not mods and movie is not None and option.rect.contains(event.position().toPoint()):
+                self.open_requested.emit(movie)
         # Niente gestione predefinita: la spunta la disegniamo (e gestiamo) noi
         return False
 
@@ -585,11 +591,12 @@ class BackdropHeader(QWidget):
         self.kicker.setStyleSheet(f"color: {theme.GOLD};")
         info.addWidget(self.kicker)
         self.title = QLabel("", objectName="detailTitle")
-        self.title.setFont(theme.display_font(21))
+        self.title.setFont(theme.display_font(30))
         self.title.setWordWrap(True)
         info.addWidget(self.title)
         self.meta = QLabel("", objectName="muted")
         self.meta.setWordWrap(True)
+        self.meta.setStyleSheet("font-size: 14px;")
         info.addWidget(self.meta)
         self.vote = QLabel("")
         self.vote.setTextFormat(Qt.TextFormat.RichText)

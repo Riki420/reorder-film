@@ -103,7 +103,7 @@ class ActionsMixin:
         context = f"Proposte a caso tra {len(pool)} {noun}" + (f"  ·  {', '.join(active)}" if active else
                                                                  "  ·  scegli un genere o un decennio per restringere")
         TonightDialog(pool, context, self.model.poster_pixmap, self.loader, self._activate,
-                      self._go_to_movie, self).exec()
+                      self.open_detail, self).exec()
 
     def _load_episode_titles(self, group: list[MovieFile]) -> None:
         """Dopo aver scelto la serie a mano: saga/ideatori e titoli degli episodi."""
@@ -296,9 +296,9 @@ class ActionsMixin:
         )
         return menu
 
-    def _lists_menu_at(self, button) -> None:
+    def _lists_menu_at(self, button, movies: list[MovieFile] | None = None) -> None:
         """Il tasto «Liste» della scheda: lo stesso menu del tasto destro."""
-        movies = self._selected_movies()
+        movies = [m for m in (movies if movies is not None else self._selected_movies()) if m is not None]
         if not movies:
             return
         menu = self._styled_menu()

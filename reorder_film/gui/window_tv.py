@@ -22,6 +22,8 @@ class TvMixin:
     def enter_tv(self) -> None:
         if self.tv_view is not None:
             return
+        if self.detail_open():
+            self.close_detail()
         if not self.model.movies:
             QMessageBox.information(self, APP_NAME, "Apri prima la collezione: la modalità TV mostra i tuoi "
                                                     "film e le tue serie a schermo intero.")

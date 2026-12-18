@@ -149,6 +149,7 @@ class HomeView(QScrollArea):
     current_changed = Signal(object)    # MovieFile
     activated = Signal(object)          # MovieFile (doppio clic / Invio)
     play_requested = Signal(object)
+    open_requested = Signal(object)     # MovieFile: clic sulla locandina
     see_all = Signal(dict)
     context_menu = Signal(object, object)  # vista, posizione
 
@@ -177,6 +178,7 @@ class HomeView(QScrollArea):
             view = _Carousel(inner)
             delegate = PosterDelegate(view)
             delegate.play_requested.connect(self.play_requested)
+            delegate.open_requested.connect(self.open_requested)
             view.setItemDelegate(delegate)
             view.setModel(_RowProxy(model, sec.rows, view))
             view.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
