@@ -5,14 +5,16 @@ from __future__ import annotations
 from collections import OrderedDict
 
 from PySide6.QtCore import QSize, Qt
-from PySide6.QtGui import QKeySequence, QPixmap, QShortcut
+from PySide6.QtGui import QColor, QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QApplication,
     QButtonGroup,
     QCheckBox,
     QComboBox,
     QCompleter,
     QFrame,
+    QGraphicsDropShadowEffect,
     QGridLayout,
     QHBoxLayout,
     QHeaderView,
@@ -33,6 +35,7 @@ from .attribution import TmdbBadge
 from .home import HomeView
 from .detail_popup import DetailPopup
 from .icons import icon, set_icon
+from .toast import StatusLabel, Toast
 from .detail_widgets import PosterStrip
 from .widgets import BackdropHeader, EmptyState, FilmStripHeader, PosterDelegate, StatCard
 
@@ -51,11 +54,11 @@ class UiMixin:
         # --- intestazione: logo a sinistra, Cineportale / Riorganizza al centro, il resto a destra
         header = FilmStripHeader()
         hl = QGridLayout(header)
-        hl.setContentsMargins(24, 22, 24, 22)
+        hl.setContentsMargins(24, 12, 24, 12)
         hl.setHorizontalSpacing(12)
         hl.setColumnStretch(0, 1)
         hl.setColumnStretch(2, 1)
-        hl.setColumnMinimumWidth(0, 300)  # lo spazio del logo, disegnato dall'intestazione
+        hl.setColumnMinimumWidth(0, 280)  # lo spazio del logo, disegnato dall'intestazione
 
         mode_box = QFrame(objectName="segmentBox")
         ml = QHBoxLayout(mode_box)
@@ -104,12 +107,15 @@ class UiMixin:
         outer.addWidget(body, 1)
 
         # --- una riga sola: stato a sinistra; spazio sul disco, cartella e Analizza a destra
-        prog_row = QHBoxLayout()
+        # (nel Cineportale la riga si vede solo durante l'analisi: i messaggi arrivano a comparsa)
+        self.status_row = QWidget()
+        prog_row = QHBoxLayout(self.status_row)
+        prog_row.setContentsMargins(0, 0, 0, 0)
         prog_row.setSpacing(10)
         self.progress = QProgressBar()
         self.progress.setTextVisible(False)
         self.progress.setVisible(False)
-        self.progress_label = QLabel("", objectName="muted")
+        self.progress_label = StatusLabel("", objectName="muted")
         prog_row.addWidget(self.progress, 1)
         prog_row.addWidget(self.progress_label, 1)
         # spazio sul disco, cartella e Analizza: in Riorganizza (o finché non c'è una collezione)
@@ -139,7 +145,9 @@ class UiMixin:
         src.addWidget(self.path_edit)
         src.addWidget(self.analyze_btn)
         prog_row.addWidget(self.source_box)
-        bl.addLayout(prog_row)
+        bl.addWidget(self.status_row)
+        self.toast = Toast(central)
+        self.progress_label.changed.connect(self._status_changed)
 
         # --- statistiche
         stats = QHBoxLayout()
@@ -189,6 +197,18 @@ class UiMixin:
         self.search_edit.setClearButtonEnabled(True)
         self.search_edit.textChanged.connect(lambda _t: self._search_timer.start())
         tools.addWidget(self.search_edit, 1)
+        # i filtri attivi, come etichette con la ✕, e il pulsante che apre il pannello dei filtri
+        self.filter_chips = QWidget()
+        self.filter_chips_lay = QHBoxLayout(self.filter_chips)
+        self.filter_chips_lay.setContentsMargins(0, 0, 0, 0)
+        self.filter_chips_lay.setSpacing(6)
+        tools.addWidget(self.filter_chips)
+        self.filters_btn = QPushButton("Filtri", objectName="ghostButton", checkable=True)
+        set_icon(self.filters_btn, "sliders", theme.TEXT)
+        self.filters_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.filters_btn.setToolTip("Genere, regista, anni, qualità e stato")
+        self.filters_btn.clicked.connect(self._toggle_filters_panel)
+        tools.addWidget(self.filters_btn)
         self.tonight_btn = QPushButton("Cosa guardo stasera?", objectName="ghostButton")
         set_icon(self.tonight_btn, "dice", theme.TEXT)
         self.tonight_btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -202,9 +222,7 @@ class UiMixin:
         self.my_lists_btn.clicked.connect(self.show_my_lists)
         tools.addWidget(self.my_lists_btn)
 
-        # seconda riga: i filtri
-        filters = QHBoxLayout()
-        filters.setSpacing(10)
+        # i filtri: in un pannello che si apre dal pulsante «Filtri» (vedi _build_filters_panel)
         # Film / Serie TV si scelgono dalle schede: questi pulsanti tengono solo lo stato
         kind_group = QButtonGroup(self)
         kind_group.setExclusive(True)
@@ -221,7 +239,6 @@ class UiMixin:
         self.genre_combo.currentIndexChanged.connect(
             lambda _i: self.proxy.set_filters(genre=self.genre_combo.currentData() or "")
         )
-        filters.addWidget(self.genre_combo)
 
         # Registi: i più presenti in alto; si può anche scrivere per cercarne uno
         self.director_combo = QComboBox()
@@ -235,7 +252,6 @@ class UiMixin:
         self.director_combo.currentIndexChanged.connect(
             lambda _i: self.proxy.set_filters(director=self.director_combo.currentData() or "")
         )
-        filters.addWidget(self.director_combo)
 
         # Anno: i decenni, ognuno con i suoi anni subito sotto
         self.period_combo = QComboBox()
@@ -245,7 +261,6 @@ class UiMixin:
         self.period_combo.currentIndexChanged.connect(
             lambda _i: self.proxy.set_filters(period=self.period_combo.currentData() or "")
         )
-        filters.addWidget(self.period_combo)
 
         # Qualità letta dal file, più l'avviso sull'audio italiano
         self.quality_combo = QComboBox()
@@ -254,7 +269,6 @@ class UiMixin:
         self.quality_combo.currentIndexChanged.connect(
             lambda _i: self.proxy.set_filters(quality=self.quality_combo.currentData() or "")
         )
-        filters.addWidget(self.quality_combo)
 
         self.status_combo = QComboBox()
         self.status_combo.setMinimumWidth(170)
@@ -267,13 +281,10 @@ class UiMixin:
         self.status_combo.currentIndexChanged.connect(
             lambda _i: self.proxy.set_filters(status=self.status_combo.currentData())
         )
-        filters.addWidget(self.status_combo)
         self.reset_filters_btn = QPushButton("Azzera filtri", objectName="ghostButton")
         set_icon(self.reset_filters_btn, "x", theme.TEXT)
         self.reset_filters_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.reset_filters_btn.clicked.connect(self.reset_filters)
-        filters.addWidget(self.reset_filters_btn)
-        filters.addStretch(1)
 
         self.sort_combo = QComboBox()
         self.sort_combo.setMinimumWidth(210)
@@ -289,7 +300,7 @@ class UiMixin:
         # niente menu «Ordina»: Film e Serie TV in ordine alfabetico, «Vedi tutti» sceglie da sé
 
         bl.addLayout(tools)
-        bl.addLayout(filters)
+        self._build_filters_panel(central)
 
         # --- area centrale: le viste (la scheda si apre a pop-up sopra)
         self.stack = QStackedWidget()
@@ -425,6 +436,40 @@ class UiMixin:
                   context=Qt.ShortcutContext.WidgetWithChildrenShortcut)
         QShortcut(QKeySequence(Qt.Key.Key_Space), self.table, activated=self._toggle_current,
                   context=Qt.ShortcutContext.WidgetWithChildrenShortcut)
+
+    def _build_filters_panel(self, parent: QWidget) -> None:
+        """Il pannello dei filtri, sopra la collezione, sotto il pulsante «Filtri»."""
+        panel = self.filters_panel = QFrame(parent, objectName="filtersPanel")
+        shadow = QGraphicsDropShadowEffect(panel)
+        shadow.setBlurRadius(40)
+        shadow.setOffset(0, 10)
+        shadow.setColor(QColor(0, 0, 0, 180))
+        panel.setGraphicsEffect(shadow)
+        grid = QGridLayout(panel)
+        grid.setContentsMargins(20, 18, 20, 18)
+        grid.setHorizontalSpacing(14)
+        grid.setVerticalSpacing(10)
+        title = QLabel("FILTRI", objectName="sectionTitle")
+        grid.addWidget(title, 0, 0, 1, 2)
+        for row, (label, combo) in enumerate((("Genere", self.genre_combo), ("Regista", self.director_combo),
+                                              ("Anni", self.period_combo), ("Qualità", self.quality_combo),
+                                              ("Stato", self.status_combo)), start=1):
+            key = QLabel(label, objectName="factKey")
+            grid.addWidget(key, row, 0)
+            combo.setMinimumWidth(260)
+            grid.addWidget(combo, row, 1)
+            combo.currentIndexChanged.connect(lambda _i: self._update_filter_chips())
+        buttons = QHBoxLayout()
+        buttons.addWidget(self.reset_filters_btn)
+        buttons.addStretch(1)
+        done = QPushButton("Fatto", objectName="goldButton")
+        done.setCursor(Qt.CursorShape.PointingHandCursor)
+        done.clicked.connect(self._close_filters_panel)
+        buttons.addWidget(done)
+        grid.addLayout(buttons, 6, 0, 1, 2)
+        panel.adjustSize()
+        panel.hide()
+        QApplication.instance().installEventFilter(self)
 
     def _build_detail(self) -> QWidget:
         panel = QFrame(objectName="detailPanelPopup")

@@ -17,6 +17,7 @@ from ..tmdb import TMDbClient
 from .attribution import AboutDialog
 from .dialogs import SettingsDialog
 from .helpers import antivirus_name
+from .welcome import WelcomeWizard
 from .workers import AnalyzeWorker, ApplyWorker, start_thread, UndoWorker
 
 
@@ -37,6 +38,18 @@ class AnalysisMixin:
             self.loader.client = self.client
             return True
         return False
+
+    def open_welcome(self) -> bool:
+        """Primo avvio: benvenuto, chiave TMDb, cartella e prima analisi."""
+        dlg = WelcomeWizard(self.settings, self)
+        accepted = bool(dlg.exec())
+        if self.settings.api_key:  # la chiave verificata resta anche se ci si ferma prima
+            self.client = TMDbClient(self.settings.api_key)
+            self.loader.client = self.client
+        if accepted and dlg.folder is not None:
+            self.path_edit.setText(str(dlg.folder))
+            self.analyze()
+        return accepted
 
     def open_about(self) -> None:
         AboutDialog(self).exec()

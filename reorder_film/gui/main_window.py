@@ -12,7 +12,7 @@ from ..config import Settings
 from ..library import DB_NAME, Library, LIBRARY_DIR
 from ..tmdb import TMDbClient
 from .model import MovieFilter, MovieModel
-from .widgets import app_icon
+from .widgets import PosterDelegate, app_icon
 from .window_actions import ActionsMixin
 from .window_analysis import AnalysisMixin
 from .window_detail import DetailMixin
@@ -54,6 +54,11 @@ class MainWindow(UiMixin, ViewsMixin, AnalysisMixin, ActionsMixin, ListsMixin, T
         self._last_play_at = 0.0
         self._search_timer = QTimer(self, singleShot=True, interval=220, timeout=self._apply_search)
 
+        # luccichio delle locandine in arrivo: si ridisegna solo finché ce n'è qualcuna
+        PosterDelegate.pending = self.loader._pending
+        self._shimmer_timer = QTimer(self, interval=60, timeout=self._shimmer_tick)
+        self._shimmer_timer.start()
+
         self.setWindowTitle(APP_NAME)
         self.setWindowIcon(app_icon())
         self.resize(1440, 920)
@@ -66,7 +71,7 @@ class MainWindow(UiMixin, ViewsMixin, AnalysisMixin, ActionsMixin, ListsMixin, T
         if self.settings.last_folder:
             self.path_edit.setText(self.settings.last_folder)
         if not self.settings.api_key:
-            QTimer.singleShot(300, lambda: self.open_settings(first_run=True))
+            QTimer.singleShot(300, self.open_welcome)  # prima volta: la configurazione guidata
         elif self.settings.last_folder:
             # Apertura istantanea: se l'ultima collezione ha l'archivio (e il disco è
             # collegato) la si riapre subito, senza premere Analizza

@@ -658,3 +658,115 @@ def test_filtro_anni_solo_decenni(window):
 def test_vetrina_cambia_piu_spesso():
     from reorder_film.gui import hero
     assert hero.INTERVAL_MS <= 6000
+
+
+# -------------------------------------- 4.5: filtri, messaggi, Home, benvenuto
+def test_pannello_dei_filtri(window):
+    window._refresh_genres()                            # come a fine analisi
+    window._set_collection_enabled(True)
+    window.resize(1400, 900)
+    window.filters_btn.click()
+    assert window.filters_panel.isVisibleTo(window)
+    window.genre_combo.setCurrentIndex(window.genre_combo.findData("Azione"))
+    chips = window.filter_chips.findChildren(QtWidgets.QPushButton, "filterChip")
+    assert [c.text() for c in chips] == ["Azione  ✕"] and window.filters_btn.text().strip() == "Filtri · 1"
+    chips[0].click()                                    # la ✕ toglie il filtro
+    assert window.genre_combo.currentIndex() == 0
+    assert window.filters_btn.text().strip() == "Filtri"
+    assert not window.filter_chips.findChildren(QtWidgets.QPushButton, "filterChip")
+    window._close_filters_panel()
+    assert not window.filters_panel.isVisibleTo(window) and not window.filters_btn.isChecked()
+
+
+def test_messaggi_a_comparsa(window):
+    window.resize(1400, 900)
+    window.show()
+    window._set_mode("cinema", save=False)
+    assert not window.status_row.isVisibleTo(window)    # nel Cineportale la riga di stato non c'è
+    window.progress_label.setText("Inception: aggiunto a «Preferiti»")
+    assert window.toast.isVisible() and "Preferiti" in window.toast.text()
+    window._set_mode("organize", save=False)
+    assert window.status_row.isVisibleTo(window)
+    window._set_mode("cinema", save=False)
+
+
+def test_riga_i_piu_votati(tmp_path):
+    from reorder_film.gui.home import build_sections
+    make_files(tmp_path, [f"Film {i} ({2000 + i}).mkv" for i in range(12)])
+    movies = scan_folder(tmp_path)
+    for i, m in enumerate(movies):
+        m.match = match(100 + i, f"Film {i}", 2000 + i, ["Dramma"])
+        m.match.vote = 5.0 + i * 0.3
+    sections = build_sections(movies)
+    top = next(s for s in sections if s.title == "I più votati")
+    assert top.ranked and len(top.rows) == 10 and top.see_all == {"sort": "vote"}
+    votes = [movies[i].match.vote for i in top.rows]
+    assert votes == sorted(votes, reverse=True)
+    assert [s.title for s in sections][:2] == ["Aggiunti di recente", "I più votati"]
+    # pochi titoli con il voto: niente classifica
+    assert all(s.title != "I più votati" for s in build_sections(movies[:6]))
+
+
+def test_frecce_ai_bordi_e_classifica(window):
+    from reorder_film.gui.widgets import PosterDelegate, RankDelegate
+    window._set_view("home")
+    window._home_dirty = True
+    window._refresh_home()
+    view = window.home._carousels[0]
+    view.horizontalScrollBar().setRange(0, 500)
+    assert view.left_btn.isHidden() and view.right_btn.isHidden()   # solo passando sopra
+    view._hovered = True
+    view._update_arrows()
+    assert not view.right_btn.isHidden() and view.left_btn.isHidden()
+    view.right_btn.click()
+    assert view.horizontalScrollBar().value() > 0 and not view.left_btn.isHidden()
+    opt = QtWidgets.QStyleOptionViewItem()
+    assert RankDelegate().sizeHint(opt, None).width() == PosterDelegate().sizeHint(opt, None).width() + 70
+
+
+def test_luccichio_e_tinta():
+    from PySide6.QtGui import QColor, QPixmap
+    from reorder_film.gui.widgets import PosterDelegate
+    from reorder_film.gui.window_detail import poster_tint
+    movie = type("M", (), {"match": match(5, "X", 2000, [])})()
+    PosterDelegate.pending = {"w342/p5.jpg"}
+    assert PosterDelegate.is_loading(movie)
+    PosterDelegate.pending = set()
+    assert not PosterDelegate.is_loading(movie)
+    red = QPixmap(10, 15)
+    red.fill(QColor(200, 30, 30))
+    tint = poster_tint(red)
+    assert tint is not None and tint.red() > tint.green() and tint.red() > tint.blue()
+    assert poster_tint(None) is None
+
+
+def test_configurazione_guidata(tmp_path, monkeypatch):
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    from reorder_film.config import Settings
+    from reorder_film.gui.welcome import WelcomeWizard
+    monkeypatch.setattr(Settings, "save", lambda self: None)
+    settings = Settings(api_key="", last_folder="")
+    dlg = WelcomeWizard(settings)
+    assert dlg.pages.currentIndex() == 0
+    dlg.next_btn.click()
+    assert dlg.pages.currentIndex() == 1
+    dlg.next_btn.click()                                  # senza chiave non si va avanti
+    assert dlg.pages.currentIndex() == 1 and "chiave" in dlg.key_status.text()
+    dlg._pending_key = "chiave-di-prova"
+    dlg._key_ok()                                         # (la verifica vera va su TMDb)
+    assert settings.api_key == "chiave-di-prova" and dlg.pages.currentIndex() == 2
+    dlg.folder_edit.setText(str(tmp_path / "non-esiste"))
+    assert not dlg.next_btn.isEnabled()
+    dlg.folder_edit.setText(str(tmp_path))
+    assert dlg.next_btn.isEnabled()
+    dlg.next_btn.click()
+    assert dlg.pages.currentIndex() == 3 and str(tmp_path) in dlg.ready_label.text()
+    dlg.next_btn.click()
+    assert dlg.result() == QtWidgets.QDialog.DialogCode.Accepted
+    assert dlg.folder == tmp_path and settings.last_folder == str(tmp_path)
+
+
+def test_intestazione_piatta():
+    from reorder_film.gui.widgets import FilmStripHeader
+    assert FilmStripHeader.HEIGHT <= 64

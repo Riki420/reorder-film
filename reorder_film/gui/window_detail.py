@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QImage, QPixmap
+from PySide6.QtGui import QColor, QImage, QPixmap
 from PySide6.QtWidgets import QLabel
 
 from .. import organizer
@@ -13,6 +13,17 @@ from .detail_widgets import FlowBox, link_chip
 from .icons import set_icon, spaced
 from .helpers import BACKDROP_SIZE, breakable, human_size, rounded, series_html, similar_link
 from .model import MOVIE_ROLE, SIZE
+
+
+def poster_tint(pm: QPixmap | None) -> QColor | None:
+    """Il colore principale della locandina, più vivo e un po' più scuro: fa da sfondo
+    alla scheda quando manca l'immagine di scena."""
+    if pm is None or pm.isNull():
+        return None
+    color = pm.scaled(1, 1, Qt.AspectRatioMode.IgnoreAspectRatio,
+                      Qt.TransformationMode.SmoothTransformation).toImage().pixelColor(0, 0)
+    h, s, v, _a = color.getHsvF()
+    return QColor.fromHsvF(max(h, 0.0), min(1.0, s * 1.3 + 0.1), min(0.75, v * 0.9 + 0.15))
 
 
 class DetailMixin:
@@ -213,6 +224,7 @@ class DetailMixin:
             self.d_poster.setStyleSheet(
                 f"background: {theme.SURFACE_2}; border-radius: 10px; color: {theme.BORDER}; font-size: 48px;")
             self._set_backdrop(None)
+            self.d_header.set_tint(None)
             self.d_kicker.setText("")
             self.d_title.setText("Nessun titolo selezionato")
             self.d_meta.setText("Seleziona una locandina per vedere i dettagli.")
@@ -250,6 +262,7 @@ class DetailMixin:
     # ------------------------------------------------------ parti della scheda
     def _show_poster(self, movie: MovieFile) -> None:
         pm = self.model.poster_pixmap(movie)
+        self.d_header.set_tint(poster_tint(pm))
         if pm is not None and not pm.isNull():
             scaled = pm.scaled(self.d_poster.size(), Qt.AspectRatioMode.KeepAspectRatioByExpanding,
                                Qt.TransformationMode.SmoothTransformation)

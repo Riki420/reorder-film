@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import QPointF, QRect, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import (
-    QFont, QIcon, QLinearGradient, QPainter, QPainterPath, QPen,
+    QColor, QFont, QFontMetricsF, QIcon, QLinearGradient, QPainter, QPainterPath, QPen,
     QPixmap, QPolygonF, QRadialGradient,
 )
 from PySide6.QtWidgets import (
@@ -99,57 +99,43 @@ def app_icon() -> QIcon:
 
 # -------------------------------------------------------- Intestazione pellicola
 class FilmStripHeader(QWidget):
-    """Banda superiore con perforazioni da pellicola, logo e titolo."""
+    """Barra superiore piatta: logo e titolo a sinistra, una luce calda appena accennata
+    e una linea sottile in basso."""
+
+    HEIGHT = 64
 
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
-        self.setFixedHeight(88)
+        self.setFixedHeight(self.HEIGHT)
         self._logo = logo_pixmap(128)
 
     def paintEvent(self, _event) -> None:  # noqa: N802
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         r = self.rect()
-
-        # sfondo con "luce di proiettore" rossa
-        p.fillRect(r, c("#08080b"))
-        glow = QRadialGradient(QPointF(r.width() * 0.12, r.height() * 0.5), r.width() * 0.45)
-        glow.setColorAt(0, c(theme.RED, 70))
+        p.fillRect(r, c("#0c0c11"))
+        glow = QRadialGradient(QPointF(r.width() * 0.08, r.height() * 0.5), r.width() * 0.32)
+        glow.setColorAt(0, c(theme.RED, 34))
         glow.setColorAt(1, c(theme.RED, 0))
         p.fillRect(r, glow)
-        glow2 = QRadialGradient(QPointF(r.width() * 0.95, 0), r.width() * 0.35)
-        glow2.setColorAt(0, c(theme.GOLD, 40))
-        glow2.setColorAt(1, c(theme.GOLD, 0))
-        p.fillRect(r, glow2)
-
-        # perforazioni sopra e sotto
-        hole_w, hole_h, gap = 14, 8, 12
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(c("#24232d"))
-        for yy in (5, r.height() - 5 - hole_h):
-            xx = 8
-            while xx < r.width():
-                p.drawRoundedRect(QRectF(xx, yy, hole_w, hole_h), 2.5, 2.5)
-                xx += hole_w + gap
         p.setPen(QPen(c(theme.BORDER), 1))
-        p.drawLine(0, 18, r.width(), 18)
-        p.drawLine(0, r.height() - 19, r.width(), r.height() - 19)
+        p.drawLine(0, r.height() - 1, r.width(), r.height() - 1)
 
         # logo e titolo
-        p.drawPixmap(QRect(24, 25, 38, 38), self._logo)
+        p.drawPixmap(QRect(24, 15, 34, 34), self._logo)
         p.setPen(c(theme.TEXT))
-        p.setFont(theme.display_font(25))
-        p.drawText(QRect(74, 22, 600, 28), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, "REORDER")
+        p.setFont(theme.display_font(22))
+        p.drawText(QRect(70, 11, 600, 26), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, "REORDER")
         fm = p.fontMetrics()
-        x2 = 74 + fm.horizontalAdvance("REORDER ")
+        x2 = 70 + fm.horizontalAdvance("REORDER ")
         p.setPen(c(theme.GOLD))
-        p.drawText(QRect(x2, 22, 400, 28), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, "FILM")
+        p.drawText(QRect(x2, 11, 400, 26), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, "FILM")
         p.setPen(c(theme.MUTED))
         sub = QFont("Segoe UI")
         sub.setPixelSize(10)
-        sub.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 2.2)
+        sub.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 2.0)
         p.setFont(sub)
-        p.drawText(QRect(75, 49, 600, 16), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+        p.drawText(QRect(71, 36, 600, 16), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
                    "IL TUO ARCHIVIO, DA OSCAR")
         p.end()
 
@@ -228,6 +214,10 @@ class PosterDelegate(QStyledItemDelegate):
     # Cineportale (False): locandine pulite, i dettagli compaiono al passaggio del mouse.
     # Riorganizza (True): spunta, qualità, generi e stato sempre visibili.
     organize = False
+    # locandine in arrivo: le chiavi che il caricatore sta scaricando, e la fase del luccichio
+    pending: set = set()
+    poster_size = "w342"
+    shimmer_phase = 0.0
 
     def sizeHint(self, _option, _index) -> QSize:  # noqa: N802
         return QSize(self.CARD_W + 16, self.CARD_H + 16)
@@ -300,6 +290,8 @@ class PosterDelegate(QStyledItemDelegate):
             scaled = pixmap.scaled(poster_rect.size().toSize(), Qt.AspectRatioMode.KeepAspectRatioByExpanding,
                                    Qt.TransformationMode.SmoothTransformation)
             p.drawPixmap(poster_rect.topLeft(), scaled)
+        elif self.is_loading(movie):
+            self._shimmer(p, poster_rect)
         else:
             self._placeholder(p, poster_rect, movie)
 
@@ -490,6 +482,28 @@ class PosterDelegate(QStyledItemDelegate):
                    Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, meta)
         p.restore()
 
+    @classmethod
+    def is_loading(cls, movie) -> bool:
+        path = movie.match.poster_path if movie.match else None
+        return bool(path) and f"{cls.poster_size}{path}" in cls.pending
+
+    @classmethod
+    def _shimmer(cls, p: QPainter, r: QRectF) -> None:
+        """Locandina in arrivo: una sagoma grigia attraversata da un riflesso che scorre."""
+        p.fillRect(r, c("#1a1a23"))
+        span = r.width() * 2.2
+        x = r.x() - r.width() + span * cls.shimmer_phase
+        band = QLinearGradient(QPointF(x, r.y()), QPointF(x + r.width() * 0.9, r.y() + r.height() * 0.35))
+        band.setColorAt(0.0, c("#ffffff", 0))
+        band.setColorAt(0.5, c("#ffffff", 22))
+        band.setColorAt(1.0, c("#ffffff", 0))
+        p.fillRect(r, band)
+        # due righe finte al posto del titolo
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(c("#ffffff", 14))
+        p.drawRoundedRect(QRectF(r.x() + 14, r.bottom() - 46, r.width() * 0.62, 10), 5, 5)
+        p.drawRoundedRect(QRectF(r.x() + 14, r.bottom() - 28, r.width() * 0.4, 10), 5, 5)
+
     def _placeholder(self, p: QPainter, r: QRectF, movie) -> None:
         grad = QLinearGradient(r.topLeft(), r.bottomRight())
         grad.setColorAt(0, c("#1f1f29"))
@@ -519,6 +533,41 @@ class PosterDelegate(QStyledItemDelegate):
             f.setPixelSize(11)
             p.setFont(f)
             p.drawText(QRectF(r.x(), r.y() + 30, r.width(), 20), Qt.AlignmentFlag.AlignCenter, "Ricerca in corso…")
+
+
+class RankDelegate(PosterDelegate):
+    """Riga «I più votati»: accanto a ogni locandina un grande numero di classifica."""
+
+    RANK_W = 70
+
+    def sizeHint(self, option, index) -> QSize:  # noqa: N802
+        size = super().sizeHint(option, index)
+        return QSize(size.width() + self.RANK_W, size.height())
+
+    def _shifted(self, option: QStyleOptionViewItem) -> QStyleOptionViewItem:
+        opt = QStyleOptionViewItem(option)
+        opt.rect = option.rect.adjusted(self.RANK_W, 0, 0, 0)
+        return opt
+
+    def editorEvent(self, event, model, option, index) -> bool:  # noqa: N802
+        return super().editorEvent(event, model, self._shifted(option), index)
+
+    def paint(self, p: QPainter, option: QStyleOptionViewItem, index) -> None:
+        rank = index.row() + 1
+        r = QRectF(option.rect)
+        font = theme.display_font(150)
+        path = QPainterPath()
+        text = str(rank)
+        fm_w = QFontMetricsF(font).horizontalAdvance(text)
+        base_x = r.x() + self.RANK_W + 26 - fm_w
+        path.addText(QPointF(base_x, r.y() + 8 + self.POSTER_H - 6), font, text)
+        p.save()
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(QPen(c(theme.GOLD, 210), 2.4))
+        p.setBrush(c("#0a0a0e", 235))
+        p.drawPath(path)
+        p.restore()
+        super().paint(p, self._shifted(option), index)
 
 
 def _two_lines(fm, text: str, width: int) -> list[str]:
@@ -605,6 +654,11 @@ class BackdropHeader(QWidget):
         self._scaled = None
         self.update()
 
+    def set_tint(self, color: QColor | None) -> None:
+        """Senza immagine di scena lo sfondo prende il colore principale della locandina."""
+        self._tint = color
+        self.update()
+
     def has_backdrop(self) -> bool:
         return not self._backdrop.isNull()
 
@@ -614,6 +668,20 @@ class BackdropHeader(QWidget):
 
     def paintEvent(self, _event) -> None:  # noqa: N802
         if self._backdrop.isNull():
+            tint = getattr(self, "_tint", None)
+            if tint is not None:
+                p = QPainter(self)
+                glow = QRadialGradient(QPointF(self.width() * 0.25, self.height() * 0.2), self.width() * 0.9)
+                top = QColor(tint)
+                top.setAlpha(150)
+                glow.setColorAt(0.0, top)
+                glow.setColorAt(1.0, c(theme.SURFACE, 0))
+                p.fillRect(self.rect(), c(theme.SURFACE))
+                p.fillRect(self.rect(), glow)
+                fade = QLinearGradient(0, self.height() * 0.5, 0, self.height())
+                fade.setColorAt(0.0, c(theme.SURFACE, 0))
+                fade.setColorAt(1.0, c(theme.SURFACE, 255))
+                p.fillRect(self.rect(), fade)
             return
         if self._scaled is None or self._scaled.size() != self.size():
             self._scaled = QPixmap(self.size())

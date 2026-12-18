@@ -13,9 +13,11 @@ from PySide6.QtWidgets import (
 from ..organizer import MovieFile, split_part
 from . import theme
 from .hero import HomeHero
-from .widgets import MOVIE_ROLE, PosterDelegate
+from .icons import set_icon
+from .widgets import MOVIE_ROLE, PosterDelegate, RankDelegate
 
 ROW_LIMIT = 20  # locandine per riga; le altre con «Vedi tutti»
+TOP_N = 10      # «I più votati»: la classifica (solo se ci sono almeno 10 titoli con un voto)
 
 
 @dataclass
@@ -24,6 +26,7 @@ class Section:
     rows: list[int]          # righe del modello, già nell'ordine da mostrare
     total: int               # film in tutto nella categoria
     see_all: dict = field(default_factory=dict)  # filtri/ordinamento per «Vedi tutti»
+    ranked: bool = False     # «I più votati»: con il numero di classifica
 
 
 def _film_key(m: MovieFile):
@@ -75,6 +78,11 @@ def build_sections(movies: list[MovieFile], content: str = "", lists: dict[str, 
     sections: list[Section | None] = []
     recent = sorted(films, key=lambda i: -_added(by(i)))
     sections.append(section("Aggiunti di recente", recent, {"sort": "added"}))
+
+    voted = [i for i in films if by(i).match and by(i).match.vote]
+    if len(voted) >= TOP_N:
+        top = sorted(voted, key=lambda i: (-by(i).match.vote, by(i).display_title().lower()))[:TOP_N]
+        sections.append(Section("I più votati", top, len(voted), {"sort": "vote"}, ranked=True))
 
     if lists and list_key is not None:
         by_key: dict[str, int] = {}
@@ -131,9 +139,46 @@ class _Carousel(QListView):
         self.setHorizontalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
         self.horizontalScrollBar().setSingleStep(40)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        # niente barra sotto la riga: si scorre con le frecce sui bordi (o Maiusc + rotella)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setFrameShape(QFrame.Shape.NoFrame)
         self.setFixedHeight(PosterDelegate.CARD_H + 16 + 16)
         self.setStyleSheet("QListView { background: transparent; }")
+        # frecce sui bordi, come nelle app di streaming: compaiono passando sopra la riga
+        self.left_btn = QPushButton("", self, objectName="edgeArrow")
+        self.right_btn = QPushButton("", self, objectName="edgeArrow")
+        set_icon(self.left_btn, "left", theme.TEXT, size=26)
+        set_icon(self.right_btn, "right", theme.TEXT, size=26)
+        for b, d in ((self.left_btn, -1), (self.right_btn, 1)):
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
+            b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            b.clicked.connect(lambda _c=False, d=d: self.page(d))
+            b.hide()
+        self.horizontalScrollBar().valueChanged.connect(lambda _v: self._update_arrows())
+        self.horizontalScrollBar().rangeChanged.connect(lambda _a, _b: self._update_arrows())
+        self._hovered = False
+
+    def _update_arrows(self) -> None:
+        bar = self.horizontalScrollBar()
+        self.left_btn.setVisible(self._hovered and bar.value() > bar.minimum())
+        self.right_btn.setVisible(self._hovered and bar.value() < bar.maximum())
+
+    def enterEvent(self, event) -> None:  # noqa: N802
+        self._hovered = True
+        self._update_arrows()
+        super().enterEvent(event)
+
+    def leaveEvent(self, event) -> None:  # noqa: N802
+        self._hovered = False
+        self._update_arrows()
+        super().leaveEvent(event)
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        h = PosterDelegate.POSTER_H
+        y = 8 + (h - 96) // 2
+        self.left_btn.setGeometry(4, y, 46, 96)
+        self.right_btn.setGeometry(self.width() - 50, y, 46, 96)
 
     def wheelEvent(self, event) -> None:  # noqa: N802
         if event.modifiers() & Qt.KeyboardModifier.ShiftModifier:
@@ -182,7 +227,7 @@ class HomeView(QScrollArea):
         for sec in sections:
             lay.addLayout(self._header(sec))
             view = _Carousel(inner)
-            delegate = PosterDelegate(view)
+            delegate = (RankDelegate if sec.ranked else PosterDelegate)(view)
             delegate.open_requested.connect(self.open_requested)
             view.setItemDelegate(delegate)
             view.setModel(_RowProxy(model, sec.rows, view))
@@ -192,9 +237,7 @@ class HomeView(QScrollArea):
             view.selectionModel().currentChanged.connect(lambda cur, _p, v=view: self._on_current(v, cur))
             self._carousels.append(view)
             lay.addWidget(view)
-            sec_view = view
-            self._arrows[-1][0].clicked.connect(lambda _c=False, v=sec_view: v.page(-1))
-            self._arrows[-1][1].clicked.connect(lambda _c=False, v=sec_view: v.page(1))
+            self._arrows.append((view.left_btn, view.right_btn))
         lay.addStretch(1)
         self._inner = inner
         self.setWidget(inner)  # QScrollArea elimina da sé il contenuto precedente
@@ -207,13 +250,6 @@ class HomeView(QScrollArea):
         title.setFont(theme.display_font(18))
         row.addWidget(title)
         row.addStretch(1)
-        left, right = QPushButton("‹"), QPushButton("›")
-        for b in (left, right):
-            b.setObjectName("iconButton")
-            b.setFixedSize(30, 26)
-            b.setCursor(Qt.CursorShape.PointingHandCursor)
-            row.addWidget(b)
-        self._arrows.append((left, right))
         see = QPushButton(f"Vedi tutti ({sec.total})  ›" if sec.total > len(sec.rows) else "Vedi tutti  ›")
         see.setObjectName("ghostButton")
         see.setCursor(Qt.CursorShape.PointingHandCursor)

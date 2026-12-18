@@ -5,8 +5,8 @@ from __future__ import annotations
 import time
 from collections import Counter
 
-from PySide6.QtCore import QModelIndex, Qt
-from PySide6.QtWidgets import QAbstractItemView
+from PySide6.QtCore import QEvent, QModelIndex, Qt
+from PySide6.QtWidgets import QAbstractItemView, QApplication, QLabel, QPushButton
 
 from .. import organizer
 from ..organizer import MovieFile
@@ -121,15 +121,106 @@ class ViewsMixin:
             return self.home.current_movie
         return self._movie_at(self._current_view().currentIndex())
 
+    def _shimmer_tick(self) -> None:
+        """Fa scorrere il riflesso sulle locandine in arrivo (solo se ce ne sono)."""
+        if not PosterDelegate.pending or not self.isVisible():
+            return
+        PosterDelegate.shimmer_phase = (time.monotonic() % 1.3) / 1.3
+        current = self.stack.currentWidget()
+        if current is self.home:
+            for view in self.home._carousels:
+                view.viewport().update()
+        elif current is self.grid:
+            self.grid.viewport().update()
+
+    # ------------------------------------------------------- pannello dei filtri
+    def _filter_combos(self):
+        return (("genre", self.genre_combo), ("director", self.director_combo), ("period", self.period_combo),
+                ("quality", self.quality_combo), ("status", self.status_combo))
+
+    def _toggle_filters_panel(self) -> None:
+        if self.filters_panel.isVisible():
+            self._close_filters_panel()
+        else:
+            self._place_filters_panel()
+            self.filters_panel.show()
+            self.filters_panel.raise_()
+            self.filters_btn.setChecked(True)
+
+    def _close_filters_panel(self) -> None:
+        self.filters_panel.hide()
+        self.filters_btn.setChecked(False)
+
+    def _place_filters_panel(self) -> None:
+        panel, btn = self.filters_panel, self.filters_btn
+        panel.adjustSize()
+        parent = panel.parentWidget()
+        corner = btn.mapTo(parent, btn.rect().bottomRight())
+        x = max(12, min(corner.x() - panel.width(), parent.width() - panel.width() - 12))
+        panel.move(x, corner.y() + 8)
+
+    def eventFilter(self, obj, event) -> bool:  # noqa: N802
+        """Un clic fuori dal pannello dei filtri lo chiude (non mentre si sceglie in un menu)."""
+        panel = getattr(self, "filters_panel", None)
+        if panel is not None and panel.isVisible():
+            etype = event.type()
+            if etype == QEvent.Type.MouseButtonPress and QApplication.activePopupWidget() is None:
+                pos = event.globalPosition().toPoint()
+                inside = panel.rect().contains(panel.mapFromGlobal(pos))
+                on_button = self.filters_btn.rect().contains(self.filters_btn.mapFromGlobal(pos))
+                if not inside and not on_button:
+                    self._close_filters_panel()
+            elif etype == QEvent.Type.KeyPress and event.key() == Qt.Key.Key_Escape \
+                    and QApplication.activePopupWidget() is None:
+                self._close_filters_panel()
+            elif etype == QEvent.Type.Resize and obj is self:
+                self._place_filters_panel()
+        return super().eventFilter(obj, event)
+
+    def _update_filter_chips(self) -> None:
+        """I filtri attivi come etichette con la ✕ accanto alla ricerca; il pulsante ne dice quanti."""
+        active = [(key, combo, combo.currentText().split("  (")[0].strip())
+                  for key, combo in self._filter_combos() if combo.currentIndex() > 0]
+        signature = tuple((k, t) for k, _c, t in active)
+        if signature == getattr(self, "_chips_signature", None):
+            return
+        self._chips_signature = signature
+        lay = self.filter_chips_lay
+        while lay.count():
+            w = lay.takeAt(0).widget()
+            if w is not None:
+                w.hide()
+                w.setParent(None)
+                w.deleteLater()
+        for _key, combo, text in active[:4]:
+            chip = QPushButton(f"{text}  ✕", objectName="filterChip")
+            chip.setCursor(Qt.CursorShape.PointingHandCursor)
+            chip.setToolTip("Togli questo filtro")
+            chip.clicked.connect(lambda _c=False, cb=combo: cb.setCurrentIndex(0))
+            lay.addWidget(chip)
+        if len(active) > 4:
+            lay.addWidget(QLabel(f"+{len(active) - 4}", objectName="muted"))
+        spaced(self.filters_btn, f"Filtri · {len(active)}" if active else "Filtri")
+        self.filter_chips.setVisible(bool(active))
+
     def _update_source_box(self) -> None:
         """Cartella, Analizza e spazio sul disco servono in Riorganizza; nel Cineportale
-        si vedono solo finché non c'è una collezione da mostrare (per sceglierla)."""
-        self.source_box.setVisible(self.organize_btn.isChecked() or not self.model.movies)
+        si vedono solo finché non c'è una collezione da mostrare (per sceglierla).
+        La riga di stato, nel Cineportale, solo durante l'analisi."""
+        needed = self.organize_btn.isChecked() or not self.model.movies
+        self.source_box.setVisible(needed)
+        self.status_row.setVisible(needed or self.busy)
+
+    def _status_changed(self, text: str) -> None:
+        """Se la riga di stato è nascosta il messaggio compare in basso a destra."""
+        if text and not self.status_row.isVisible() and not self.busy:
+            self.toast.show_message(text)
 
     def _set_collection_enabled(self, enabled: bool) -> None:
         self._update_source_box()
         for w in (self.search_edit, self.genre_combo, self.director_combo, self.period_combo, self.quality_combo,
                   self.status_combo, self.sort_combo, self.reset_filters_btn, self.select_all, self.tonight_btn,
+                  self.filters_btn,
                   self.my_lists_btn):
             w.setEnabled(enabled)
         self.action_btn.setEnabled(enabled and not self.busy and bool(self._changes()))
@@ -144,6 +235,7 @@ class ViewsMixin:
         self.opt_unmatched.setEnabled(not busy and self.opt_organize.isChecked())
         self.opt_sagas.setEnabled(not busy and self.opt_organize.isChecked())
         self.progress.setVisible(busy)
+        self._update_source_box()
         self.progress_label.setText(text)
         if busy:
             self.progress.setRange(0, 0)
@@ -261,6 +353,7 @@ class ViewsMixin:
 
     def _update_stats(self) -> None:
         self._update_disk()
+        self._update_filter_chips()
         # una scheda per film e una per serie (non per episodio)
         organizer.mark_series(self.model.movies)
         movies = [m for m in self.model.movies if m.kind == "film" or m.series_rep]
@@ -337,6 +430,7 @@ class ViewsMixin:
         self.search_edit.clear()
         for combo in (self.genre_combo, self.director_combo, self.period_combo, self.quality_combo, self.status_combo):
             combo.setCurrentIndex(0)
+        self._update_filter_chips()
 
     def _refresh_periods(self) -> None:
         current = self.period_combo.currentData()

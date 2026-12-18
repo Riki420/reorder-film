@@ -207,6 +207,20 @@ QToolButton#posterThumb, QToolButton#posterThumbCurrent {{
 QToolButton#posterThumb:hover {{ background: rgba(255, 255, 255, 10); color: {TEXT}; }}
 QToolButton#posterThumbCurrent {{ border-color: #5a4720; color: {GOLD}; }}
 QLabel#detailTitle {{ color: {TEXT}; }}
+QFrame#filtersPanel {{ background: {SURFACE}; border: 1px solid {BTN_BORDER_HOVER}; border-radius: 12px; }}
+QPushButton#filterChip {{
+    background: rgba(233, 180, 76, 28); color: {GOLD}; border: 1px solid #5a4720; border-radius: 8px;
+    padding: 6px 10px; font-size: 12px;
+}}
+QPushButton#filterChip:hover {{ background: rgba(233, 180, 76, 45); }}
+QPushButton#edgeArrow {{
+    background: rgba(8, 8, 12, 200); border: 1px solid rgba(255, 255, 255, 30); border-radius: 12px; padding: 0;
+}}
+QPushButton#edgeArrow:hover {{ background: rgba(30, 30, 40, 230); border-color: rgba(255, 255, 255, 70); }}
+QLabel#toast {{
+    background: #1d1d27; color: {TEXT}; border: 1px solid {BTN_BORDER_HOVER}; border-radius: 10px;
+    padding: 12px 16px; font-size: 13px;
+}}
 QFrame#factsBox {{ background: rgba(255, 255, 255, 6); border: 1px solid {BTN_BORDER}; border-radius: 12px; }}
 QLabel#factKey {{ color: {MUTED}; font-size: 12px; }}
 QLabel#factValue {{ color: {TEXT}; font-size: 13px; }}

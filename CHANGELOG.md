@@ -7,6 +7,20 @@ Le versioni seguono lo schema `MAGGIORE.MINORE.CORREZIONE`:
 
 Ogni versione ha il suo exe nella pagina **Releases** del repository GitHub.
 
+## 4.5.0 — 18 dicembre 2026
+
+### 🎨 Grafica
+- **Intestazione piatta e più bassa**: niente perforazioni della pellicola, logo e titolo su una barra scura con una linea sottile.
+- **Filtri in un pannello**: un pulsante «Filtri» (con quanti ne sono attivi) apre genere, regista, anni, qualità e stato. I filtri attivi compaiono accanto alla ricerca come etichette con la ✕. Sparisce la riga dei menu.
+- **Messaggi a comparsa** in basso a destra, che svaniscono da soli. Nel Cineportale la riga di stato si vede solo durante l'analisi.
+- **Frecce sui bordi** delle righe della Home, solo passandoci sopra col mouse; niente più barra di scorrimento sotto le righe.
+- **I più votati**: nuova riga della Home con i 10 titoli dal voto più alto e i grandi numeri di classifica.
+- **Locandine in arrivo** con una sagoma grigia e un riflesso che scorre, invece del riquadro vuoto.
+- **Scheda colorata dalla locandina** quando manca l'immagine di scena.
+
+### 👋 Configurazione guidata
+- Al primo avvio quattro passaggi: benvenuto, chiave TMDb (con verifica), cartella dei film e «Analizza ora».
+
 ## 4.4.0 — 18 dicembre 2026
 
 - **Vetrina** più vivace: cambia titolo ogni 6 secondi (prima 9).

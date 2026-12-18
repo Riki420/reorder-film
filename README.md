@@ -15,7 +15,7 @@ L'ultima versione di `ReorderFilm.exe` si scarica dalla pagina **Releases** del 
 > - alcuni antivirus (per esempio **Avast**) lo chiudono in una sandbox o lo mettono in quarantena. In quel caso gli spostamenti falliscono con «accesso negato» oppure l'exe sparisce. Aggiungi la cartella dell'exe alle eccezioni dell'antivirus. Se invece è la «Protezione ransomware» o l'«Accesso alle cartelle controllato» a bloccare Desktop e Documenti, consenti `ReorderFilm.exe` oppure tieni i film su un disco esterno.
 
 ## Come si usa
-1. Avvia `ReorderFilm.exe` e, al primo avvio, incolla la chiave TMDb.
+1. Avvia `ReorderFilm.exe`: la prima volta una **configurazione guidata** in quattro passaggi (benvenuto, chiave TMDb, cartella dei film, «Analizza ora») ti porta fino alla prima analisi.
 2. Sotto l'intestazione, a destra, scrivi la cartella dei film (per esempio `E:\`) o clicca l'icona della cartella per sceglierla, poi premi **Analizza**.
 3. Sfoglia il risultato e correggi quello che non ti convince (vedi *Correggere a mano*). Togli la spunta ai film da non toccare.
 4. Controlla il riepilogo in basso («26 film da sistemare · 25 rinomine · 26 spostamenti») e premi **Ciak, si gira!**
@@ -119,12 +119,14 @@ I pezzi finiscono in una cartella con il nome del film e si chiamano `Titolo (An
 ## Cineportale e Riorganizza
 La cartella dei film, **Analizza** e lo spazio sul disco si vedono in **Riorganizza** (nel Cineportale solo finché non hai ancora aperto una collezione).
 
+Nel Cineportale i messaggi (per esempio «aggiunto ai Preferiti» o «Analisi completata») compaiono **a comparsa in basso a destra** per qualche secondo; la riga di stato si vede solo durante l'analisi e in Riorganizza. Se un titolo non ha l'immagine di scena, la sua scheda prende il colore principale della locandina.
+
 Al centro dell'intestazione due schede separano le due anime dell'app (a destra ci sono **Modalità TV** e **Impostazioni** ⚙, che contiene anche **Informazioni su Reorder Film**):
 - **Cineportale**: sfogli e guardi la collezione (Home, Film, Serie TV, filtri, schede di film e serie), senza nient'altro intorno.
 - **Riorganizza**: numeri della collezione, opzioni, riepilogo, **Seleziona tutti**, «Annulla ultima operazione» e **«Ciak, si gira!»**, nella barra in basso. Si apre sull'Elenco, che mostra dove finirà ogni file. Il pulsante indica quanti file sono da sistemare (es. «Riorganizza · 9»).
 
 ## Sfogliare la collezione
-- **Home**, in stile Netflix: in cima la **vetrina**, un grande riquadro con l'immagine di scena di un titolo in evidenza (metà fra gli ultimi arrivati, metà a caso fra quelli con un buon voto) che cambia da solo ogni 6 secondi con una dissolvenza; i pallini in basso a destra passano a un altro titolo, **Apri la scheda** (o un clic sul riquadro) apre la sua scheda. Poi la riga **Aggiunti di recente**, poi un **decennio per riga** (Anni 2020, Anni 2010, …, dal più recente; dentro ogni riga i film vanno dal più vecchio al più nuovo) e, se ci sono, i film con **anno sconosciuto**. Ogni riga ha le frecce ‹ › e **Vedi tutti**, che apre le locandine già filtrate. La rotella scorre la pagina, Maiusc+rotella la riga. Cercare o scegliere un filtro dalla Home porta direttamente ai risultati.
+- **Home**, in stile Netflix: in cima la **vetrina**, un grande riquadro con l'immagine di scena di un titolo in evidenza (metà fra gli ultimi arrivati, metà a caso fra quelli con un buon voto) che cambia da solo ogni 6 secondi con una dissolvenza; i pallini in basso a destra passano a un altro titolo, **Apri la scheda** (o un clic sul riquadro) apre la sua scheda. Poi la riga **Aggiunti di recente**, la classifica **I più votati** (i 10 titoli con il voto TMDb più alto, con i grandi numeri accanto alle locandine; compare se almeno 10 titoli hanno un voto), poi un **decennio per riga** (Anni 2020, Anni 2010, …, dal più recente; dentro ogni riga i film vanno dal più vecchio al più nuovo) e, se ci sono, i film con **anno sconosciuto**. Passando sopra una riga compaiono le frecce ‹ › sui bordi per scorrerla; **Vedi tutti** apre le locandine già filtrate. Mentre una locandina arriva da TMDb al suo posto c'è una sagoma grigia con un riflesso che scorre. La rotella scorre la pagina, Maiusc+rotella la riga. Cercare o scegliere un filtro dalla Home porta direttamente ai risultati.
 - **Un clic su una locandina** apre la **scheda** del titolo, a pop-up sopra la collezione (nell'Elenco: doppio clic o Invio; anche dal tasto destro: «Apri la scheda»). **Il film si avvia solo dalla scheda**, con **Guarda il film**: un clic sulla locandina non lo fa mai partire. **Ctrl/Maiusc + clic** seleziona più titoli senza aprire la scheda. Nel **Cineportale** le locandine sono pulite (titolo, anno e voto): generi, qualità e doppioni compaiono passandoci sopra col mouse, e la locandina si solleva un poco. Spunta, stato e titoli esclusi si vedono solo in **Riorganizza**. La scheda compare con una breve dissolvenza. Nella scheda **← →** (o le frecce ai lati) passano al titolo precedente o successivo, **Invio** fa partire il film, **Esc** o un clic fuori la chiudono. La scheda contiene:
   - in alto, sopra l'immagine di scena: **locandina**, titolo, anno, durata, generi, **voto** (verde da 7 in su) e i pulsanti **Guarda il film** (per una serie **Stagioni ed episodi**), **Trailer**, **Preferito** (il cuore) e **Liste**;
   - a sinistra **trama**, **stagioni** (per le serie), **la saga** (gli altri film della stessa saga che hai, come piccole locandine in ordine di uscita) e **film simili**;
@@ -132,7 +134,7 @@ Al centro dell'intestazione due schede separano le due anime dell'app (a destra 
 - **Ordine**: le schede Film e Serie TV sono dalla A alla Z; «Vedi tutti» di una riga della Home tiene l'ordine di quella riga (per esempio gli ultimi arrivati). Nell'Elenco di Riorganizza si può cliccare l'intestazione di una colonna.
 - **Trailer**: tasto «🎬 Guarda il trailer» nella scheda (e nel menu del tasto destro). Apre su YouTube il trailer trovato da TMDb, prima in italiano e poi in inglese; se non c'è, apre la ricerca «titolo anno trailer ita».
 - **Film simili**: nella scheda, i film consigliati da TMDb che **hai già** (un clic e ci vai) e quelli **da scoprire** (link alla pagina TMDb).
-- **Filtri** combinabili tra loro:
+- **Filtri** combinabili tra loro, nel pannello che si apre dal pulsante **Filtri** accanto alla ricerca (il pulsante dice quanti sono attivi, es. «Filtri · 2»). Ogni filtro attivo compare accanto alla ricerca come etichetta con la ✕, che lo toglie. Esc o un clic fuori chiudono il pannello:
   - **Cerca**: titolo, titolo originale, nome del file, regista;
   - **Genere**: considera entrambi i generi di ogni film;
   - **Regista**: i più presenti in alto; puoi anche scrivere il nome per cercarlo;
@@ -277,6 +279,8 @@ Struttura del codice:
   - `window_detail.py`, `detail_widgets.py` e `detail_popup.py`: scheda a pop-up del titolo, sfondo di scena, saga e film simili;
   - `icons.py`: le icone a linea dei pulsanti e dei menu;
   - `hero.py`: la vetrina in cima alla Home;
+  - `toast.py`: i messaggi a comparsa;
+  - `welcome.py`: la configurazione guidata del primo avvio;
   - `window_lists.py` e `my_lists.py`: Preferiti, liste personali e finestra «Le mie liste»;
   - `window_tv.py` e `tv_mode.py`: modalità TV a schermo intero;
   - `tonight.py`: «Cosa guardo stasera?»;
