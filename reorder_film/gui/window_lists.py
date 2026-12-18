@@ -7,8 +7,8 @@ from PySide6.QtWidgets import QInputDialog, QLineEdit, QMenu, QMessageBox
 
 from .. import APP_NAME
 from ..organizer import MovieFile
+from .my_lists import FAVORITES, ListEntry, MyListsDialog, list_entries
 
-FAVORITES = "Preferiti"
 
 
 def list_label(name: str) -> str:
@@ -94,12 +94,18 @@ class ListsMixin:
             return None
         return name
 
-    def rename_list(self) -> None:
+    def _pick_list(self, title: str, name: str | None) -> str | None:
         names = [n for n in self.lists if n != FAVORITES]
         if not names or not self._lists_ready():
-            return
-        old, ok = QInputDialog.getItem(self, "Rinomina una lista", "Lista:", names, 0, False)
-        if not ok:
+            return None
+        if name is not None:
+            return name if name in names else None
+        name, ok = QInputDialog.getItem(self, title, "Lista:", names, 0, False)
+        return name if ok else None
+
+    def rename_list(self, old: str | None = None) -> None:
+        old = self._pick_list("Rinomina una lista", old)
+        if old is None:
             return
         new = self._ask_list_name("Rinomina una lista", "Nuovo nome:", old)
         if new and new != old:
@@ -107,12 +113,9 @@ class ListsMixin:
             self._load_lists()
             self._lists_changed()
 
-    def delete_list(self) -> None:
-        names = [n for n in self.lists if n != FAVORITES]
-        if not names or not self._lists_ready():
-            return
-        name, ok = QInputDialog.getItem(self, "Elimina una lista", "Lista:", names, 0, False)
-        if not ok:
+    def delete_list(self, name: str | None = None) -> None:
+        name = self._pick_list("Elimina una lista", name)
+        if name is None:
             return
         n = len(self.lists.get(name, []))
         if QMessageBox.question(self, APP_NAME, f"Eliminare la lista «{name}» ({n} titoli)?\n"
@@ -120,6 +123,30 @@ class ListsMixin:
             return
         self.library.delete_list(name)
         self._load_lists(rebuild=True)
+
+    def list_entries(self) -> list[ListEntry]:
+        key = self.library.list_key if self._lists_ready() else None
+        return list_entries(self.model.movies, self.lists, key)
+
+    def show_my_lists(self) -> None:
+        """«Le mie liste»: tutte le liste, ognuna con le sue locandine."""
+        if not self._lists_ready():
+            QMessageBox.information(self, APP_NAME, "Le liste si salvano nell'archivio sull'hard disk: "
+                                                    "scegli la cartella dei film e premi ANALIZZA.")
+            return
+        MyListsDialog(self.list_entries, self.model.poster_pixmap, self.loader, self.open_list,
+                      lambda: self.new_list([]), self.rename_list, self.delete_list, self).exec()
+
+    def open_list(self, name: str) -> None:
+        """Le locandine di una lista, con tutti gli altri filtri azzerati."""
+        if not any(e.name == name and e.movies for e in self.list_entries()):
+            QMessageBox.information(self, APP_NAME, f"La lista «{name}» è vuota: aggiungi titoli col tasto destro "
+                                                    "su una locandina.")
+            return
+        if self.proxy.content:
+            self._set_content("")
+        self._see_all({"status": f"list:{name}"})
+        self.progress_label.setText(f"Lista «{name}»: torna a tutti i titoli con «Azzera filtri» o dalla Home")
 
     def _add_list_actions(self, menu: QMenu, movies: list[MovieFile]) -> None:
         """♥ Preferiti e il sottomenu delle liste, per il tasto destro e la scheda."""
@@ -138,6 +165,7 @@ class ListsMixin:
         if len(self.lists) > 1:
             sub.addSeparator()
         sub.addAction("➕  Nuova lista…", lambda: self.new_list(movies))
+        sub.addAction("📋  Le mie liste…", self.show_my_lists)
         if len(self.lists) > 1:
             sub.addAction("✏  Rinomina una lista…", self.rename_list)
             sub.addAction("🗑  Elimina una lista…", self.delete_list)

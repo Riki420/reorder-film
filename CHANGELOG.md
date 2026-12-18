@@ -7,6 +7,13 @@ Le versioni seguono lo schema `MAGGIORE.MINORE.CORREZIONE`:
 
 Ogni versione ha il suo exe nella pagina **Releases** del repository GitHub.
 
+## 3.6.0 — 18 dicembre 2026
+
+### 📋 Le mie liste
+- Un nuovo pulsante mostra **tutte le liste** in una finestra: per ognuna le prime locandine a ventaglio, quanti titoli contiene (film e serie) e i primi nomi.
+- **Apri ›** mostra le locandine di quella lista, con gli altri filtri azzerati. Dalla stessa finestra si crea, si rinomina e si elimina una lista.
+- La finestra si apre anche dal menu *📋 Liste* del tasto destro.
+
 ## 3.5.0 — 18 dicembre 2026
 
 ### 🎲 Cosa guardo stasera?

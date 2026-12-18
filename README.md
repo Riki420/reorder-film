@@ -150,6 +150,7 @@ Rispetta i filtri: scegli prima *Commedia* e *Anni 1990*, oppure solo *Serie TV*
 - **♥ Preferiti**: dal tasto destro su una locandina (anche su più titoli selezionati) o dal pulsante **♡ Preferito** nella scheda.
 - **Liste tue**: *📋 Liste → ➕ Nuova lista…* («Natale», «Con i bambini», «Da rivedere»…). Dallo stesso menu metti o togli un titolo da ogni lista, e rinomini o elimini una lista (i film restano dove sono).
 - Ogni lista è una **riga della Home**, subito dopo «Aggiunti di recente», ed è una voce del filtro **Stato**.
+- **📋 Le mie liste** (pulsante accanto alla ricerca): tutte le liste in una finestra, ognuna con le sue prime locandine a ventaglio, quanti titoli contiene e i primi nomi. **Apri ›** (o un clic sulla scheda) mostra le locandine di quella lista, con gli altri filtri azzerati; da lì puoi anche creare, rinominare ed eliminare le liste. Se un titolo della lista non è più sul disco, la scheda lo dice.
 - Le liste stanno nell'**archivio sull'hard disk** (quindi le ritrovi sull'altro PC) e nelle copie di sicurezza. Un titolo riconosciuto resta nella lista anche se il file viene rinominato o spostato.
 
 ## Modalità TV
@@ -262,7 +263,7 @@ Struttura del codice:
   - `window_analysis.py`: analisi, «Ciak, si gira!», annulla e copie di sicurezza;
   - `window_actions.py`: azioni sui titoli (cerca, genere, serie, riproduci, elimina);
   - `window_detail.py`: scheda del titolo selezionato, sfondo di scena e film simili;
-  - `window_lists.py`: Preferiti e liste personali;
+  - `window_lists.py` e `my_lists.py`: Preferiti, liste personali e finestra «Le mie liste»;
   - `window_tv.py` e `tv_mode.py`: modalità TV a schermo intero;
   - `tonight.py`: «Cosa guardo stasera?»;
   - `helpers.py`: testi, HTML e immagini usati dalla finestra;

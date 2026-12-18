@@ -169,6 +169,11 @@ class UiMixin:
         self.tonight_btn.setToolTip("Tre proposte a caso tra i titoli che vedi (rispetta i filtri scelti)")
         self.tonight_btn.clicked.connect(self.tonight)
         tools.addWidget(self.tonight_btn)
+        self.my_lists_btn = QPushButton("📋  Le mie liste", objectName="ghostButton")
+        self.my_lists_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.my_lists_btn.setToolTip("Preferiti e liste personali: apri quella che ti interessa")
+        self.my_lists_btn.clicked.connect(self.show_my_lists)
+        tools.addWidget(self.my_lists_btn)
 
         # seconda riga: i filtri
         filters = QHBoxLayout()

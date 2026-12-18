@@ -85,7 +85,8 @@ class ViewsMixin:
 
     def _set_collection_enabled(self, enabled: bool) -> None:
         for w in (self.search_edit, self.genre_combo, self.director_combo, self.period_combo, self.quality_combo,
-                  self.status_combo, self.sort_combo, self.reset_filters_btn, self.select_all, self.tonight_btn):
+                  self.status_combo, self.sort_combo, self.reset_filters_btn, self.select_all, self.tonight_btn,
+                  self.my_lists_btn):
             w.setEnabled(enabled)
         self.action_btn.setEnabled(enabled and not self.busy and bool(self._changes()))
 

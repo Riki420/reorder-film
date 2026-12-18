@@ -231,3 +231,57 @@ def test_cosa_guardo_stasera_finestra(window, monkeypatch):
     window.content_btns["tv"].click()
     window.tonight()
     assert opened[1] == ["Breaking Bad"]
+
+
+# ------------------------------------------------------------ «Le mie liste»
+def test_schede_delle_liste(tmp_path):
+    from reorder_film.gui.my_lists import list_entries
+    movies = _collection(tmp_path)
+    lib = Library(tmp_path)
+    lib.open()
+    try:
+        avatar = next(m for m in movies if m.path.name == "Avatar CD2.avi")
+        bb = next(m for m in movies if m.kind == "episode" and not m.series_rep)
+        lists = {"Preferiti": [lib.list_key(avatar), lib.list_key(bb), "tmdb:999"], "Vuota": []}
+        fav, empty = list_entries(movies, lists, lib.list_key)
+        # una scheda per titolo: Avatar una volta (CD1), la serie col suo rappresentante
+        assert [m.display_title() for m in fav.movies] == ["Avatar", "Breaking Bad"]
+        assert fav.movies[0].path.name == "Avatar CD1.avi" and fav.movies[1].series_rep
+        assert fav.missing == 1 and fav.count_text() == "2 titoli  ·  1 film, 1 serie"
+        assert empty.movies == [] and empty.count_text() == "Vuota"
+    finally:
+        lib.close()
+
+
+def test_le_mie_liste_dalla_finestra(window, monkeypatch):
+    from reorder_film.gui import my_lists
+    inception = next(m for m in window.model.movies if m.display_title() == "Inception")
+    window.toggle_favorite([inception])
+    window.library.create_list("Natale")
+    window._load_lists(rebuild=True)
+    shown = []
+
+    def fake_exec(self):
+        shown.append([(c.entry.name, len(c.entry.movies), c.rename_btn.isVisibleTo(c)) for c in self.cards])
+        self.grab()  # il ventaglio di locandine si disegna
+        self.cards[0].open_btn.click()   # apre i Preferiti
+    monkeypatch.setattr(my_lists.MyListsDialog, "exec", fake_exec)
+    window.content_btns["tv"].click()    # anche da «Serie TV» la lista si vede tutta
+    window.show_my_lists()
+    assert shown == [[("Preferiti", 1, False), ("Natale", 0, True)]]
+    assert window.status_combo.currentData() == "list:Preferiti"
+    assert window.proxy.rowCount() == 1 and window._view_mode() == "grid"
+    # una lista vuota non si apre: lo dice
+    infos = []
+    monkeypatch.setattr(QtWidgets.QMessageBox, "information", lambda *a: infos.append(a[2]))
+    window.open_list("Natale")
+    assert "vuota" in infos[0] and window.status_combo.currentData() == "list:Preferiti"
+    # rinomina ed elimina senza scegliere dal menu
+    monkeypatch.setattr(QtWidgets.QInputDialog, "getText", lambda *a: ("Feste", True))
+    window.rename_list("Natale")
+    assert list(window.lists) == ["Preferiti", "Feste"]
+    monkeypatch.setattr(QtWidgets.QMessageBox, "question", lambda *a: QtWidgets.QMessageBox.StandardButton.Yes)
+    window.delete_list("Feste")
+    assert list(window.lists) == ["Preferiti"]
+    window.delete_list("Preferiti")      # i Preferiti non si eliminano
+    assert list(window.lists) == ["Preferiti"]
