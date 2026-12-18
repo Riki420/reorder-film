@@ -37,7 +37,8 @@ class TvMixin:
         self._tv_filter.setSourceModel(self.model)
         self._was_maximized = self.isMaximized()
         self.tv_view = TvView(self._tv_rows, self.model.poster_pixmap, self.loader.request, self.centralWidget(),
-                              filters, self._tv_choices())
+                              filters, self._tv_choices(),
+                              text_scale=float(self.settings.extra.get("scala_testo", 1.0)))
         self.tv_view.activated.connect(self._tv_activate)
         self.tv_view.trailer.connect(self.open_trailer)
         self.tv_view.closed.connect(self.exit_tv)

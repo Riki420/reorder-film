@@ -7,6 +7,17 @@ Le versioni seguono lo schema `MAGGIORE.MINORE.CORREZIONE`:
 
 Ogni versione ha il suo exe nella pagina **Releases** del repository GitHub.
 
+## 4.9.0 — 18 dicembre 2026
+
+### 📺 Modalità TV più leggibile
+- Trama e dati con un'ombra e una sfumatura più scura: si leggono anche sopra immagini di scena molto chiare.
+- Etichette della **qualità** (1080p/4K, HDR, audio, sottotitoli ITA) nella scheda grande e in alto.
+- Pulsante **🎲 A caso** nella barra: apre la scheda di un titolo pescato fra quelli mostrati; «Un altro» ne pesca un altro.
+- Caratteri un po' più grandi.
+
+### ⚙ Dimensione del testo
+- Nelle Impostazioni: Normale, Grande, Molto grande. Ingrandisce tutta la finestra (dal prossimo avvio) e i testi della modalità TV (subito).
+
 ## 4.8.0 — 18 dicembre 2026
 
 ### 📺 Stagioni ed episodi nella scheda della serie

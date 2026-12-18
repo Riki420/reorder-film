@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import faulthandler
 import logging
+import os
 import sys
 import threading
 import time
@@ -15,7 +16,7 @@ from PySide6.QtGui import QFont
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 from . import APP_NAME, APP_VERSION
-from .config import app_data_dir
+from .config import Settings, app_data_dir
 from .gui import theme
 from .gui.main_window import MainWindow
 from .gui.widgets import app_icon
@@ -92,6 +93,16 @@ def _setup_crash_log() -> Path:
     return path
 
 
+def _apply_text_size() -> None:
+    """«Dimensione del testo» delle Impostazioni: ingrandisce tutta la finestra (vale dall'avvio)."""
+    try:
+        scale = float(Settings.load().extra.get("scala_testo", 1.0))
+    except Exception:  # noqa: BLE001 - impostazioni illeggibili: dimensione normale
+        scale = 1.0
+    if scale > 1.0 and "QT_SCALE_FACTOR" not in os.environ:
+        os.environ["QT_SCALE_FACTOR"] = f"{min(scale, 1.5):.2f}"
+
+
 def main() -> int:
     _setup_crash_log()
     if sys.platform == "win32":
@@ -104,6 +115,7 @@ def main() -> int:
             pass
 
     QApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
+    _apply_text_size()
     app = QApplication(sys.argv)
     app.setApplicationName(APP_NAME)
     app.setStyle("Fusion")

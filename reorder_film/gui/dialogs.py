@@ -19,6 +19,7 @@ from .widgets import logo_pixmap
 from .workers import CallWorker, PosterLoader, start_thread
 
 TMDB_API_PAGE = "https://www.themoviedb.org/settings/api"
+TEXT_SIZES = (("Normale", 1.0), ("Grande", 1.15), ("Molto grande", 1.3))
 
 
 class SettingsDialog(QDialog):
@@ -93,6 +94,18 @@ class SettingsDialog(QDialog):
                                         "all'episodio successivo")
         self.external_player.setChecked(bool(settings.extra.get("lettore_esterno")))
         lay.addWidget(self.external_player)
+        text_row = QHBoxLayout()
+        text_row.addWidget(QLabel("Dimensione del testo"))
+        self.text_size = QComboBox()
+        for label, value in TEXT_SIZES:
+            self.text_size.addItem(label, value)
+        current = float(settings.extra.get("scala_testo", 1.0))
+        self.text_size.setCurrentIndex(max(0, self.text_size.findData(current)))
+        self.text_size.setToolTip("Ingrandisce testi, pulsanti e locandine (dal prossimo avvio) e i testi della "
+                                  "modalità TV (subito)")
+        text_row.addWidget(self.text_size)
+        text_row.addStretch(1)
+        lay.addLayout(text_row)
 
         if on_backups is not None:
             label = QLabel("COPIE DI SICUREZZA DELL'ARCHIVIO")
@@ -168,6 +181,7 @@ class SettingsDialog(QDialog):
         self.settings.api_key = self._pending_key
         self.settings.include_subfolders = self.subfolders.isChecked()
         self.settings.extra["lettore_esterno"] = self.external_player.isChecked()
+        self.settings.extra["scala_testo"] = self.text_size.currentData()
         self.settings.save()
         self.accept()
 

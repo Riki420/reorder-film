@@ -1027,3 +1027,51 @@ def test_finestra_episodi_in_modalita_tv(window, monkeypatch):
     assert dlg.result() == QtWidgets.QDialog.DialogCode.Accepted
     QtWidgets.QApplication.processEvents()
     assert [m.episode.code for m in played] == ["S01E02"]
+
+
+# ------------------------------------------- 4.9: modalità TV più leggibile
+def test_tv_a_caso_e_qualita(window):
+    from PySide6.QtCore import QEvent, Qt
+    from PySide6.QtGui import QKeyEvent
+    from reorder_film.gui.tv_mode import quality_tags
+    from reorder_film.videoinfo import VideoInfo
+    inception = next(m for m in window.model.movies if m.display_title() == "Inception")
+    inception.video = VideoInfo(width=3840, height=2160, hdr=True, audio=["ITA", "ENG"], subs=["ITA"])
+    assert quality_tags(inception) == ["4K", "HDR", "Audio ITA · ENG", "Sottotitoli ITA"]
+    window.enter_tv()
+    tv = window.tv_view
+    tv.resize(1920, 1080)
+
+    def key(k):
+        tv.keyPressEvent(QKeyEvent(QEvent.Type.KeyPress, k, Qt.KeyboardModifier.NoModifier))
+
+    tv.in_bar, tv.bar_col = True, [k for k, _l, _a in tv.bar_items()].index("random")
+    key(Qt.Key.Key_Return)                                    # «A caso»: la scheda di un titolo
+    first = tv.detail
+    assert first is not None and [k for k, _l in tv.detail_buttons()][:2] == ["play", "random"]
+    tv.grab()
+    key(Qt.Key.Key_Right)                                     # «Un altro»
+    key(Qt.Key.Key_Return)
+    assert tv.detail is not first and tv.detail_buttons()[tv.detail_btn][0] == "random"
+    key(Qt.Key.Key_Escape)
+    assert tv.detail is None and "random" not in [k for k, _l in tv.detail_buttons()]
+    tv.open_detail(inception)
+    tv.grab()                                                 # con le etichette della qualità
+
+
+def test_dimensione_del_testo(window, monkeypatch):
+    from reorder_film.gui.tv_mode import TV_TEXT
+    window.settings.extra["scala_testo"] = 1.3
+    window.enter_tv()
+    tv = window.tv_view
+    assert abs(tv.scale - TV_TEXT * 1.3) < 1e-6
+    assert tv._fs(15, 50, 1080) == int(1080 / 50 * TV_TEXT * 1.3)
+    window.exit_tv()
+    # all'avvio: tutta la finestra più grande
+    from reorder_film import app as appmod
+    from reorder_film.config import Settings
+    monkeypatch.delenv("QT_SCALE_FACTOR", raising=False)
+    monkeypatch.setattr(Settings, "load", classmethod(lambda cls: cls(extra={"scala_testo": 1.15})))
+    appmod._apply_text_size()
+    assert os.environ["QT_SCALE_FACTOR"] == "1.15"
+    monkeypatch.delenv("QT_SCALE_FACTOR")

@@ -7,6 +7,7 @@ Scrivendo si cerca subito."""
 
 from __future__ import annotations
 
+import random
 from collections import Counter
 from dataclasses import dataclass, field
 from typing import Callable
@@ -85,6 +86,38 @@ def _choice_label(choices: list[tuple[str, str]], value: str, default: str) -> s
     return default
 
 
+TV_TEXT = 1.12  # caratteri della modalità TV rispetto alla prima versione
+
+
+def _shadow_text(p: QPainter, rect: QRect, flags, text: str, color, blur: int = 2) -> None:
+    """Testo con un'ombra scura sotto: si legge anche sopra un'immagine accesa."""
+    pen = p.pen()
+    p.setPen(QColor(0, 0, 0, 190))
+    for dx, dy in ((blur, blur), (0, blur), (blur, 0), (-1, blur)):
+        p.drawText(rect.translated(dx, dy), flags, text)
+    p.setPen(color if isinstance(color, QColor) else c(color))
+    p.drawText(rect, flags, text)
+    p.setPen(pen)
+
+
+def quality_tags(movie: MovieFile) -> list[str]:
+    """Le etichette sotto il titolo: qualità, HDR, audio e sottotitoli italiani."""
+    v = movie.video
+    if v is None:
+        return []
+    tags = []
+    if v.quality:
+        tags.append(v.quality)
+    if v.hdr:
+        tags.append("HDR")
+    known = [a for a in dict.fromkeys(v.audio) if a]
+    if known:
+        tags.append("Audio " + " · ".join(known[:3]))
+    if "ITA" in [s for s in v.subs if s]:
+        tags.append("Sottotitoli ITA")
+    return tags
+
+
 class TvView(QWidget):
     activated = Signal(object)  # MovieFile: «Guarda» nella scheda
     trailer = Signal(object)    # MovieFile: «Trailer» nella scheda
@@ -93,8 +126,11 @@ class TvView(QWidget):
     def __init__(self, rows: list[TvRow] | Callable[[TvFilters], list[TvRow]],
                  poster: Callable[[MovieFile], QPixmap | None],
                  request_image: Callable[[str, str], None], parent: QWidget,
-                 filters: TvFilters | None = None, choices: TvChoices | None = None):
+                 filters: TvFilters | None = None, choices: TvChoices | None = None, text_scale: float = 1.0):
         super().__init__(parent)
+        # caratteri un po' più grandi di prima, per leggere dal divano; × la scelta nelle Impostazioni
+        self.scale = TV_TEXT * text_scale
+        self._from_random = False
         self._rows_for = rows if callable(rows) else (lambda _f, r=rows: r)
         self.filters = filters or TvFilters()
         self.choices = choices or TvChoices()
@@ -143,6 +179,7 @@ class TvView(QWidget):
             ("content:", "Tutti", f.content == ""),
             ("content:film", "🎬  Film", f.content == "film"),
             ("content:tv", "📺  Serie TV", f.content == "tv"),
+            ("random", "🎲  A caso", False),
             ("genre", _choice_label(ch.genre, f.genre, "Genere") + "  ▾", bool(f.genre)),
             ("period", _choice_label(ch.period, f.period, "Anni") + "  ▾", bool(f.period)),
             ("list", _choice_label(ch.list, f.list, "Liste") + "  ▾", bool(f.list)),
@@ -162,6 +199,8 @@ class TvView(QWidget):
                 self.update()
         elif key.startswith("content:"):
             self.set_filter(content=key.split(":", 1)[1])
+        elif key == "random":
+            self.open_random()
         elif key == "reset":
             self.filters = TvFilters()
             self.refresh()
@@ -183,6 +222,35 @@ class TvView(QWidget):
     def _type(self, text: str) -> None:
         self.in_bar, self.bar_col = True, 0
         self.set_filter(text=self.filters.text + text)
+
+    def _fs(self, minimum: int, div: int, h: int) -> int:
+        """Dimensione di un carattere: cresce con lo schermo e con la scelta nelle Impostazioni."""
+        return int(max(minimum, h / div) * self.scale)
+
+    def _paint_tags(self, p: QPainter, movie: MovieFile, x: int, y: int, h: int) -> int:
+        """Le etichette della qualità; ritorna l'altezza usata (0 se non ce ne sono)."""
+        tags = quality_tags(movie)
+        if not tags:
+            return 0
+        font = QFont("Segoe UI")
+        font.setPixelSize(self._fs(12, 62, h))
+        font.setBold(True)
+        p.setFont(font)
+        fm = p.fontMetrics()
+        th = fm.height() + 10
+        for i, tag in enumerate(tags):
+            tw = fm.horizontalAdvance(tag) + 20
+            rect = QRect(x, y, tw, th)
+            path = QPainterPath()
+            path.addRoundedRect(QRectF(rect), 6, 6)
+            gold = i == 0
+            p.fillPath(path, c(theme.GOLD, 230) if gold else QColor(0, 0, 0, 150))
+            p.setPen(QPen(c(theme.GOLD if gold else "#ffffff", 220 if gold else 90), 1.2))
+            p.drawPath(path)
+            p.setPen(c("#17120a") if gold else c(theme.TEXT))
+            p.drawText(rect, Qt.AlignmentFlag.AlignCenter, tag)
+            x += tw + 8
+        return th
 
     # ----------------------------------------------------------- stato
     @property
@@ -244,7 +312,24 @@ class TvView(QWidget):
 
     def close_detail(self) -> None:
         self.detail = None
+        self._from_random = False
         self.update()
+
+    def open_random(self) -> None:
+        """«A caso»: la scheda di un titolo pescato fra quelli mostrati (con i filtri scelti)."""
+        seen, pool = set(), []
+        for row in self.rows:
+            for m in row.movies:
+                if id(m) not in seen:
+                    seen.add(id(m))
+                    pool.append(m)
+        if self.detail is not None and len(pool) > 1:
+            pool = [m for m in pool if m is not self.detail]
+        if not pool:
+            return
+        self.in_bar = False
+        self.open_detail(random.choice(pool))
+        self._from_random = True
 
     def detail_buttons(self) -> list[tuple[str, str]]:
         m = self.detail
@@ -252,6 +337,8 @@ class TvView(QWidget):
             return []
         play = "Stagioni ed episodi" if m.series_rep else "▶  Guarda"
         out = [("play", play)]
+        if self._from_random:
+            out.append(("random", "🎲  Un altro"))
         if m.match or m.manual_title:
             out.append(("trailer", "Trailer"))
         out.append(("back", "Indietro"))
@@ -262,6 +349,10 @@ class TvView(QWidget):
         movie = self.detail
         if key == "back":
             self.close_detail()
+        elif key == "random":
+            index = self.detail_btn
+            self.open_random()
+            self.detail_btn = index  # resta su «Un altro»: Invio di nuovo, un altro ancora
         elif key == "trailer":
             self.trailer.emit(movie)
         else:
@@ -409,10 +500,11 @@ class TvView(QWidget):
         image = self._images.get(f"{BACKDROP_SIZE}{path}") if path else None
         if image is not None:
             paint_cover(p, self.rect(), image, anchor_y=0.3)
-        left = QLinearGradient(0, 0, w * 0.75, 0)
-        left.setColorAt(0.0, c(theme.BG, 250))
-        left.setColorAt(0.55, c(theme.BG, 200))
-        left.setColorAt(1.0, c(theme.BG, 40))
+        # sfumatura più scura dove c'è il testo: si legge anche sopra immagini accese
+        left = QLinearGradient(0, 0, w * 0.85, 0)
+        left.setColorAt(0.0, c(theme.BG, 252))
+        left.setColorAt(0.6, c(theme.BG, 232))
+        left.setColorAt(1.0, c(theme.BG, 90))
         p.fillRect(self.rect(), left)
         bottom = QLinearGradient(0, h * 0.55, 0, h)
         bottom.setColorAt(0.0, c(theme.BG, 0))
@@ -439,36 +531,39 @@ class TvView(QWidget):
         tw = int(w * 0.48)
         y = top
         p.setPen(c(theme.GOLD))
-        p.setFont(QFont(theme.display_font(max(14, h // 55), bold=False)))
+        p.setFont(QFont(theme.display_font(self._fs(14, 55, h), bold=False)))
         p.drawText(QRect(tx, y, tw, h // 30), Qt.AlignmentFlag.AlignLeft,
                    "SERIE TV" if movie.kind == "episode" else "FILM")
         y += h // 26
         p.setPen(c(theme.TEXT))
-        p.setFont(theme.display_font(max(30, h // 13)))
+        p.setFont(theme.display_font(self._fs(30, 13, h)))
         title_rect = QRect(tx, y, tw, h // 5)
         bound = p.boundingRect(title_rect, Qt.TextFlag.TextWordWrap, movie.display_title())
         p.drawText(title_rect, Qt.TextFlag.TextWordWrap, movie.display_title())
         y += min(bound.height(), title_rect.height()) + h // 60
-        p.setFont(theme.display_font(max(15, h // 45), bold=False))
-        p.setPen(c(theme.MUTED))
-        p.drawText(QRect(tx, y, tw, h // 24), Qt.AlignmentFlag.AlignLeft, describe(movie))
-        y += h // 18
+        p.setFont(theme.display_font(self._fs(15, 45, h), bold=False))
+        meta_h = p.fontMetrics().height() + 6
+        _shadow_text(p, QRect(tx, y, tw, meta_h), Qt.AlignmentFlag.AlignLeft, describe(movie), "#bdb8cc")
+        y += meta_h + h // 80
+        tags_h = self._paint_tags(p, movie, tx, y, h)
+        y += (tags_h + h // 50) if tags_h else h // 60
         plot = (movie.match.overview if movie.match else "") or ""
         if plot:
             body = QFont("Segoe UI")
-            body.setPixelSize(max(15, h // 46))
+            body.setPixelSize(self._fs(15, 46, h))
             body.setWeight(QFont.Weight.Normal)
             body.setStretch(QFont.Stretch.Unstretched)
             p.setFont(body)
-            p.setPen(QColor("#dcd8e4"))
-            lines = 7
-            p.drawText(QRect(tx, y, tw, lines * p.fontMetrics().lineSpacing() + 4), Qt.TextFlag.TextWordWrap,
-                       _clip(plot, p.fontMetrics(), tw, lines))
+            line = p.fontMetrics().lineSpacing() or 1
+            buttons_top = int(h * 0.16) + int(h * 0.56) - max(48, h // 16) - h // 40
+            lines = max(2, min(7, (buttons_top - y) // line))
+            _shadow_text(p, QRect(tx, y, tw, lines * line + 4), Qt.TextFlag.TextWordWrap,
+                         _clip(plot, p.fontMetrics(), tw, lines), QColor("#eeeaf4"))
         # pulsanti, in basso a destra della locandina
         self._detail_hits = []
         bx, by = tx, prect.bottom() - max(48, h // 16)
         bh = max(48, h // 16)
-        font = theme.display_font(max(16, h // 48))
+        font = theme.display_font(self._fs(16, 48, h))
         p.setFont(font)
         for i, (key, label) in enumerate(self.detail_buttons()):
             bw = p.fontMetrics().horizontalAdvance(label) + bh
@@ -487,7 +582,7 @@ class TvView(QWidget):
             p.drawText(rect, Qt.AlignmentFlag.AlignCenter, label)
             self._detail_hits.append((rect, i))
             bx += bw + 14
-        hint = QFont(theme.display_font(max(13, h // 60), bold=False))
+        hint = QFont(theme.display_font(self._fs(13, 60, h), bold=False))
         p.setFont(hint)
         p.setPen(c(theme.MUTED))
         p.drawText(QRect(x, h - h // 14, w - 2 * x, h // 30), Qt.AlignmentFlag.AlignLeft,
@@ -496,10 +591,10 @@ class TvView(QWidget):
     def _paint_bar(self, p: QPainter, w: int, h: int) -> None:
         """La barra in alto: ricerca, Tutti/Film/Serie TV, genere, anni, liste."""
         self._bar_hits = []
-        font = theme.display_font(max(13, h // 62), bold=False)
+        font = theme.display_font(self._fs(13, 62, h), bold=False)
         p.setFont(font)
         fm = p.fontMetrics()
-        chip_h = max(30, h // 26)
+        chip_h = self._fs(30, 26, h)
         pad = chip_h // 2
         x, y = int(w * 0.05), max(12, h // 45)
         for i, (key, label, active) in enumerate(self.bar_items()):
@@ -531,7 +626,7 @@ class TvView(QWidget):
         self._picker_hits = []
         options = getattr(self.choices, self.picker)
         p.fillRect(self.rect(), c(theme.BG, 170))
-        p.setFont(theme.display_font(max(16, h // 45), bold=False))
+        p.setFont(theme.display_font(self._fs(16, 45, h), bold=False))
         fm = p.fontMetrics()
         line = int(fm.height() * 1.9)
         visible = max(3, min(len(options), int(h * 0.7) // line))
@@ -571,8 +666,9 @@ class TvView(QWidget):
             # l'immagine occupa i due terzi di destra e sfuma a sinistra e in basso
             area = QRect(int(w * 0.30), 0, w - int(w * 0.30), hero.height())
             paint_cover(p, area, image, anchor_y=0.25)
-            left = QLinearGradient(area.left(), 0, area.left() + area.width() * 0.45, 0)
+            left = QLinearGradient(area.left(), 0, area.left() + area.width() * 0.62, 0)
             left.setColorAt(0.0, c(theme.BG, 255))
+            left.setColorAt(0.45, c(theme.BG, 205))
             left.setColorAt(1.0, c(theme.BG, 0))
             p.fillRect(area, left)
             bottom = QLinearGradient(0, hero.height() * 0.55, 0, hero.height())
@@ -583,32 +679,34 @@ class TvView(QWidget):
         text_w = int(w * 0.42)
         y = int(h * 0.11)  # sopra c'è la barra dei filtri
         p.setPen(c(theme.GOLD))
-        small = QFont(theme.display_font(max(14, h // 55), bold=False))
+        small = QFont(theme.display_font(self._fs(14, 55, h), bold=False))
         p.setFont(small)
         p.drawText(QRect(x, y, text_w, h // 30), Qt.AlignmentFlag.AlignLeft, self.rows[self.row].title.upper())
         y += h // 26
-        title_font = theme.display_font(max(28, h // 15))
+        title_font = theme.display_font(self._fs(28, 15, h))
         p.setFont(title_font)
         p.setPen(c(theme.TEXT))
         title_rect = QRect(x, y, text_w, h // 6)
         bound = p.boundingRect(title_rect, Qt.TextFlag.TextWordWrap, movie.display_title())
         p.drawText(title_rect, Qt.TextFlag.TextWordWrap, movie.display_title())
         y += min(bound.height(), title_rect.height()) + h // 70
-        p.setFont(theme.display_font(max(15, h // 48), bold=False))
-        p.setPen(c(theme.MUTED))
-        p.drawText(QRect(x, y, text_w, h // 25), Qt.AlignmentFlag.AlignLeft, describe(movie))
-        y += h // 22
+        p.setFont(theme.display_font(self._fs(15, 48, h), bold=False))
+        meta_h = p.fontMetrics().height() + 4
+        _shadow_text(p, QRect(x, y, text_w, meta_h), Qt.AlignmentFlag.AlignLeft, describe(movie), "#bdb8cc")
+        y += meta_h + h // 90
+        tags_h = self._paint_tags(p, movie, x, y, h)
+        y += (tags_h + h // 60) if tags_h else h // 80
         plot = (movie.match.overview if movie.match else "") or ""
         if plot:
             body = QFont("Segoe UI")
-            body.setPixelSize(max(15, h // 50))
+            body.setPixelSize(self._fs(15, 50, h))
             body.setWeight(QFont.Weight.Normal)
             body.setStretch(QFont.Stretch.Unstretched)
             p.setFont(body)
-            p.setPen(QColor("#d8d4e2"))
             plot_rect = QRect(x, y, text_w, int(h * 0.62) - y - h // 18)
             lines = max(1, plot_rect.height() // (p.fontMetrics().lineSpacing() or 1))
-            p.drawText(plot_rect, Qt.TextFlag.TextWordWrap, _clip(plot, p.fontMetrics(), text_w, lines))
+            _shadow_text(p, plot_rect, Qt.TextFlag.TextWordWrap, _clip(plot, p.fontMetrics(), text_w, lines),
+                         QColor("#e6e2ee"))
         p.setPen(c(theme.MUTED))
         p.setFont(small)
         p.drawText(QRect(x, int(h * 0.62) - h // 22, w - 2 * x, h // 30), Qt.AlignmentFlag.AlignLeft,
@@ -619,7 +717,7 @@ class TvView(QWidget):
         card_h = int(h * 0.27)
         card_w = int(card_h * 2 / 3)
         gap = max(10, card_w // 9)
-        title_h = max(26, h // 28)
+        title_h = self._fs(26, 28, h)
         x0 = int(w * 0.05)
         y = int(h * 0.64)
         for r in range(self.row, len(self.rows)):
@@ -627,7 +725,7 @@ class TvView(QWidget):
                 break
             row = self.rows[r]
             focused_row = r == self.row and not self.in_bar
-            p.setFont(theme.display_font(max(18, h // 40)))
+            p.setFont(theme.display_font(self._fs(18, 40, h)))
             p.setPen(c(theme.TEXT if focused_row else theme.MUTED))
             p.drawText(QRect(x0, y, w - 2 * x0, title_h), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
                        f"{row.title}   {len(row.movies)}")
