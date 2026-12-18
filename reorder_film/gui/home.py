@@ -47,8 +47,10 @@ def saga_ids(movies: list[MovieFile]) -> set[int]:
     return {cid for cid, ids in films.items() if len(ids) > 1}
 
 
-def build_sections(movies: list[MovieFile], content: str = "") -> list[Section]:
-    """Le righe della Home: «Aggiunti di recente» e poi un decennio per riga.
+def build_sections(movies: list[MovieFile], content: str = "", lists: dict[str, list[str]] | None = None,
+                   list_key=None) -> list[Section]:
+    """Le righe della Home: «Aggiunti di recente», le liste personali (♥ Preferiti per
+    prima, ognuna dal titolo aggiunto più di recente) e poi un decennio per riga.
     Una locandina per film: niente CD2 né doppioni ripetuti."""
     seen: set = set()
     films: list[int] = []  # una riga del modello per film (la prima: CD1 o il file intero)
@@ -72,6 +74,17 @@ def build_sections(movies: list[MovieFile], content: str = "") -> list[Section]:
     sections: list[Section | None] = []
     recent = sorted(films, key=lambda i: -_added(by(i)))
     sections.append(section("Aggiunti di recente", recent, {"sort": "added"}))
+
+    if lists and list_key is not None:
+        by_key: dict[str, int] = {}
+        for i in films:
+            key = list_key(by(i))
+            if key is not None:
+                by_key.setdefault(key, i)
+        for name, items in lists.items():
+            rows = [by_key[k] for k in items if k in by_key]
+            label = f"♥ {name}" if name == "Preferiti" else name
+            sections.append(section(label, rows, {"status": f"list:{name}"}))
 
     # Poi un decennio per riga, dal più recente; dentro, dal film più vecchio al più nuovo
     decades = Counter((by(i).display_year() or 0) // 10 * 10 for i in films if by(i).display_year())

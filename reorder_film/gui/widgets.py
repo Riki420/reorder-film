@@ -546,3 +546,62 @@ class ClickableLabel(QLabel):
     def mousePressEvent(self, event) -> None:  # noqa: N802
         self.clicked.emit()
         super().mousePressEvent(event)
+
+
+# ------------------------------------------------------------ Sfondo di scena
+def paint_cover(p: QPainter, rect: QRect, pixmap: QPixmap, anchor_y: float = 0.3) -> None:
+    """Disegna l'immagine a riempire rect (ritagliata, senza deformarla)."""
+    if pixmap.isNull() or rect.isEmpty():
+        return
+    scaled = pixmap.scaled(rect.size(), Qt.AspectRatioMode.KeepAspectRatioByExpanding,
+                           Qt.TransformationMode.SmoothTransformation)
+    sx = (scaled.width() - rect.width()) // 2
+    sy = int((scaled.height() - rect.height()) * anchor_y)
+    p.drawPixmap(rect, scaled, QRect(sx, sy, rect.width(), rect.height()))
+
+
+class BackdropHeader(QWidget):
+    """Testa della scheda: l'immagine di scena del film sfumata nello sfondo, con la
+    locandina sopra."""
+
+    def __init__(self, poster_size: QSize, height: int, parent: QWidget | None = None):
+        super().__init__(parent)
+        self.setFixedHeight(height)
+        self._backdrop = QPixmap()
+        self._scaled: QPixmap | None = None
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 20, 0, 0)
+        self.poster = QLabel()
+        self.poster.setFixedSize(poster_size)
+        self.poster.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        lay.addWidget(self.poster, 0, Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
+
+    def set_backdrop(self, pixmap: QPixmap | None) -> None:
+        self._backdrop = pixmap if pixmap is not None else QPixmap()
+        self._scaled = None
+        self.update()
+
+    def has_backdrop(self) -> bool:
+        return not self._backdrop.isNull()
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        self._scaled = None
+        super().resizeEvent(event)
+
+    def paintEvent(self, _event) -> None:  # noqa: N802
+        if self._backdrop.isNull():
+            return
+        if self._scaled is None or self._scaled.size() != self.size():
+            self._scaled = QPixmap(self.size())
+            self._scaled.fill(Qt.GlobalColor.transparent)
+            sp = QPainter(self._scaled)
+            paint_cover(sp, self.rect(), self._backdrop)
+            # sfumato: l'immagine si vede in alto e si scioglie nel colore del pannello
+            grad = QLinearGradient(0, 0, 0, self.height())
+            grad.setColorAt(0.0, c(theme.SURFACE, 70))
+            grad.setColorAt(0.55, c(theme.SURFACE, 170))
+            grad.setColorAt(1.0, c(theme.SURFACE, 255))
+            sp.fillRect(self.rect(), grad)
+            sp.end()
+        p = QPainter(self)
+        p.drawPixmap(0, 0, self._scaled)

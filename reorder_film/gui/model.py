@@ -258,7 +258,9 @@ class MovieFilter(QSortFilterProxyModel):
         self.sort_mode = "column"  # "column" = clic sull'intestazione dell'elenco
         self.saga_ids: set[int] = set()  # saghe con almeno 2 film (filtro «Saghe»)
         self.period = ""  # "" tutti | "d1990" decennio | "y1994" anno | "none" anno sconosciuto
-        self.status = "all"  # all | matched | unmatched
+        self.status = "all"  # all | matched | unmatched | manual | dup | saga | list:<nome>
+        self._lists: dict[str, set[str]] = {}
+        self._list_key = None  # MovieFile -> chiave della lista (dall'archivio)
         self.setSortCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
 
     def set_filters(self, text: str | None = None, genre: str | None = None, status: str | None = None,
@@ -280,6 +282,12 @@ class MovieFilter(QSortFilterProxyModel):
             self.status = status
         self.invalidateFilter()
 
+    def set_lists(self, lists: dict[str, list[str]], key) -> None:
+        self._lists = {name: set(items) for name, items in lists.items()}
+        self._list_key = key
+        if self.status.startswith("list:"):
+            self.invalidateFilter()
+
     def filterAcceptsRow(self, row, parent) -> bool:  # noqa: N802
         movie: MovieFile = self.sourceModel().movies[row]
         if self.cards and movie.kind == "episode" and movie.series_group and not movie.series_rep:
@@ -298,6 +306,10 @@ class MovieFilter(QSortFilterProxyModel):
             return False
         if self.status == "saga" and not (movie.match and movie.match.collection_id in self.saga_ids):
             return False
+        if self.status.startswith("list:"):
+            items = self._lists.get(self.status[5:], ())
+            if self._list_key is None or self._list_key(movie) not in items:
+                return False
         if self.genre and self.genre not in movie.genres():
             return False
         if self.quality:

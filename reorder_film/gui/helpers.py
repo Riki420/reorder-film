@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 import urllib.parse
 from pathlib import Path
 
@@ -12,6 +13,8 @@ from PySide6.QtGui import QPixmap
 from .. import organizer
 from ..organizer import MovieFile
 from . import theme
+
+BACKDROP_SIZE = "w780"  # immagini di scena di TMDb: nitide anche a schermo intero
 
 
 def trailer_url(movie: MovieFile) -> str | None:
@@ -101,6 +104,32 @@ def human_size(size: int) -> str:
             return f"{size:.1f} {unit}" if unit in ("GB", "MB") else f"{size} {unit}"
         size /= 1024
     return f"{size:.1f} GB"
+
+
+def big_size(size: float) -> str:
+    """Dimensioni dei dischi: «850 GB», «1,8 TB» (alla italiana, con la virgola)."""
+    gb = size / 1024 ** 3
+    if gb >= 1000:
+        return f"{gb / 1024:.1f} TB".replace(".", ",")
+    return f"{gb:.0f} GB" if gb >= 10 else f"{gb:.1f} GB".replace(".", ",")
+
+
+def disk_space(root) -> tuple[str, str, str] | None:
+    """Spazio libero del disco della collezione: (testo, livello, suggerimento).
+    Livello: "ok", "low" (meno del 10% o 50 GB) o "full" (meno del 3% o 10 GB)."""
+    try:
+        usage = shutil.disk_usage(str(root))
+    except OSError:
+        return None
+    free, total = usage.free, usage.total
+    drive = os.path.splitdrive(str(root))[0] or str(root)
+    text = f"💾  {drive} liberi {big_size(free)} su {big_size(total)}"
+    share = free / total if total else 0
+    if share < 0.03 or free < 10 * 1024 ** 3:
+        return text, "full", "Disco quasi pieno: libera spazio prima di copiare altri film"
+    if share < 0.10 or free < 50 * 1024 ** 3:
+        return text, "low", "Lo spazio sul disco sta finendo"
+    return text, "ok", f"Occupati {big_size(total - free)} ({(1 - share) * 100:.0f}%)"
 
 
 def expand_series(movies: list[MovieFile]) -> list[MovieFile]:

@@ -16,16 +16,21 @@ from .widgets import app_icon
 from .window_actions import ActionsMixin
 from .window_analysis import AnalysisMixin
 from .window_detail import DetailMixin
+from .window_lists import ListsMixin
+from .window_tv import TvMixin
 from .window_ui import UiMixin
 from .window_views import ViewsMixin
 from .workers import ApplyWorker, PosterLoader, UndoWorker, wait_all_threads
 
 
-class MainWindow(UiMixin, ViewsMixin, AnalysisMixin, ActionsMixin, DetailMixin, QMainWindow):
+class MainWindow(UiMixin, ViewsMixin, AnalysisMixin, ActionsMixin, ListsMixin, TvMixin, DetailMixin,
+                 QMainWindow):
     """La finestra è divisa in parti (mixin), ognuna nel suo file:
     window_ui (costruzione), window_views (viste e filtri), window_analysis
     (analisi e riorganizzazione), window_actions (azioni sui titoli),
-    window_detail (scheda laterale). Qui restano lo stato e la chiusura."""
+    window_lists (preferiti e liste), window_tv (modalità TV), window_detail
+    (scheda laterale).
+    Qui restano lo stato e la chiusura."""
 
     def __init__(self):
         super().__init__()
@@ -40,6 +45,7 @@ class MainWindow(UiMixin, ViewsMixin, AnalysisMixin, ActionsMixin, DetailMixin, 
         self.root: Path | None = None
         self.library: Library | None = None
         self.busy = False
+        self.lists: dict[str, list[str]] = {}  # liste personali (♥ Preferiti, …)
 
         self._plan_timer = QTimer(self, singleShot=True, interval=120, timeout=self._replan)
         self._stats_timer = QTimer(self, interval=400, timeout=self._update_stats)

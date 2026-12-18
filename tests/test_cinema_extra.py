@@ -1,0 +1,233 @@
+"""Novità della 3.5: spazio sul disco, «Cosa guardo stasera?», Preferiti e liste,
+sfondi di scena e modalità TV."""
+
+import os
+import random
+from collections import namedtuple
+
+import pytest
+from conftest import make_files, match
+
+from reorder_film.library import Library
+from reorder_film.organizer import mark_series, scan_folder
+from reorder_film.tmdb import MovieMatch, TMDbClient
+
+
+# ------------------------------------------------------------ spazio disco
+Usage = namedtuple("Usage", "total used free")
+GB = 1024 ** 3
+
+
+@pytest.mark.parametrize("free, total, level", [
+    (900 * GB, 2000 * GB, "ok"),
+    (40 * GB, 1000 * GB, "low"),       # meno di 50 GB (ma più del 3%)
+    (150 * GB, 2000 * GB, "low"),      # meno del 10%
+    (5 * GB, 2000 * GB, "full"),
+])
+def test_spazio_sul_disco(monkeypatch, tmp_path, free, total, level):
+    from reorder_film.gui import helpers
+    monkeypatch.setattr(helpers.shutil, "disk_usage", lambda _p: Usage(total, total - free, free))
+    text, got, _tip = helpers.disk_space(tmp_path)
+    assert got == level
+    assert "liberi" in text and "TB" in text
+
+
+def test_dimensioni_dei_dischi():
+    from reorder_film.gui.helpers import big_size
+    assert big_size(1.8 * 1024 * GB) == "1,8 TB"
+    assert big_size(850 * GB) == "850 GB"
+    assert big_size(3.5 * GB) == "3,5 GB"
+
+
+# -------------------------------------------------- «Cosa guardo stasera?»
+def _collection(tmp_path):
+    make_files(tmp_path, [
+        "Inception (2010).mkv", "Avatar CD1.avi", "Avatar CD2.avi", "Pulp Fiction (1994).mkv",
+        "Film ignoto.mkv",
+        "Serie TV/Dramma/Breaking Bad (2008)/Stagione 01/Breaking Bad - S01E01.mkv",
+        "Serie TV/Dramma/Breaking Bad (2008)/Stagione 01/Breaking Bad - S01E02.mkv",
+    ])
+    movies = scan_folder(tmp_path)
+    ids = {"Inception": 27205, "Avatar": 19995, "Pulp Fiction": 680}
+    for m in movies:
+        for title, tmdb_id in ids.items():
+            if m.path.name.startswith(title):
+                m.match = match(tmdb_id, title, 2000, ["Azione"])
+        if m.kind == "episode":
+            m.match = match(1396, "Breaking Bad", 2008, ["Dramma"])
+            m.match.media = "tv"
+    mark_series(movies)
+    return movies
+
+
+def test_candidati_una_scheda_per_titolo(tmp_path):
+    from reorder_film.gui.tonight import candidates
+    movies = _collection(tmp_path)
+    pool = candidates(movies, lambda _row: True)
+    titles = sorted(m.display_title() for m in pool)
+    # niente CD2, una sola scheda per la serie, e il film ignoto solo se mancano i riconosciuti
+    assert titles == ["Avatar", "Breaking Bad", "Inception", "Pulp Fiction"]
+    only_unknown = candidates(movies, lambda row: movies[row].match is None)
+    assert [m.path.name for m in only_unknown] == ["Film ignoto.mkv"]
+
+
+def test_tre_proposte_senza_ripetere(tmp_path):
+    from reorder_film.gui.tonight import pick
+    from reorder_film.gui.helpers import film_key
+    movies = _collection(tmp_path)
+    pool = [m for m in movies if m.match and (m.kind == "film" or m.series_rep) and "CD2" not in m.path.name]
+    shown: set = set()
+    rng = random.Random(1)
+    first = pick(pool, shown, 3, rng)
+    assert len(first) == 3 and len({film_key(m) for m in first}) == 3
+    second = pick(pool, shown, 3, rng, last=first)  # ne resta uno nuovo: si ricomincia
+    assert len(second) == 3
+    assert pick(pool[:2], set(), 3, rng)  # meno di tre titoli: si propongono quelli
+
+
+# ----------------------------------------------------------- liste
+def test_liste_nell_archivio_e_nelle_copie(tmp_path):
+    movies = _collection(tmp_path)
+    lib = Library(tmp_path)
+    assert lib.open()
+    lib.save(movies)
+    inception = next(m for m in movies if m.display_title() == "Inception")
+    bb = next(m for m in movies if m.series_rep)
+    ignoto = next(m for m in movies if not m.match)
+    assert lib.list_key(inception) == "tmdb:27205"
+    assert lib.list_key(bb) == "tmdb:-1396"          # le serie hanno l'ID negativo
+    assert lib.list_key(ignoto) == "file:film ignoto.mkv"
+    lib.set_in_list("Preferiti", [lib.list_key(inception)], True)
+    lib.set_in_list("Natale", [lib.list_key(bb), lib.list_key(ignoto)], True)
+    lib.create_list("Vuota")
+    lists = lib.lists()
+    assert lists["Preferiti"] == ["tmdb:27205"]
+    assert set(lists["Natale"]) == {"tmdb:-1396", "file:film ignoto.mkv"}
+    assert lists["Vuota"] == []
+    lib.rename_list("Natale", "Feste")
+    assert "Natale" not in lib.lists() and len(lib.lists()["Feste"]) == 2
+
+    # la copia di sicurezza porta anche le liste
+    assert lib.backup() is not None
+    lib.delete_list("Feste")
+    lib.set_in_list("Preferiti", ["tmdb:27205"], False)
+    assert lib.lists()["Preferiti"] == []
+    lib.restore(lib.backups()[0])
+    assert lib.lists()["Preferiti"] == ["tmdb:27205"] and len(lib.lists()["Feste"]) == 2
+    lib.close()
+
+
+def test_righe_della_home_per_le_liste(tmp_path):
+    from reorder_film.gui.home import build_sections
+    movies = _collection(tmp_path)
+    lib = Library(tmp_path)
+    lib.open()
+    lists = {"Preferiti": ["tmdb:-1396", "tmdb:27205"], "Vuota": [], "Natale": ["tmdb:680"]}
+    sections = build_sections(movies, "", lists, lib.list_key)
+    titles = [s.title for s in sections]
+    assert titles[:3] == ["Aggiunti di recente", "♥ Preferiti", "Natale"]  # le liste vuote non compaiono
+    fav = sections[1]
+    assert [movies[i].display_title() for i in fav.rows] == ["Breaking Bad", "Inception"]
+    assert fav.see_all == {"status": "list:Preferiti"}
+    only_films = build_sections(movies, "film", lists, lib.list_key)
+    assert [movies[i].display_title() for i in only_films[1].rows] == ["Inception"]
+    lib.close()
+
+
+# ------------------------------------------------------- sfondi di scena
+def test_sfondo_scaricato_con_i_dettagli(monkeypatch):
+    c = TMDbClient("chiave-finta")
+    calls = []
+
+    def fake_get(path, _attempts=5, **params):
+        calls.append(path)
+        return {"backdrop_path": "/scena.jpg", "videos": {"results": []}}
+
+    monkeypatch.setattr(c, "_get", fake_get)
+    m = MovieMatch(27205, "Inception", "Inception", 2010, "Azione", ["Azione"], None, "", 8.4)
+    assert c.fill_collection(m)
+    assert m.backdrop_path == "/scena.jpg"
+    # i dati salvati prima della 3.5 non hanno lo sfondo: online si riscaricano una volta
+    old = MovieMatch(1, "Vecchio", "Vecchio", 1990, None, [], None, "", 6.0)
+    c._collections["1"] = {"t": 0, "id": None, "name": None, "dirs": ["Tizio"], "sport": False, "sim": [],
+                           "trl": "", "trl_lang": None}
+    assert c.fill_collection(old, offline=True)        # offline: tutto tranne lo sfondo
+    assert old.directors == ["Tizio"] and old.backdrop_path is None
+    assert c.fill_collection(old)                      # online: si completa
+    assert old.backdrop_path == "/scena.jpg" and calls == ["/movie/27205", "/movie/1"]
+
+
+# ------------------------------------------------------------- finestra
+QtWidgets = pytest.importorskip("PySide6.QtWidgets")
+
+
+@pytest.fixture
+def window(monkeypatch, tmp_path):
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from reorder_film.config import Settings
+    monkeypatch.setattr(Settings, "load", classmethod(lambda cls: cls(api_key="", last_folder="")))
+    monkeypatch.setattr(Settings, "save", lambda self: None)
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    from reorder_film.gui.main_window import MainWindow
+    win = MainWindow()
+    movies = _collection(tmp_path)
+    win.root = tmp_path
+    win.library = Library(tmp_path)
+    win.library.open()
+    win._on_scanned(movies)
+    win._load_lists()
+    yield win
+    if win.tv_view is not None:
+        win.exit_tv()
+    win.library.close()
+    win.model.set_movies([], win.root)
+    win.deleteLater()
+    app.processEvents()
+
+
+def test_preferiti_dalla_finestra(window):
+    inception = next(m for m in window.model.movies if m.display_title() == "Inception")
+    window.toggle_favorite([inception])
+    assert window.in_list("Preferiti", inception)
+    assert window.status_combo.findData("list:Preferiti") >= 0
+    window.status_combo.setCurrentIndex(window.status_combo.findData("list:Preferiti"))
+    assert window.proxy.rowCount() == 1
+    window.toggle_favorite([inception])
+    assert not window.in_list("Preferiti", inception)
+    assert window.proxy.rowCount() == 0
+    window._show_detail(inception)
+    assert window.d_fav.text().endswith("Preferito")
+
+
+def test_modalita_tv_con_le_frecce(window):
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QKeyEvent
+    from PySide6.QtCore import QEvent
+    window.enter_tv()
+    tv = window.tv_view
+    assert tv is not None and tv.rows[0].title == "Aggiunti di recente"
+    first = tv.current
+
+    def key(k):
+        tv.keyPressEvent(QKeyEvent(QEvent.Type.KeyPress, k, Qt.KeyboardModifier.NoModifier))
+
+    key(Qt.Key.Key_Right)
+    assert tv.current is not first
+    key(Qt.Key.Key_Down)
+    assert tv.row == 1
+    tv.resize(1920, 1080)
+    tv.grab()  # il disegno non va in errore
+    key(Qt.Key.Key_Escape)
+    assert window.tv_view is None
+
+
+def test_cosa_guardo_stasera_finestra(window, monkeypatch):
+    from reorder_film.gui import tonight
+    opened = []
+    monkeypatch.setattr(tonight.TonightDialog, "exec", lambda self: opened.append(
+        [c.movie.display_title() for c in self.cards]))
+    window.tonight()
+    assert len(opened) == 1 and len(opened[0]) == 3
+    window.content_btns["tv"].click()
+    window.tonight()
+    assert opened[1] == ["Breaking Bad"]

@@ -133,12 +133,30 @@ In alto a sinistra due schede separano le due anime dell'app:
   - **Regista**: i più presenti in alto; puoi anche scrivere il nome per cercarlo;
   - **Anno**: decenni («Anni 1990»), anni singoli, «Anno sconosciuto»;
   - **Qualità**: 4K, 1080p, 720p, SD, «Senza audio italiano», «Qualità non letta»;
-  - **Stato**: tutti, riconosciuti, da verificare, scelti a mano, doppioni, saghe.
+  - **Stato**: tutti, riconosciuti, da verificare, scelti a mano, doppioni, saghe, ♥ Preferiti e le tue liste.
 
   **✕ Azzera filtri** li riporta tutti a zero.
 
   I numeri tra parentesi contano i film, non i file: i due CD di Avatar valgono uno.
 - **▶ Guarda il film** lo apre con il lettore video di Windows.
+- **Sfondo di scena**: in cima alla scheda c'è l'immagine di scena del film o della serie (da TMDb), sfumata dietro la locandina. Viene scaricata una volta sola e resta nell'archivio sull'hard disk (come le locandine, scade dopo 6 mesi).
+- **💾 Spazio sul disco**: in alto a destra, «E:\ liberi 120 GB su 2 TB». Diventa arancione quando lo spazio sta finendo (meno del 10% o di 50 GB) e rosso quando il disco è quasi pieno.
+
+## Cosa guardo stasera?
+Il pulsante **🎲 Cosa guardo stasera?** propone **tre titoli a caso**, con locandina, anno, generi, durata, voto e trama. Da ognuno: **▶ Guarda** (per una serie: **📺 Episodi**) oppure **Scheda**. **🎲 Altri 3** pesca nuove proposte senza ripetere quelle già viste.
+Rispetta i filtri: scegli prima *Commedia* e *Anni 1990*, oppure solo *Serie TV*, e le proposte arrivano da lì.
+
+## Preferiti e liste personali
+- **♥ Preferiti**: dal tasto destro su una locandina (anche su più titoli selezionati) o dal pulsante **♡ Preferito** nella scheda.
+- **Liste tue**: *📋 Liste → ➕ Nuova lista…* («Natale», «Con i bambini», «Da rivedere»…). Dallo stesso menu metti o togli un titolo da ogni lista, e rinomini o elimini una lista (i film restano dove sono).
+- Ogni lista è una **riga della Home**, subito dopo «Aggiunti di recente», ed è una voce del filtro **Stato**.
+- Le liste stanno nell'**archivio sull'hard disk** (quindi le ritrovi sull'altro PC) e nelle copie di sicurezza. Un titolo riconosciuto resta nella lista anche se il file viene rinominato o spostato.
+
+## Modalità TV
+**📺 Modalità TV** (in alto, oppure **F11**) mostra la collezione **a schermo intero**, da usare da lontano, per esempio con il PC collegato alla TV con un cavo HDMI:
+- in alto l'immagine di scena del titolo scelto, con titolo, dati e trama;
+- sotto, le stesse righe della Home (recenti, Preferiti, liste, decenni), con locandine grandi;
+- **← →** scorrono la riga, **↑ ↓** cambiano riga, **Invio** fa partire il film (per una serie apre stagioni ed episodi), **Esc** esce. Funzionano anche il mouse e la rotella.
 
 ## Doppioni
 - Se lo stesso film è presente più volte (anche in qualità diverse), sulla locandina compare l'etichetta rossa **DOPPIONE ×2**. I due CD di un film diviso contano come una copia sola.
@@ -175,7 +193,7 @@ Le scelte manuali vengono ricordate, anche nell'archivio sull'hard disk.
 Nella cartella dei film l'app crea `.reorderfilm\` (nascosta), con `collezione.db` e le locandine.
 - **Viaggia con l'hard disk**: attaccato a un altro PC, la collezione si apre subito, con dati e locandine, **anche senza internet**.
 - Un film spostato o rinominato fuori dall'app viene ritrovato dalla dimensione del file.
-- I **dati tuoi** (quale film è ogni file, scelte manuali) restano per sempre.
+- I **dati tuoi** (quale film è ogni file, scelte manuali, Preferiti e liste) restano per sempre.
 - I **dati di TMDb** (trame, locandine, regia, saghe…) **scadono dopo 6 mesi**, come chiedono i termini d'uso di TMDb. Appena sei online vengono riscaricati in automatico tramite l'ID del film, senza doverlo riconoscere di nuovo.
 - **Offline**, i film mai riconosciuti prima restano dove sono (stato «Offline») e vengono sistemati alla prima analisi online.
 - **Copia di sicurezza sul PC**: a ogni analisi, dopo «Ciak, si gira!» e alla chiusura, l'app copia in `%APPDATA%\ReorderFilm\backup\` i tuoi dati (quale film è ogni file e le scelte fatte a mano), non i video né i dati TMDb. Pesa pochi KB, viene salvata solo se è cambiato qualcosa e si tengono le ultime 10. Se l'archivio sull'hard disk sparisce o si rovina, alla prossima analisi l'app propone di ripristinarla. Puoi ripristinare una copia a scelta anche da *Impostazioni → Ripristina una copia di sicurezza…*: le scelte attuali vengono salvate prima, quindi si può tornare indietro.
@@ -243,7 +261,10 @@ Struttura del codice:
   - `window_views.py`: viste, Home, filtri, Cineportale/Riorganizza e statistiche;
   - `window_analysis.py`: analisi, «Ciak, si gira!», annulla e copie di sicurezza;
   - `window_actions.py`: azioni sui titoli (cerca, genere, serie, riproduci, elimina);
-  - `window_detail.py`: scheda del titolo selezionato e film simili;
+  - `window_detail.py`: scheda del titolo selezionato, sfondo di scena e film simili;
+  - `window_lists.py`: Preferiti e liste personali;
+  - `window_tv.py` e `tv_mode.py`: modalità TV a schermo intero;
+  - `tonight.py`: «Cosa guardo stasera?»;
   - `helpers.py`: testi, HTML e immagini usati dalla finestra;
   - `home.py`, `series_dialog.py`, `dialogs.py`, `model.py`, `widgets.py`, `workers.py`: Home, scheda della serie, finestre di dialogo, modello dei dati, disegno delle locandine, lavori in sottofondo.
 

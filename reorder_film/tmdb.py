@@ -64,6 +64,8 @@ class MovieMatch:
     # Solo serie: episodi per stagione {"1": 7, ...} e titoli {"1": [[numero, titolo, data], ...]}
     season_counts: dict | None = None
     seasons: dict | None = None
+    # Immagine di scena orizzontale (sfondo della scheda): "" = nessuna, None = non ancora cercata
+    backdrop_path: str | None = None
 
     @property
     def is_tv(self) -> bool:
@@ -254,7 +256,7 @@ class TMDbClient:
                   for s in item.get("seasons", []) if s.get("season_number") is not None}
         return {"t": time.time(), "id": coll.get("id"), "name": coll.get("name"), "dirs": directors,
                 "sport": bool(keywords & SPORT_KEYWORDS), "sim": similar, "trl": trailer, "trl_lang": lang,
-                "seasons_n": counts or None}
+                "seasons_n": counts or None, "bd": item.get("backdrop_path") or ""}
 
     @staticmethod
     def _apply_extra(match: MovieMatch, info: dict) -> None:
@@ -265,6 +267,8 @@ class TMDbClient:
         match.similar = list(info.get("sim") or [])
         match.trailer = info.get("trl") or ""
         match.trailer_lang = info.get("trl_lang")
+        if "bd" in info:
+            match.backdrop_path = info.get("bd") or ""
         if match.is_tv:
             match.season_counts = info.get("seasons_n") or {}
         apply_sport_genre(match)
@@ -272,14 +276,17 @@ class TMDbClient:
     def fill_collection(self, match: MovieMatch, offline: bool = False) -> bool:
         """Aggiunge al film saga e regia (dalla cache o, se online, da TMDb: una chiamata)."""
         if (match.collection_checked and match.directors is not None and match.sport is not None
-                and match.similar is not None and match.trailer is not None):
+                and match.similar is not None and match.trailer is not None and match.backdrop_path is not None):
             return True
         key = f"tv{match.tmdb_id}" if match.is_tv else str(match.tmdb_id)
         with self._cache_lock:
             info = self._collections.get(key)
-        if info is None or "trl" not in info:  # voci vecchie: mancano regia, sport, simili o trailer
+        usable = info is not None and "trl" in info  # voci vecchie: mancano regia, sport, simili o trailer
+        if not usable or "bd" not in info:  # (prima della 3.5 mancava anche lo sfondo)
             if offline:
-                return False
+                if usable:
+                    self._apply_extra(match, info)  # senza internet: tutto tranne lo sfondo
+                return usable
             try:
                 kind = "tv" if match.is_tv else "movie"
                 item = self._get(f"/{kind}/{int(match.tmdb_id)}", _attempts=3, language=LANGUAGE,

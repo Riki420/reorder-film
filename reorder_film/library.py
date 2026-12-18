@@ -77,6 +77,16 @@ CREATE TABLE IF NOT EXISTS series_pref (   -- scelte dell'utente per una serie
     tv_id INTEGER PRIMARY KEY,
     ep_order TEXT NOT NULL                  -- "tmdb" o "ita" (numerazione italiana)
 );
+CREATE TABLE IF NOT EXISTS lists (         -- liste personali dell'utente («Preferiti», «Natale»…)
+    name    TEXT PRIMARY KEY,
+    created REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS list_items (
+    name  TEXT NOT NULL,                    -- la lista
+    item  TEXT NOT NULL,                    -- "tmdb:680", "tmdb:-1396" (serie) o "file:percorso"
+    added REAL NOT NULL,
+    PRIMARY KEY (name, item)
+);
 CREATE TABLE IF NOT EXISTS tmdb (
     tmdb_id INTEGER PRIMARY KEY,
     data    TEXT NOT NULL,
@@ -210,6 +220,55 @@ class Library:
             "SELECT key, path, size, tmdb_id, manual_title, manual_year, manual_genre, updated, manual_kind "
             "FROM film ORDER BY key").fetchall()) or []
 
+    def _list_rows(self) -> tuple[list[tuple], list[tuple]]:
+        got = self._run(lambda c: (c.execute("SELECT name, created FROM lists ORDER BY name").fetchall(),
+                                   c.execute("SELECT name, item, added FROM list_items ORDER BY name, item").fetchall()))
+        return got or ([], [])
+
+    # ------------------------------------------------------- liste personali
+    def list_key(self, movie: MovieFile) -> str | None:
+        """Come si riconosce un titolo nelle liste: dall'ID di TMDb (resta uguale anche
+        se il file viene rinominato o spostato), altrimenti dal percorso del file."""
+        if movie.match:
+            return f"tmdb:{db_id(movie.match)}"
+        rel = self._rel(movie.path)
+        return f"file:{rel.lower()}" if rel else None
+
+    def lists(self) -> dict[str, list[str]]:
+        """{lista: [titoli, dal più recente]}, le liste nell'ordine di creazione."""
+        def read(c: sqlite3.Connection):
+            out = {name: [] for (name,) in c.execute("SELECT name FROM lists ORDER BY created, name")}
+            for name, item in c.execute("SELECT name, item FROM list_items ORDER BY added DESC"):
+                out.setdefault(name, []).append(item)
+            return out
+        return self._run(read) or {}
+
+    def create_list(self, name: str) -> None:
+        self._run(lambda c: c.execute("INSERT OR IGNORE INTO lists VALUES (?, ?)", (name, time.time())))
+
+    def delete_list(self, name: str) -> None:
+        def write(c: sqlite3.Connection):
+            c.execute("DELETE FROM lists WHERE name = ?", (name,))
+            c.execute("DELETE FROM list_items WHERE name = ?", (name,))
+        self._run(write)
+
+    def rename_list(self, old: str, new: str) -> None:
+        def write(c: sqlite3.Connection):
+            c.execute("UPDATE lists SET name = ? WHERE name = ?", (new, old))
+            c.execute("UPDATE OR REPLACE list_items SET name = ? WHERE name = ?", (new, old))
+        self._run(write)
+
+    def set_in_list(self, name: str, items: Iterable[str], present: bool) -> None:
+        rows = [(name, item, time.time()) for item in items if item]
+
+        def write(c: sqlite3.Connection):
+            if present:
+                c.execute("INSERT OR IGNORE INTO lists VALUES (?, ?)", (name, time.time()))
+                c.executemany("INSERT OR IGNORE INTO list_items VALUES (?, ?, ?)", rows)
+            else:
+                c.executemany("DELETE FROM list_items WHERE name = ? AND item = ?", [r[:2] for r in rows])
+        self._run(write)
+
     def backup(self) -> Path | None:
         """Copia sul PC i dati dell'utente (quali film sono i file, scelte manuali).
 
@@ -218,9 +277,11 @@ class Library:
         """
         cid = self.collection_id
         rows = self._film_rows()
-        if not cid or not rows:
+        lists, items = self._list_rows()
+        if not cid or not (rows or items):
             return None
-        digest = hashlib.sha1(repr([r[:7] + r[8:] for r in rows]).encode("utf-8")).hexdigest()
+        digest = hashlib.sha1(repr(([r[:7] + r[8:] for r in rows], lists, [i[:2] for i in items]))
+                              .encode("utf-8")).hexdigest()
         folder = backup_root() / cid
         try:
             folder.mkdir(parents=True, exist_ok=True)
@@ -242,6 +303,8 @@ class Library:
                     ("digest", digest), ("schema", str(SCHEMA_VERSION)),
                 ])
                 out.executemany("INSERT INTO film VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", rows)
+                out.executemany("INSERT INTO lists VALUES (?, ?)", lists)
+                out.executemany("INSERT INTO list_items VALUES (?, ?, ?)", items)
             out.close()
             for old in sorted(folder.glob("collezione-*.db"))[:-BACKUP_KEEP]:
                 old.unlink(missing_ok=True)
@@ -291,6 +354,9 @@ class Library:
                 "SELECT key, path, size, tmdb_id, manual_title, manual_year, manual_genre, updated, "
                 f"{kind} FROM film"
             ).fetchall()
+            has_lists = _has_table(src, "lists")
+            lists = src.execute("SELECT name, created FROM lists").fetchall() if has_lists else []
+            items = src.execute("SELECT name, item, added FROM list_items").fetchall() if has_lists else []
         src.close()
 
         def write(c: sqlite3.Connection):
@@ -298,6 +364,11 @@ class Library:
             c.executemany("INSERT INTO film (key, path, size, tmdb_id, manual_title, manual_year, manual_genre, "
                           "updated, manual_kind) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", rows)
             c.execute("INSERT OR REPLACE INTO meta VALUES ('collection_id', ?)", (info.collection_id,))
+            if has_lists:  # le copie fatte prima della 3.5 non hanno le liste: si tengono quelle attuali
+                c.execute("DELETE FROM lists")
+                c.execute("DELETE FROM list_items")
+                c.executemany("INSERT INTO lists VALUES (?, ?)", lists)
+                c.executemany("INSERT INTO list_items VALUES (?, ?, ?)", items)
 
         self._run(write)
         return len(rows)
@@ -502,6 +573,10 @@ class Library:
             "tmdb": c.execute("SELECT COUNT(*) FROM tmdb").fetchone()[0],
         })
         return result or {"film": 0, "tmdb": 0}
+
+
+def _has_table(conn: sqlite3.Connection, table: str) -> bool:
+    return conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (table,)).fetchone() is not None
 
 
 def _has_column(conn: sqlite3.Connection, table: str, column: str) -> bool:

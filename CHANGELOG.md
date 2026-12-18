@@ -7,6 +7,22 @@ Le versioni seguono lo schema `MAGGIORE.MINORE.CORREZIONE`:
 
 Ogni versione ha il suo exe nella pagina **Releases** del repository GitHub.
 
+## 3.5.0 — 18 dicembre 2026
+
+### 🎲 Cosa guardo stasera?
+- Un pulsante propone **tre titoli a caso** fra quelli che vedi, con locandina, dati e trama. Si guarda subito, si apre la scheda o si chiedono **altri 3** senza ripetizioni. Rispetta i filtri (genere, decennio, solo serie…).
+
+### ♥ Preferiti e liste personali
+- Preferiti e liste tue («Natale», «Con i bambini»…) dal tasto destro o dalla scheda. Ogni lista è una **riga della Home** e una voce del filtro *Stato*.
+- Le liste stanno nell'archivio sull'hard disk e nelle copie di sicurezza.
+
+### 📺 Modalità TV
+- La collezione **a schermo intero** con immagine di scena, trama e locandine grandi, da usare con le frecce e Invio (F11 per entrare, Esc per uscire).
+
+### Sfondi di scena e spazio sul disco
+- In cima alla scheda c'è l'**immagine di scena** del film o della serie, sfumata dietro la locandina. Alla prima analisi online l'app la scarica per tutta la collezione, una volta sola.
+- In alto a destra lo **spazio libero sul disco**, in arancione o in rosso quando sta finendo.
+
 ## 3.4.0 — 18 dicembre 2026
 
 ### Cerca: Film o Serie TV

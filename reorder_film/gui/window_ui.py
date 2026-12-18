@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from collections import OrderedDict
+
 from PySide6.QtCore import QSize, Qt
-from PySide6.QtGui import QKeySequence, QShortcut
+from PySide6.QtGui import QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QButtonGroup,
@@ -30,7 +32,7 @@ from PySide6.QtWidgets import (
 from . import theme
 from .attribution import TmdbBadge
 from .home import HomeView
-from .widgets import EmptyState, FilmStripHeader, PosterDelegate, StatCard
+from .widgets import BackdropHeader, EmptyState, FilmStripHeader, PosterDelegate, StatCard
 
 
 class UiMixin:
@@ -47,6 +49,12 @@ class UiMixin:
         hl = QHBoxLayout(header)
         hl.setContentsMargins(0, 22, 24, 22)
         hl.addStretch(1)
+        self.tv_btn = QPushButton("📺  Modalità TV")
+        self.tv_btn.setObjectName("goldButton")
+        self.tv_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.tv_btn.setToolTip("La collezione a schermo intero, da usare con le frecce e Invio (F11; Esc per uscire)")
+        self.tv_btn.clicked.connect(self.enter_tv)
+        hl.addWidget(self.tv_btn)
         about_btn = QPushButton("ⓘ  Informazioni")
         about_btn.setObjectName("ghostButton")
         about_btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -110,6 +118,10 @@ class UiMixin:
         self.progress_label = QLabel("", objectName="muted")
         prog_row.addWidget(self.progress, 1)
         prog_row.addWidget(self.progress_label)
+        prog_row.addStretch(0)
+        self.disk_label = QLabel("", objectName="muted")
+        self.disk_label.setVisible(False)
+        prog_row.addWidget(self.disk_label)
         bl.addLayout(prog_row)
 
         # --- statistiche
@@ -152,6 +164,11 @@ class UiMixin:
         self.search_edit.setClearButtonEnabled(True)
         self.search_edit.textChanged.connect(lambda _t: self._search_timer.start())
         tools.addWidget(self.search_edit, 1)
+        self.tonight_btn = QPushButton("🎲  Cosa guardo stasera?", objectName="ghostButton")
+        self.tonight_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.tonight_btn.setToolTip("Tre proposte a caso tra i titoli che vedi (rispetta i filtri scelti)")
+        self.tonight_btn.clicked.connect(self.tonight)
+        tools.addWidget(self.tonight_btn)
 
         # seconda riga: i filtri
         filters = QHBoxLayout()
@@ -377,6 +394,8 @@ class UiMixin:
         self._set_mode(self.settings.extra.get("modalita", "cinema"), save=False)
         self._set_collection_enabled(False)
         QShortcut(QKeySequence("Ctrl+F"), self, activated=self.search_edit.setFocus)
+        QShortcut(QKeySequence(Qt.Key.Key_F11), self,
+                  activated=lambda: self.exit_tv() if self.tv_view is not None else self.enter_tv())
         QShortcut(QKeySequence(Qt.Key.Key_Space), self.grid, activated=self._toggle_current,
                   context=Qt.ShortcutContext.WidgetWithChildrenShortcut)
         QShortcut(QKeySequence(Qt.Key.Key_Space), self.table, activated=self._toggle_current,
@@ -394,15 +413,23 @@ class UiMixin:
         outer.addWidget(scroll)
         inner = QWidget()
         scroll.setWidget(inner)
-        lay = QVBoxLayout(inner)
-        lay.setContentsMargins(22, 20, 22, 20)
+        top = QVBoxLayout(inner)
+        top.setContentsMargins(0, 0, 0, 0)
+        top.setSpacing(0)
+        # in alto l'immagine di scena (da TMDb) sfumata, con la locandina sopra
+        self.d_header = BackdropHeader(QSize(220, 330), 362)
+        top.addWidget(self.d_header)
+        body = QWidget()
+        top.addWidget(body, 1)
+        lay = QVBoxLayout(body)
+        lay.setContentsMargins(22, 6, 22, 20)
         lay.setSpacing(10)
 
-        self.d_poster = QLabel()
-        self.d_poster.setFixedSize(220, 330)
-        self.d_poster.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.d_poster = self.d_header.poster
         self.d_poster.setStyleSheet(f"background: {theme.SURFACE_2}; border-radius: 12px; color: {theme.MUTED};")
-        lay.addWidget(self.d_poster, 0, Qt.AlignmentFlag.AlignHCenter)
+        self._backdrops: OrderedDict[str, QPixmap] = OrderedDict()
+        self._backdrop_wanted: str | None = None
+        self.loader.loaded.connect(self._on_image_loaded)
 
         self.d_title = QLabel("Nessun film selezionato")
         self.d_title.setFont(theme.display_font(22))
@@ -461,6 +488,19 @@ class UiMixin:
         self.d_trailer.setCursor(Qt.CursorShape.PointingHandCursor)
         self.d_trailer.clicked.connect(lambda: self.open_trailer(self._current_movie()))
         lay.addWidget(self.d_trailer)
+        list_row = QHBoxLayout()
+        list_row.setSpacing(8)
+        self.d_fav = QPushButton("♡  Preferito")
+        self.d_fav.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.d_fav.setToolTip("Aggiungi o togli dai Preferiti (diventano una riga della Home)")
+        self.d_fav.clicked.connect(lambda: self.toggle_favorite(self._selected_movies()))
+        self.d_lists = QPushButton("📋  Liste  ▾")
+        self.d_lists.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.d_lists.setToolTip("Metti il titolo in una tua lista: «Natale», «Con i bambini»…")
+        self.d_lists.clicked.connect(lambda: self._lists_menu_at(self.d_lists))
+        list_row.addWidget(self.d_fav, 1)
+        list_row.addWidget(self.d_lists, 1)
+        lay.addLayout(list_row)
         self.d_genre = QPushButton("🏷  Cambia genere…")
         self.d_genre.clicked.connect(lambda: self.edit_genre(self._selected_movies()))
         self.d_search = QPushButton("🔎  Non è questo film? Cerca…")

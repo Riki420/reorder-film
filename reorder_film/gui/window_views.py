@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from collections import Counter
 
 from PySide6.QtCore import QModelIndex, Qt
@@ -12,7 +13,7 @@ from .. import organizer
 from ..organizer import MovieFile
 from ..videoinfo import QUALITIES
 from . import theme
-from .helpers import film_key
+from .helpers import disk_space, film_key
 from .home import build_sections, saga_ids as home_saga_ids
 from .widgets import MOVIE_ROLE
 from .workers import AnalyzeWorker
@@ -48,7 +49,9 @@ class ViewsMixin:
     def _refresh_home(self) -> None:
         self.proxy.saga_ids = home_saga_ids(self.model.movies)
         if self._in_home() or self.stack.currentWidget() is self.home:
-            self.home.rebuild(self.model, build_sections(self.model.movies, self.proxy.content))
+            key = self.library.list_key if self._lists_ready() else None
+            sections = build_sections(self.model.movies, self.proxy.content, self.lists, key)
+            self.home.rebuild(self.model, sections)
             self._home_dirty = False
         else:
             self._home_dirty = True
@@ -82,7 +85,7 @@ class ViewsMixin:
 
     def _set_collection_enabled(self, enabled: bool) -> None:
         for w in (self.search_edit, self.genre_combo, self.director_combo, self.period_combo, self.quality_combo,
-                  self.status_combo, self.sort_combo, self.reset_filters_btn, self.select_all):
+                  self.status_combo, self.sort_combo, self.reset_filters_btn, self.select_all, self.tonight_btn):
             w.setEnabled(enabled)
         self.action_btn.setEnabled(enabled and not self.busy and bool(self._changes()))
 
@@ -179,7 +182,24 @@ class ViewsMixin:
             self.settings.extra["modalita"] = mode
             self.settings.save()
 
+    def _update_disk(self, force: bool = False) -> None:
+        """Spazio libero sul disco della collezione (al massimo ogni 10 secondi)."""
+        now = time.monotonic()
+        if not force and now - getattr(self, "_disk_checked", -100.0) < 10:
+            return
+        self._disk_checked = now
+        info = disk_space(self.root) if self.root else None
+        self.disk_label.setVisible(info is not None)
+        if info is None:
+            return
+        text, level, tip = info
+        color = {"full": theme.RED, "low": theme.ORANGE}.get(level, theme.MUTED)
+        self.disk_label.setText(text + ("  ⚠" if level != "ok" else ""))
+        self.disk_label.setStyleSheet(f"color: {color};")
+        self.disk_label.setToolTip(tip)
+
     def _update_stats(self) -> None:
+        self._update_disk()
         # una scheda per film e una per serie (non per episodio)
         organizer.mark_series(self.model.movies)
         movies = [m for m in self.model.movies if m.kind == "film" or m.series_rep]

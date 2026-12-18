@@ -6,7 +6,7 @@ import os
 import subprocess
 import time
 
-from PySide6.QtCore import Qt, QUrl
+from PySide6.QtCore import QModelIndex, Qt, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QAbstractItemView, QMenu, QMessageBox
 
@@ -17,6 +17,7 @@ from . import theme
 from .dialogs import DEFAULT_GENRES, GenreDialog, ManualSearchDialog
 from .helpers import expand_series, human_size, trailer_url
 from .series_dialog import SeriesDialog
+from .tonight import TonightDialog, candidates
 from .workers import AnalyzeWorker
 
 
@@ -82,6 +83,27 @@ class ActionsMixin:
         organizer.apply_manual_kind(movie)
         movie.match = film
         movie.status = "Riconosciuto"
+
+    def tonight(self) -> None:
+        """«Cosa guardo stasera?»: tre proposte a caso tra i titoli filtrati."""
+        if not self.model.movies:
+            return
+        pool = candidates(self.model.movies, lambda row: self.proxy.filterAcceptsRow(row, QModelIndex()))
+        if not pool:
+            QMessageBox.information(self, APP_NAME, "Nessun titolo con questi filtri: prova ad azzerarli.")
+            return
+        active = [combo.currentText() for combo in (self.genre_combo, self.director_combo, self.period_combo,
+                                                    self.quality_combo, self.status_combo)
+                  if combo.currentIndex() > 0]
+        if self.proxy.content:
+            active.insert(0, "solo film" if self.proxy.content == "film" else "solo serie TV")
+        if self.proxy.text:
+            active.append(f"«{self.proxy.text}»")
+        noun = "titolo" if len(pool) == 1 else "titoli"
+        context = f"Proposte a caso tra {len(pool)} {noun}" + (f"  ·  {', '.join(active)}" if active else
+                                                                 "  ·  scegli un genere o un decennio per restringere")
+        TonightDialog(pool, context, self.model.poster_pixmap, self.loader, self._activate,
+                      self._go_to_movie, self).exec()
 
     def _load_episode_titles(self, group: list[MovieFile]) -> None:
         """Dopo aver scelto la serie a mano: saga/ideatori e titoli degli episodi."""
@@ -265,17 +287,30 @@ class ActionsMixin:
         if movie and movie.path.exists():
             subprocess.Popen(["explorer", "/select,", str(movie.path)])  # noqa: S603,S607
 
-    def _context_menu(self, view: QAbstractItemView, pos) -> None:
-        idx = view.indexAt(pos)
-        movie = self._movie_at(idx)
-        if not movie:
-            return
+    def _styled_menu(self) -> QMenu:
         menu = QMenu(self)
         menu.setStyleSheet(
             f"QMenu {{ background: {theme.SURFACE_2}; border: 1px solid {theme.BORDER}; border-radius: 8px; padding: 6px; }}"
             f"QMenu::item {{ padding: 7px 18px; border-radius: 6px; }}"
             f"QMenu::item:selected {{ background: {theme.SURFACE_3}; color: {theme.GOLD}; }}"
         )
+        return menu
+
+    def _lists_menu_at(self, button) -> None:
+        """Il tasto «Liste» della scheda: lo stesso menu del tasto destro."""
+        movies = self._selected_movies()
+        if not movies:
+            return
+        menu = self._styled_menu()
+        self._add_list_actions(menu, movies)
+        menu.exec(button.mapToGlobal(button.rect().bottomLeft()))
+
+    def _context_menu(self, view: QAbstractItemView, pos) -> None:
+        idx = view.indexAt(pos)
+        movie = self._movie_at(idx)
+        if not movie:
+            return
+        menu = self._styled_menu()
         chosen = self._selected_movies()
         if movie not in chosen:
             chosen = [movie]
@@ -289,6 +324,8 @@ class ActionsMixin:
                            lambda: self.play(movie))
         if movie.match or movie.manual_title:
             menu.addAction("🎬  Trailer", lambda: self.open_trailer(movie))
+        menu.addSeparator()
+        self._add_list_actions(menu, chosen)
         menu.addSeparator()
         menu.addAction(label, lambda: self.edit_genre(chosen))
         menu.addAction("🔎  Cerca la serie giusta…" if movie.kind == "episode" else "🔎  Cerca il film o la serie giusta…",
@@ -351,4 +388,5 @@ class ActionsMixin:
         self._update_stats()
         self._replan()
         self._show_detail(self._current_movie())
+        self._update_disk(force=True)
         self.progress_label.setText(f"Eliminato: {movie.path.name}" + (" (nel Cestino)" if recyclable else ""))

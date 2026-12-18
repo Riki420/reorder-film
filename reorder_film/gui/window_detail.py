@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QSize, Qt
-from PySide6.QtGui import QIcon, QPixmap
+from PySide6.QtGui import QIcon, QImage, QPixmap
 from PySide6.QtWidgets import QLabel, QPushButton
 
 from .. import organizer
 from ..organizer import MovieFile, split_part
 from . import theme
-from .helpers import breakable, human_size, rounded, series_html, similar_link, trailer_label, video_html
+from .helpers import BACKDROP_SIZE, breakable, human_size, rounded, series_html, similar_link, trailer_label, video_html
 
 
 class DetailMixin:
@@ -80,6 +80,32 @@ class DetailMixin:
         view.scrollTo(index)
 
 
+    # ------------------------------------------------------- sfondo di scena
+    def _set_backdrop(self, movie: MovieFile | None) -> None:
+        path = movie.match.backdrop_path if movie is not None and movie.match else None
+        if not path:
+            self._backdrop_wanted = None
+            self.d_header.set_backdrop(None)
+            return
+        key = f"{BACKDROP_SIZE}{path}"
+        self._backdrop_wanted = key
+        pm = self._backdrops.get(key)
+        self.d_header.set_backdrop(pm)
+        if pm is None:
+            self.loader.request(path, BACKDROP_SIZE)
+
+    def _on_image_loaded(self, key: str, image: QImage) -> None:
+        if not key.startswith(BACKDROP_SIZE) or image.isNull():
+            return
+        self._backdrops[key] = QPixmap.fromImage(image)
+        while len(self._backdrops) > 40:
+            self._backdrops.popitem(last=False)
+        if key == self._backdrop_wanted:
+            self.d_header.set_backdrop(self._backdrops[key])
+        tv = getattr(self, "tv_view", None)
+        if tv is not None:
+            tv.image_loaded(key, self._backdrops[key])
+
     def _show_detail(self, movie: MovieFile | None) -> None:
         has = movie is not None
         self.d_play.setVisible(has)
@@ -87,6 +113,16 @@ class DetailMixin:
         if has:
             self.d_trailer.setText(trailer_label(movie))
         self.d_search.setVisible(has)
+        self.d_fav.setVisible(has)
+        self.d_lists.setVisible(has)
+        if has:
+            fav = self.in_list("Preferiti", movie)
+            self.d_fav.setText("♥  Nei Preferiti" if fav else "♡  Preferito")
+            self.d_fav.setStyleSheet(f"color: {theme.RED};" if fav else "")
+            lists = [n for n, items in self.lists.items() if n != "Preferiti" and self.in_list(n, movie)]
+            self.d_lists.setText(f"📋  Liste ({len(lists)})  ▾" if lists else "📋  Liste  ▾")
+            self.d_lists.setToolTip("In: " + ", ".join(lists) if lists else
+                                    "Metti il titolo in una tua lista: «Natale», «Con i bambini»…")
         if has:
             self.d_search.setText("🔎  Non è questa serie? Cerca…" if movie.kind == "episode"
                                   else "🔎  Non è questo film? Cerca…")
@@ -120,6 +156,7 @@ class DetailMixin:
             self.d_poster.setText("🎞")
             self.d_poster.setStyleSheet(
                 f"background: {theme.SURFACE_2}; border-radius: 12px; color: {theme.BORDER}; font-size: 64px;")
+            self._set_backdrop(None)
             self.d_title.setText("Nessun film selezionato")
             self.d_meta.setText("Seleziona una locandina per vedere i dettagli.")
             for w in (self.d_genres, self.d_video, self.d_series, self.d_overview, self.d_file, self.d_target):
@@ -137,6 +174,7 @@ class DetailMixin:
             self.d_poster.setStyleSheet(
                 f"background: {theme.SURFACE_2}; border-radius: 12px; color: {theme.MUTED}; font-size: 64px;")
 
+        self._set_backdrop(movie)
         self.d_title.setText(movie.display_title())
         meta = []
         if movie.display_year():

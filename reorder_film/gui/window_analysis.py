@@ -185,6 +185,7 @@ class AnalysisMixin:
         self._offline_missing = missing
 
     def _on_analysis_done(self) -> None:
+        self._update_disk(force=True)
         self._stats_timer.stop()
         for m in self.model.movies:
             if m.status == "Ricerca…":
@@ -192,6 +193,7 @@ class AnalysisMixin:
         self.worker = None
         self._set_busy(False)
         self._apply_series_prefs()
+        self._load_lists()
         self._update_stats()
         self._refresh_genres()
         self._replan()
@@ -252,6 +254,7 @@ class AnalysisMixin:
         start_thread(self.worker)
 
     def _on_applied(self, log_path, errors: int) -> None:
+        self._update_disk(force=True)
         self.worker = None
         self._set_busy(False)
         done = sum(1 for m in self.model.movies if m.status == "Fatto")
@@ -314,6 +317,7 @@ class AnalysisMixin:
         start_thread(self.worker)
 
     def _on_undone(self, restored: int, errors: list) -> None:
+        self._update_disk(force=True)
         self.worker = None
         self._set_busy(False)
         msg = f"Ripristinati {restored} file."
