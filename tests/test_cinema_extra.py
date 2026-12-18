@@ -636,3 +636,25 @@ def test_informazioni_nelle_impostazioni(monkeypatch):
     about.click()
     app.processEvents()
     assert opened == [1]
+
+
+# ------------------------------------------------- 4.4: anni, vetrina, cartella
+def test_cartella_solo_in_riorganizza(window):
+    window._set_mode("cinema", save=False)
+    assert not window.source_box.isVisibleTo(window)       # c'è una collezione: nel Cineportale non serve
+    window._set_mode("organize", save=False)
+    assert window.source_box.isVisibleTo(window)
+    window._set_mode("cinema", save=False)
+    window._on_scanned([])                                 # nessuna collezione: serve per sceglierla
+    assert window.source_box.isVisibleTo(window)
+
+
+def test_filtro_anni_solo_decenni(window):
+    data = [window.period_combo.itemData(i) for i in range(window.period_combo.count())]
+    assert data[0] == "" and all(d.startswith("d") or d == "none" for d in data[1:])
+    assert len(data) <= 6
+
+
+def test_vetrina_cambia_piu_spesso():
+    from reorder_film.gui import hero
+    assert hero.INTERVAL_MS <= 6000

@@ -18,7 +18,7 @@ from .tv_mode import _clip
 from .widgets import paint_cover
 
 SLIDES = 6            # titoli in vetrina
-INTERVAL_MS = 9000    # ogni quanto cambia
+INTERVAL_MS = 6000    # ogni quanto cambia
 FADE_MS = 700         # durata della dissolvenza
 HEIGHT = 340
 

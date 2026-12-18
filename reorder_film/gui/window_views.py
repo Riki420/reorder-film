@@ -6,7 +6,6 @@ import time
 from collections import Counter
 
 from PySide6.QtCore import QModelIndex, Qt
-from PySide6.QtGui import QFont
 from PySide6.QtWidgets import QAbstractItemView
 
 from .. import organizer
@@ -122,7 +121,13 @@ class ViewsMixin:
             return self.home.current_movie
         return self._movie_at(self._current_view().currentIndex())
 
+    def _update_source_box(self) -> None:
+        """Cartella, Analizza e spazio sul disco servono in Riorganizza; nel Cineportale
+        si vedono solo finché non c'è una collezione da mostrare (per sceglierla)."""
+        self.source_box.setVisible(self.organize_btn.isChecked() or not self.model.movies)
+
     def _set_collection_enabled(self, enabled: bool) -> None:
+        self._update_source_box()
         for w in (self.search_edit, self.genre_combo, self.director_combo, self.period_combo, self.quality_combo,
                   self.status_combo, self.sort_combo, self.reset_filters_btn, self.select_all, self.tonight_btn,
                   self.my_lists_btn):
@@ -217,6 +222,7 @@ class ViewsMixin:
             view.viewport().update()
         self.stats_box.setVisible(organize)
         self.action_bar.setVisible(organize)
+        self._update_source_box()
         if organize and not self.list_btn.isChecked():
             self._view_before_organize = self._view_mode()
             self._set_view("list", save=False)
@@ -343,13 +349,9 @@ class ViewsMixin:
         self.period_combo.blockSignals(True)
         self.period_combo.clear()
         self.period_combo.addItem("Tutti gli anni", "")
-        bold = QFont(self.period_combo.font())
-        bold.setBold(True)
+        # solo i decenni: con un anno per riga il menu diventava lunghissimo
         for decade in sorted(decades, reverse=True):
             self.period_combo.addItem(f"Anni {decade}  ({decades[decade]})", f"d{decade}")
-            self.period_combo.setItemData(self.period_combo.count() - 1, bold, Qt.ItemDataRole.FontRole)
-            for y in sorted((y for y in years if y // 10 * 10 == decade), reverse=True):
-                self.period_combo.addItem(f"      {y}  ({years[y]})", f"y{y}")
         if unknown:
             self.period_combo.addItem(f"Anno sconosciuto  ({unknown})", "none")
         i = self.period_combo.findData(current)

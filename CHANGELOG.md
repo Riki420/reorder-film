@@ -7,6 +7,12 @@ Le versioni seguono lo schema `MAGGIORE.MINORE.CORREZIONE`:
 
 Ogni versione ha il suo exe nella pagina **Releases** del repository GitHub.
 
+## 4.4.0 — 18 dicembre 2026
+
+- **Vetrina** più vivace: cambia titolo ogni 6 secondi (prima 9).
+- **Filtro degli anni** con i soli decenni e «Anno sconosciuto»: niente più menu lunghissimo con un anno per riga.
+- **Cartella, Analizza e spazio sul disco** solo in **Riorganizza**. Nel Cineportale compaiono solo se non c'è ancora una collezione aperta, per sceglierla.
+
 ## 4.3.0 — 18 dicembre 2026
 
 ### 🧹 Finestra più pulita

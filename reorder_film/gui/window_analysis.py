@@ -89,6 +89,7 @@ class AnalysisMixin:
 
     def _on_scanned(self, movies: list[MovieFile]) -> None:
         self.model.set_movies(movies, self.root)
+        self._update_source_box()
         if movies:
             self._set_view(self._view_mode(), save=False)
         else:
