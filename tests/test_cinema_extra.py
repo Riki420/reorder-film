@@ -285,3 +285,74 @@ def test_le_mie_liste_dalla_finestra(window, monkeypatch):
     assert list(window.lists) == ["Preferiti"]
     window.delete_list("Preferiti")      # i Preferiti non si eliminano
     assert list(window.lists) == ["Preferiti"]
+
+
+# --------------------------------------------- modalità TV: ricerca e filtri
+def test_modalita_tv_ricerca_e_filtri(window):
+    from PySide6.QtCore import QEvent, Qt
+    from PySide6.QtGui import QKeyEvent
+    window.enter_tv()
+    tv = window.tv_view
+    tv.resize(1920, 1080)
+
+    def key(k, text=""):
+        tv.keyPressEvent(QKeyEvent(QEvent.Type.KeyPress, k, Qt.KeyboardModifier.NoModifier, text))
+
+    def titles(r=0):
+        return [m.display_title() for m in tv.rows[r].movies]
+
+    # basta scrivere per cercare
+    for ch in "pulp":
+        key(Qt.Key.Key_A, ch)
+    assert tv.filters.text == "pulp" and titles() == ["Pulp Fiction"]
+    assert "«pulp»" in tv.rows[0].title
+    key(Qt.Key.Key_Space, " ")           # nella ricerca lo spazio si scrive
+    assert tv.filters.text == "pulp "
+    key(Qt.Key.Key_Backspace)
+    key(Qt.Key.Key_Escape)               # Esc prima cancella la ricerca…
+    assert tv.filters.text == "" and window.tv_view is tv
+    assert tv.rows[0].title == "Aggiunti di recente"
+
+    # ↑ dalla prima riga porta alla barra; → fino a «Serie TV»
+    key(Qt.Key.Key_Down)
+    key(Qt.Key.Key_Up)
+    assert tv.in_bar
+    key(Qt.Key.Key_Right, "")
+    key(Qt.Key.Key_Right, "")
+    key(Qt.Key.Key_Right, "")
+    key(Qt.Key.Key_Return)
+    assert tv.filters.content == "tv" and titles() == ["Breaking Bad"]
+
+    # menu a tendina del genere: Dramma c'è (la serie), si sceglie con le frecce
+    tv.set_filter(content="")
+    tv.bar_col = [k for k, _l, _a in tv.bar_items()].index("genre")
+    key(Qt.Key.Key_Return)
+    assert tv.picker == "genre"
+    labels = [lb for lb, _v in tv.choices.genre]
+    assert labels[0] == "Tutti i generi" and "Azione  (3)" in labels
+    tv.grab()                            # il menu si disegna
+    while tv.choices.genre[tv.picker_idx][1] != "Azione":
+        key(Qt.Key.Key_Down)
+    key(Qt.Key.Key_Return)
+    assert tv.picker is None and not tv.in_bar
+    assert sorted(titles()) == ["Avatar", "Inception", "Pulp Fiction"]
+    assert any(label.startswith("Azione") for _k, label, active in tv.bar_items() if active)
+
+    # una lista vuota di risultati lascia la barra per cambiare filtro
+    tv.set_filter(text="zzz")
+    assert tv.rows == [] and tv.in_bar and tv.current is None
+    tv.grab()
+    tv.bar_col = len(tv.bar_items()) - 1   # ✕ Azzera
+    key(Qt.Key.Key_Return)
+    assert tv.filters.genre == "" and tv.filters.text == "" and tv.rows[0].title == "Aggiunti di recente"
+    key(Qt.Key.Key_Escape)
+    assert window.tv_view is None
+    # i filtri della finestra non sono cambiati
+    assert window.proxy.genre == "" and window.proxy.content == ""
+
+
+def test_modalita_tv_parte_dai_filtri_della_finestra(window):
+    window.content_btns["film"].click()
+    window.enter_tv()
+    assert window.tv_view.filters.content == "film"
+    assert all(m.kind == "film" for r in window.tv_view.rows for m in r.movies)

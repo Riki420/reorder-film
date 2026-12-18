@@ -1,4 +1,4 @@
 """Reorder Film - rinomina e organizza per genere la tua collezione di film."""
 
 APP_NAME = "Reorder Film"
-APP_VERSION = "3.6.0"
+APP_VERSION = "3.7.0"

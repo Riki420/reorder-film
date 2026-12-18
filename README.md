@@ -159,6 +159,12 @@ Rispetta i filtri: scegli prima *Commedia* e *Anni 1990*, oppure solo *Serie TV*
 - sotto, le stesse righe della Home (recenti, Preferiti, liste, decenni), con locandine grandi;
 - **← →** scorrono la riga, **↑ ↓** cambiano riga, **Invio** fa partire il film (per una serie apre stagioni ed episodi), **Esc** esce. Funzionano anche il mouse e la rotella.
 
+### Cercare e filtrare in modalità TV
+In cima c'è una barra con **🔍 Cerca**, **Tutti / 🎬 Film / 📺 Serie TV**, **Genere ▾**, **Anni ▾**, **Liste ▾** e **✕ Azzera**:
+- **basta scrivere** per cercare: i risultati compaiono subito, dalla A alla Z (e, se sono tanti, anche divisi per decennio). **Invio** o **↓** porta ai risultati, **Esc** cancella la ricerca;
+- dalla prima riga, **↑** sale alla barra; **← →** scelgono la voce e **Invio** la usa. Genere, Anni e Liste aprono un menu al centro dello schermo, da scorrere con **↑ ↓** e confermare con **Invio** (con il numero di titoli accanto a ogni voce);
+- si parte dai filtri che avevi nella finestra, ma quelli cambiati in TV non toccano la finestra normale.
+
 ## Doppioni
 - Se lo stesso film è presente più volte (anche in qualità diverse), sulla locandina compare l'etichetta rossa **DOPPIONE ×2**. I due CD di un film diviso contano come una copia sola.
 - Filtro **Stato → Doppioni** per vederli tutti insieme.

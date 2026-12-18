@@ -7,6 +7,14 @@ Le versioni seguono lo schema `MAGGIORE.MINORE.CORREZIONE`:
 
 Ogni versione ha il suo exe nella pagina **Releases** del repository GitHub.
 
+## 3.7.0 — 18 dicembre 2026
+
+### 📺 Modalità TV: ricerca e filtri
+- In cima alla modalità TV c'è una barra con **ricerca**, **Tutti / Film / Serie TV**, **Genere**, **Anni** e **Liste**, tutta da usare con le frecce e Invio.
+- Basta scrivere per cercare; i risultati compaiono dalla A alla Z e, se sono tanti, anche divisi per decennio.
+- Genere, Anni e Liste si scelgono da un menu grande al centro dello schermo, con quanti titoli ha ogni voce.
+- Si parte dai filtri della finestra; quelli cambiati in TV non toccano la finestra normale.
+
 ## 3.6.0 — 18 dicembre 2026
 
 ### 📋 Le mie liste
