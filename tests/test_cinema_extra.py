@@ -621,7 +621,7 @@ def test_barra_compatta_senza_ordina_e_info(window):
     for w in (window.sort_combo, window.grid_btn, window.list_btn, window.content_btns["tv"]):
         assert not w.isVisibleTo(window)
     headers = [b.toolTip() for b in window.findChildren(QtWidgets.QPushButton, "headerIcon")]
-    assert headers == ["Impostazioni e informazioni"]
+    assert headers == ["Il telefono come telecomando (codice QR)", "Impostazioni e informazioni"]
     assert window.path_edit.maximumWidth() <= 320
 
 
@@ -852,3 +852,128 @@ def test_guarda_usa_il_lettore_scelto(window, monkeypatch):
     window._last_play = ()
     window.play(film)
     assert calls == [("int", film), ("ext", film)]
+
+
+# -------------------------------------- 4.7: schermo acceso, CD, visti, telecomando
+def test_schermo_acceso_durante_il_film(monkeypatch):
+    from reorder_film.gui import power
+    calls = []
+    import ctypes
+    if hasattr(ctypes, "windll"):
+        monkeypatch.setattr(ctypes.windll.kernel32, "SetThreadExecutionState", lambda f: calls.append(f) or 1,
+                            raising=False)
+    power._awake = False
+    assert power.keep_awake(True) and power.is_awake()
+    assert not power.keep_awake(False)
+    if hasattr(ctypes, "windll"):
+        assert calls == [power.ES_CONTINUOUS | power.ES_SYSTEM_REQUIRED | power.ES_DISPLAY_REQUIRED,
+                         power.ES_CONTINUOUS]
+
+
+def test_parti_del_film_in_fila(window):
+    from reorder_film.gui.player import episode_playlist
+    cd1 = next(m for m in window.model.movies if m.path.name == "Avatar CD1.avi")
+    parts = episode_playlist(cd1, window.model.movies)
+    assert [m.path.name for m in parts] == ["Avatar CD1.avi", "Avatar CD2.avi"]
+    assert window._progress_key(cd1).endswith(":cd1")
+
+
+def test_gia_visti(window):
+    from reorder_film.gui.home import build_sections
+    inception = next(m for m in window.model.movies if m.display_title() == "Inception")
+    cd1 = next(m for m in window.model.movies if m.path.name == "Avatar CD1.avi")
+    cd2 = next(m for m in window.model.movies if m.path.name == "Avatar CD2.avi")
+    window.set_watched([inception], True)
+    window._save_progress(cd2, 3_000_000, 3_100_000, True)      # finito il CD2: Avatar è visto
+    assert window.is_watched(inception) and window.is_watched(cd1)
+    rows = build_sections(window.model.movies, watched_when=window.watched_when)
+    seen = next(s for s in rows if s.title == "Già visti")
+    assert {window.model.movies[i].display_title() for i in seen.rows} == {"Inception", "Avatar"}
+    assert seen.see_all == {"status": "watched"}
+    window.status_combo.setCurrentIndex(window.status_combo.findData("watched"))
+    shown = {window._movie_at(window.proxy.index(r, 0)).display_title() for r in range(window.proxy.rowCount())}
+    assert shown == {"Inception", "Avatar"}
+    window.set_watched([inception], False)                    # «Segna come da vedere»
+    assert not window.is_watched(inception)
+    window._load_progress()                                    # dall'archivio sull'hard disk
+    assert not window.is_watched(inception) and window.is_watched(cd1)
+    # una serie è vista quando lo sono tutti i suoi episodi
+    rep = next(m for m in window.model.movies if m.series_rep)
+    window.set_watched([rep], True)
+    assert window.is_watched(rep) and all(window.is_watched(e) for e in rep.series_group)
+
+
+def test_lettore_con_le_frecce(window):
+    from PySide6.QtCore import QEvent, Qt
+    from PySide6.QtGui import QKeyEvent
+    from reorder_film.gui.player import PlayerWindow
+    eps = [m for m in window.model.movies if m.kind == "episode"]
+    player = PlayerWindow(eps[0], 0, eps)
+
+    def key(k):
+        player.keyPressEvent(QKeyEvent(QEvent.Type.KeyPress, k, Qt.KeyboardModifier.NoModifier))
+
+    key(Qt.Key.Key_Up)                                        # ai pulsanti, da «pausa»
+    assert player._nav == 1 and player.nav_buttons()[1] is player.play_btn
+    assert player.play_btn.property("navFocus") is True
+    key(Qt.Key.Key_Right)
+    key(Qt.Key.Key_Right)
+    assert player.nav_buttons()[player._nav] is player.fwd10
+    moved = []
+    player.player.positionChanged.connect(moved.append)
+    key(Qt.Key.Key_Down)                                      # di nuovo il video
+    assert player._nav is None and not player.play_btn.property("navFocus")
+    target = next(i for i, b in enumerate(player.nav_buttons()) if b is player.next_btn)
+    player._set_nav(target)
+    key(Qt.Key.Key_Return)                                    # «Prossimo episodio»
+    assert player.movie is eps[1]
+    player.close()
+
+
+def test_telecomando_dal_telefono(window):
+    import urllib.request
+    import urllib.error
+    from PySide6.QtTest import QTest
+    from reorder_film.gui.remote import RemoteServer, qr_pixmap
+    server = RemoteServer("segreto123")
+    got = []
+    server.command.connect(got.append)
+    port = server.start(port=0, host="127.0.0.1")
+    try:
+        base = f"http://127.0.0.1:{port}/r/segreto123"
+        page = urllib.request.urlopen(base, timeout=5).read().decode("utf-8")
+        assert "Telecomando" in page and 'data-k="ok"' in page
+        req = urllib.request.Request(base + "/k/right", method="POST")
+        assert urllib.request.urlopen(req, timeout=5).status == 204
+        for _ in range(50):
+            if got:
+                break
+            QTest.qWait(20)
+        assert got == ["right"]
+        for bad in (f"http://127.0.0.1:{port}/r/sbagliato", f"http://127.0.0.1:{port}/"):
+            try:
+                urllib.request.urlopen(bad, timeout=5)
+                raise AssertionError("senza il codice giusto non si entra")
+            except urllib.error.HTTPError as exc:
+                assert exc.code == 404
+        req = urllib.request.Request(base + "/k/rm-rf", method="POST")
+        try:
+            urllib.request.urlopen(req, timeout=5)
+            raise AssertionError("comando sconosciuto")
+        except urllib.error.HTTPError as exc:
+            assert exc.code == 404
+    finally:
+        server.stop()
+    assert not qr_pixmap("http://192.168.1.20:8765/r/abc").isNull()
+    # i comandi arrivano alla modalità TV come i tasti veri
+    window.enter_tv()
+    tv = window.tv_view
+    first = tv.current
+    window._remote_command("right")
+    assert tv.current is not first
+    window._remote_command("ok")
+    assert tv.detail is not None
+    window._remote_command("back")
+    assert tv.detail is None
+    window._remote_command("tv")                              # esce dalla modalità TV
+    assert window.tv_view is None

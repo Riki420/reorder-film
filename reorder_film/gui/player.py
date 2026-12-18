@@ -13,9 +13,11 @@ from PySide6.QtMultimediaWidgets import QVideoWidget
 from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel, QMenu, QPushButton, QSlider, QVBoxLayout,
                                QWidget)
 
-from ..organizer import MovieFile
+from ..organizer import MovieFile, split_part
 from . import theme
-from .icons import set_icon
+from .helpers import film_key
+from .icons import set_icon, spaced
+from .power import keep_awake
 
 SEEK_MS = 10_000          # ← → avanti e indietro
 HIDE_MS = 2800            # i comandi spariscono dopo un po' che il mouse è fermo
@@ -41,9 +43,16 @@ def resume_point(entry: tuple | None) -> int:
     return int(position)
 
 
-def episode_playlist(movie: MovieFile) -> list[MovieFile]:
-    """Gli episodi della serie in ordine (stagione, episodio); per un film solo il film."""
+def episode_playlist(movie: MovieFile, all_movies: list[MovieFile] | None = None) -> list[MovieFile]:
+    """Gli episodi della serie in ordine (stagione, episodio); per un film diviso in più
+    file le sue parti (CD1, CD2…); altrimenti solo il film."""
     if movie.kind != "episode" or not movie.series_group:
+        part = split_part(movie)
+        if part and all_movies:
+            key = film_key(movie)
+            parts = [m for m in all_movies if split_part(m) and film_key(m) == key
+                     and m.path.parent == movie.path.parent]
+            return sorted(parts, key=lambda m: split_part(m) or 0) or [movie]
         return [movie]
 
     def order(m: MovieFile):
@@ -179,6 +188,13 @@ class PlayerWindow(QWidget):
         for b in (self.audio_btn, self.subs_btn, self.next_btn, self.ext_btn, self.full_btn):
             b.setCursor(Qt.CursorShape.PointingHandCursor)
             buttons.addWidget(b)
+        # niente fuoco da tastiera sui pulsanti: lo spazio resta «pausa»; con ↑ si sceglie il
+        # pulsante con le frecce (comodo dal divano e dal telefono)
+        for b in self.findChildren(QPushButton):
+            b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.volume.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.slider.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self._nav: int | None = None  # pulsante scelto con le frecce (None = comandi del video)
         outer.addLayout(buttons)
         lay.addWidget(self.bar)
 
@@ -212,10 +228,15 @@ class PlayerWindow(QWidget):
         self._ended = False
         self._tracks_chosen = False
         title = movie.display_title()
+        if split_part(movie):
+            title += f"  ·  parte {split_part(movie)}"
         if movie.kind == "episode" and movie.episode and movie.episode.code:
             title += f"  ·  {movie.episode.code}" + (f"  {movie.episode_title}" if movie.episode_title else "")
         self.title.setText(title)
-        self.next_btn.setVisible(self.next_movie() is not None)
+        nxt = self.next_movie()
+        self.next_btn.setVisible(nxt is not None)
+        if nxt is not None:
+            spaced(self.next_btn, "Prossimo episodio" if nxt.kind == "episode" else "Parte successiva")
         self.banner.hide()
         self.player.setSource(QUrl.fromLocalFile(str(movie.path)))
         self.player.play()
@@ -311,6 +332,7 @@ class PlayerWindow(QWidget):
 
     def _on_state(self, state) -> None:
         playing = state == QMediaPlayer.PlaybackState.PlayingState
+        keep_awake(playing)  # mentre il film va, lo schermo non si spegne
         set_icon(self.play_btn, "pause" if playing else "play", theme.TEXT, size=24)
 
     def _on_status(self, status) -> None:
@@ -325,7 +347,8 @@ class PlayerWindow(QWidget):
             self._save()
             nxt = self.next_movie()
             if nxt is not None:
-                self._countdown = NEXT_COUNTDOWN
+                # la parte dopo di un film parte quasi subito; il prossimo episodio dopo un po'
+                self._countdown = NEXT_COUNTDOWN if nxt.kind == "episode" else 3
                 self._tick_next()
                 self._next_timer.start()
             else:
@@ -339,8 +362,12 @@ class PlayerWindow(QWidget):
         if self._countdown <= 0:
             self.play_next()
             return
-        code = nxt.episode.code if nxt.episode and nxt.episode.code else nxt.display_title()
-        self._show_banner(f"Prossimo episodio: {code} tra {self._countdown} s", "Guarda ora", self.play_next,
+        if nxt.kind == "episode":
+            code = nxt.episode.code if nxt.episode and nxt.episode.code else nxt.display_title()
+            text = f"Prossimo episodio: {code} tra {self._countdown} s"
+        else:
+            text = f"Il film continua: parte {split_part(nxt)} tra {self._countdown} s"
+        self._show_banner(text, "Guarda ora", self.play_next,
                           "Annulla", lambda: (self._next_timer.stop(), self.banner.hide()))
         self._countdown -= 1
 
@@ -388,6 +415,8 @@ class PlayerWindow(QWidget):
             self._hide_timer.start()
 
     def _hide_controls(self) -> None:
+        if self._nav is not None:
+            return
         if self.player.playbackState() == QMediaPlayer.PlaybackState.PlayingState and self.isFullScreen():
             self.top.hide()
             self.bar.hide()
@@ -402,8 +431,51 @@ class PlayerWindow(QWidget):
             return True
         return False
 
+    # ----------------------------------------------- pulsanti con le frecce
+    def nav_buttons(self) -> list[QPushButton]:
+        order = (self.back_btn, self.play_btn, self.back10, self.fwd10, self.mute_btn, self.audio_btn,
+                 self.subs_btn, self.next_btn, self.ext_btn, self.full_btn)
+        return [b for b in order if not b.isHidden()]
+
+    def _set_nav(self, index: int | None) -> None:
+        buttons = self.nav_buttons()
+        if index is not None:
+            index = max(0, min(len(buttons) - 1, index))
+        for i, b in enumerate(buttons):
+            b.setProperty("navFocus", i == index)
+            b.style().unpolish(b)
+            b.style().polish(b)
+        self._nav = index
+        self._show_controls(keep=index is not None)
+
+    def _nav_key(self, key) -> bool:
+        """↑ entra nei pulsanti; ← → li scorrono; Invio li preme; ↓ o Esc tornano al video."""
+        if self._nav is None:
+            if key == Qt.Key.Key_Up:
+                self._set_nav(1)  # parte da «pausa»
+                return True
+            return False
+        if key == Qt.Key.Key_Left:
+            self._set_nav(self._nav - 1)
+        elif key == Qt.Key.Key_Right:
+            self._set_nav(self._nav + 1)
+        elif key in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space):
+            buttons = self.nav_buttons()
+            button = buttons[self._nav] if self._nav < len(buttons) else None
+            if button is not None:
+                button.click()
+            if self._nav is not None:
+                self._set_nav(self._nav)  # i pulsanti visibili possono essere cambiati
+        elif key in (Qt.Key.Key_Down, Qt.Key.Key_Escape, Qt.Key.Key_Backspace):
+            self._set_nav(None)
+        else:
+            return False
+        return True
+
     def keyPressEvent(self, event) -> None:  # noqa: N802
         key = event.key()
+        if self._nav_key(key):
+            return
         if key in (Qt.Key.Key_Space, Qt.Key.Key_K, Qt.Key.Key_MediaPlay, Qt.Key.Key_MediaTogglePlayPause):
             self.toggle_play()
         elif key == Qt.Key.Key_Left:
@@ -432,6 +504,7 @@ class PlayerWindow(QWidget):
         self._save_timer.stop()
         self._next_timer.stop()
         self.player.stop()
+        keep_awake(False)
         QApplication.instance().removeEventFilter(self)
         super().closeEvent(event)
         self.closed.emit()

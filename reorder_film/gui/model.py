@@ -261,6 +261,7 @@ class MovieFilter(QSortFilterProxyModel):
         self.status = "all"  # all | matched | unmatched | manual | dup | saga | list:<nome>
         self._lists: dict[str, set[str]] = {}
         self._list_key = None  # MovieFile -> chiave della lista (dall'archivio)
+        self.watched_of = None  # MovieFile -> visto? (dal lettore integrato)
         self.setSortCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
 
     def set_filters(self, text: str | None = None, genre: str | None = None, status: str | None = None,
@@ -309,6 +310,9 @@ class MovieFilter(QSortFilterProxyModel):
         if self.status.startswith("list:"):
             items = self._lists.get(self.status[5:], ())
             if self._list_key is None or self._list_key(movie) not in items:
+                return False
+        if self.status in ("watched", "unwatched") and self.watched_of is not None:
+            if self.watched_of(movie) != (self.status == "watched"):
                 return False
         if self.genre and self.genre not in movie.genres():
             return False

@@ -573,6 +573,10 @@ class Library:
         self._run(lambda c: c.execute("INSERT OR REPLACE INTO progress VALUES (?, ?, ?, ?, ?)",
                                       (mkey, int(position), int(duration), time.time(), int(watched))))
 
+    def clear_progress(self, keys: Iterable[str]) -> None:
+        rows = [(k,) for k in keys]
+        self._run(lambda c: c.executemany("DELETE FROM progress WHERE mkey = ?", rows))
+
     def series_prefs(self) -> dict[int, str]:
         return dict(self._run(lambda c: c.execute("SELECT tv_id, ep_order FROM series_pref").fetchall()) or [])
 

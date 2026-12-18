@@ -337,6 +337,9 @@ class ActionsMixin:
                            lambda: self._play_external(movie))
         if movie.match or movie.manual_title:
             menu.addAction(icon("play-circle", theme.TEXT), "Trailer", lambda: self.open_trailer(movie))
+        seen = all(self.is_watched(m) for m in chosen)
+        menu.addAction(icon("check", theme.TEXT), "Segna come da vedere" if seen else "Segna come visto",
+                       lambda: self.set_watched(chosen, not seen))
         menu.addSeparator()
         self._add_list_actions(menu, chosen)
         menu.addSeparator()

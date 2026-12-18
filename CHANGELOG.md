@@ -7,6 +7,21 @@ Le versioni seguono lo schema `MAGGIORE.MINORE.CORREZIONE`:
 
 Ogni versione ha il suo exe nella pagina **Releases** del repository GitHub.
 
+## 4.7.0 — 18 dicembre 2026
+
+### ▶ Lettore
+- **Lo schermo non si spegne** e il PC non va in sospensione finché il film va.
+- **CD1 → CD2**: un film diviso in più file continua da solo con la parte successiva.
+- **Comandi con le frecce**: ↑ porta ai pulsanti in basso, ← → li scorrono, Invio li preme, ↓ o Esc tornano al video.
+
+### ✓ Già visti
+- Nuova riga **Già visti** nella Home; nel filtro *Stato* **Già visti** e **Da vedere**.
+- Dal tasto destro **Segna come visto** / **Segna come da vedere**, anche per una serie intera.
+
+### 📱 Telefono come telecomando
+- Icona del telefono in alto: un **codice QR** apre sul telefono una pagina con frecce, OK, Indietro, pausa, volume e Modalità TV.
+- Solo sulla rete di casa, con un codice segreto nell'indirizzo; «Spegni il telecomando» lo ferma.
+
 ## 4.6.0 — 18 dicembre 2026
 
 ### ▶ Lettore integrato

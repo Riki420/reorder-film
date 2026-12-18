@@ -52,7 +52,8 @@ def saga_ids(movies: list[MovieFile]) -> set[int]:
 
 
 def build_sections(movies: list[MovieFile], content: str = "", lists: dict[str, list[str]] | None = None,
-                   list_key=None, continue_rows: list[int] | None = None) -> list[Section]:
+                   list_key=None, continue_rows: list[int] | None = None,
+                   watched_when=None) -> list[Section]:
     """Le righe della Home: «Aggiunti di recente», le liste personali (♥ Preferiti per
     prima, ognuna dal titolo aggiunto più di recente) e poi un decennio per riga.
     Una locandina per film: niente CD2 né doppioni ripetuti."""
@@ -99,6 +100,12 @@ def build_sections(movies: list[MovieFile], content: str = "", lists: dict[str, 
             rows = [by_key[k] for k in items if k in by_key]
             label = f"♥ {name}" if name == "Preferiti" else name
             sections.append(section(label, rows, {"status": f"list:{name}"}))
+
+    # I titoli già visti, dall'ultimo guardato
+    if watched_when is not None:
+        seen = [(t, i) for i in films if (t := watched_when(by(i)))]
+        rows = [i for _t, i in sorted(seen, reverse=True)]
+        sections.append(section("Già visti", rows, {"status": "watched"}))
 
     # Poi un decennio per riga, dal più recente; dentro, dal film più vecchio al più nuovo
     decades = Counter((by(i).display_year() or 0) // 10 * 10 for i in films if by(i).display_year())

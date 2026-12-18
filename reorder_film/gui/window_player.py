@@ -41,6 +41,62 @@ class PlayerMixin:
             return 1.0
         return min(1.0, position / duration) if duration else None
 
+    # ------------------------------------------------------------------ visti
+    def _entry_watched(self, movie: MovieFile) -> float | None:
+        """Quando è stato visto il file (o, per un film in più parti, una parte dopo)."""
+        key = self._progress_key(movie)
+        keys = [key]
+        part = split_part(movie)
+        if part:
+            base = key.rsplit(":cd", 1)[0]
+            keys = [f"{base}:cd{n}" for n in range(part, part + 6)]
+        times = [e[2] for k in keys if (e := self.watch_progress.get(k)) and e[3]]
+        return max(times) if times else None
+
+    def watched_when(self, movie: MovieFile) -> float | None:
+        """Per una serie: quando è stato visto l'ultimo episodio, se li hai visti tutti."""
+        if movie.series_rep and movie.series_group:
+            times = [self._entry_watched(e) for e in movie.series_group]
+            return max(times) if times and all(times) else None
+        return self._entry_watched(movie)
+
+    def is_watched(self, movie: MovieFile) -> bool:
+        return self.watched_when(movie) is not None
+
+    def set_watched(self, movies: list[MovieFile], watched: bool) -> None:
+        """Dal tasto destro: segna come visto o da vedere (anche tutta una serie, o tutte
+        le parti di un film)."""
+        files: list[MovieFile] = []
+        for m in movies:
+            if m.series_rep and m.series_group:
+                files.extend(m.series_group)
+            elif split_part(m):
+                files.extend(episode_playlist(m, self.model.movies))
+            else:
+                files.append(m)
+        keys = list(dict.fromkeys(self._progress_key(m) for m in files))
+        now = time.time()
+        for key in keys:
+            if watched:
+                old = self.watch_progress.get(key)
+                self.watch_progress[key] = (old[1] if old else 0, old[1] if old else 0, now, True)
+            else:
+                self.watch_progress.pop(key, None)
+        if self._lists_ready():
+            if watched:
+                for key in keys:
+                    pos, dur, _w, _v = self.watch_progress[key]
+                    self.library.set_progress(key, pos, dur, True)
+            else:
+                self.library.clear_progress(keys)
+        self.proxy.invalidateFilter()
+        self._home_dirty = True
+        self._refresh_home()
+        self.grid.viewport().update()
+        what = "visto" if watched else "da vedere"
+        title = movies[0].display_title() if len(movies) == 1 else f"{len(movies)} titoli"
+        self.progress_label.setText(f"{title}: segnato come {what}")
+
     def continue_rows(self) -> list[int]:
         """Righe del modello per «Continua a guardare»: iniziati e non finiti, dal più
         recente; per una serie solo l'ultimo episodio guardato."""
@@ -68,12 +124,14 @@ class PlayerMixin:
         if self._lists_ready():
             self.library.set_progress(key, position, duration, watched)
         self._home_dirty = True
+        if self.proxy.status in ("watched", "unwatched"):
+            self.proxy.invalidateFilter()
 
     # ------------------------------------------------------------ apertura
     def _play_internal(self, movie: MovieFile) -> None:
         if self._player is not None:
             self._player.close()
-        playlist = episode_playlist(movie)
+        playlist = episode_playlist(movie, self.model.movies)
         player = PlayerWindow(movie, self._resume_for(movie), playlist, resume_of=self._resume_for)
         player.setWindowIcon(self.windowIcon())
         player.progress_changed.connect(self._save_progress)

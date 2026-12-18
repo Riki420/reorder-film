@@ -89,7 +89,7 @@ class ViewsMixin:
         if self._in_home() or self.stack.currentWidget() is self.home:
             key = self.library.list_key if self._lists_ready() else None
             sections = build_sections(self.model.movies, self.proxy.content, self.lists, key,
-                                      continue_rows=self.continue_rows())
+                                      continue_rows=self.continue_rows(), watched_when=self.watched_when)
             self.home.rebuild(self.model, sections, hero_picks(self.model.movies, self.proxy.content))
             self._home_dirty = False
         else:

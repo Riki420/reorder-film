@@ -235,6 +235,9 @@ QSlider#playerSlider::groove:horizontal {{ height: 4px; background: #2d2d3a; bor
 QSlider#playerSlider::sub-page:horizontal {{ background: {RED}; border-radius: 2px; }}
 QSlider#playerSlider::handle:horizontal {{ background: #ffffff; width: 14px; height: 14px; margin: -5px 0;
     border-radius: 7px; }}
+QPushButton#playerIcon[navFocus="true"], QPushButton#playerText[navFocus="true"] {{
+    background: rgba(233, 180, 76, 40); border: 2px solid {GOLD};
+}}
 QFrame#factsBox {{ background: rgba(255, 255, 255, 6); border: 1px solid {BTN_BORDER}; border-radius: 12px; }}
 QLabel#factKey {{ color: {MUTED}; font-size: 12px; }}
 QLabel#factValue {{ color: {TEXT}; font-size: 13px; }}

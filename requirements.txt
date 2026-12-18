@@ -1,4 +1,5 @@
 PySide6>=6.6
 requests>=2.31
 pymediainfo>=6.0
+segno>=1.6
 pyinstaller>=6.0

@@ -149,9 +149,14 @@ Al centro dell'intestazione due schede separano le due anime dell'app (a destra 
   - **riprende da dove eri rimasto** (dopo almeno un minuto; il pulsante della scheda diventa «Riprendi da 50:00», e nel lettore «Ricomincia dall'inizio» riparte da zero);
   - sceglie da solo l'**audio italiano** se c'è, altrimenti i **sottotitoli italiani**; dai pulsanti **Audio** e **Sottotitoli** si cambia traccia (i sottotitoli dentro il file; quelli in file .srt separati no);
   - per le serie, a fine episodio parte il **successivo** dopo 8 secondi (con «Annulla»), oppure **Prossimo episodio**;
-  - i comandi spariscono quando il mouse è fermo; tasti: **Spazio** pausa, **← →** 10 secondi indietro/avanti, **↑ ↓** volume, **M** muto, **F** schermo intero, **N** episodio successivo, **Esc** torna alla collezione;
+  - i comandi spariscono quando il mouse è fermo; tasti: **Spazio** pausa, **← →** 10 secondi indietro/avanti, **M** muto, **F** schermo intero, **N** episodio successivo, **Esc** torna alla collezione;
+  - **↑** porta ai pulsanti in basso (evidenziati in oro): **← →** per sceglierne uno, **Invio** per premerlo, **↓** o **Esc** per tornare al video. Così audio, sottotitoli e prossimo episodio si scelgono anche senza mouse;
+  - un film diviso in **CD1, CD2…** continua da solo con la parte successiva;
+  - finché il film va, **lo schermo non si spegne** e il PC non va in sospensione;
   - se un file non si legge, propone **Apri con il lettore esterno** (c'è anche nella scheda e nel tasto destro). Nelle **Impostazioni** si può scegliere di usare sempre il lettore di Windows (VLC, Film e TV…).
 - **Continua a guardare**: in cima alla Home i titoli iniziati e non finiti (per una serie l'ultimo episodio); sulle locandine una barretta rossa dice quanto hai visto, verde quando è finito. Il punto raggiunto sta nell'archivio sull'hard disk e resta anche se il file viene rinominato o spostato.
+- **Già visti**: una riga della Home con i titoli visti fino in fondo (una serie quando ne hai visto tutti gli episodi), dall'ultimo guardato; nel filtro *Stato* ci sono **Già visti** e **Da vedere**. Dal tasto destro **Segna come visto** / **Segna come da vedere** (anche per più titoli o una serie intera).
+- **Telefono come telecomando**: l'icona del telefono in alto apre un **codice QR**; inquadralo con il telefono (sulla stessa rete Wi-Fi del PC) e si apre una pagina con frecce, OK, Indietro, pausa, volume e Modalità TV, che comanda la collezione, la modalità TV e il lettore. L'indirizzo contiene un codice segreto e resta lo stesso, quindi si può salvare tra i preferiti del telefono. Funziona solo sulla rete di casa; la prima volta Windows può chiedere il permesso del firewall (scegli *Reti private*). «Spegni il telecomando» lo ferma.
 - **Sfondo di scena**: in cima alla scheda c'è l'immagine di scena del film o della serie (da TMDb), sfumata dietro la locandina. Viene scaricata una volta sola e resta nell'archivio sull'hard disk (come le locandine, scade dopo 6 mesi).
 - **Spazio sul disco**: in Riorganizza, accanto alla cartella, «E:\ liberi 120 GB su 2 TB». Diventa arancione quando lo spazio sta finendo (meno del 10% o di 50 GB) e rosso quando il disco è quasi pieno.
 
@@ -285,7 +290,9 @@ Struttura del codice:
   - `window_detail.py`, `detail_widgets.py` e `detail_popup.py`: scheda a pop-up del titolo, sfondo di scena, saga e film simili;
   - `icons.py`: le icone a linea dei pulsanti e dei menu;
   - `hero.py`: la vetrina in cima alla Home;
-  - `player.py` e `window_player.py`: il lettore integrato, il punto raggiunto e «Continua a guardare»;
+  - `player.py` e `window_player.py`: il lettore integrato, il punto raggiunto, «Continua a guardare» e i visti;
+  - `power.py`: schermo acceso durante i film;
+  - `remote.py` e `window_remote.py`: il telefono come telecomando (con il codice QR di [segno](https://github.com/heuer/segno), licenza BSD);
   - `toast.py`: i messaggi a comparsa;
   - `welcome.py`: la configurazione guidata del primo avvio;
   - `window_lists.py` e `my_lists.py`: Preferiti, liste personali e finestra «Le mie liste»;

@@ -18,6 +18,7 @@ from .window_analysis import AnalysisMixin
 from .window_detail import DetailMixin
 from .window_lists import ListsMixin
 from .window_player import PlayerMixin
+from .window_remote import RemoteMixin
 from .window_tv import TvMixin
 from .window_ui import UiMixin
 from .window_views import ViewsMixin
@@ -25,7 +26,7 @@ from .workers import ApplyWorker, PosterLoader, UndoWorker, wait_all_threads
 
 
 class MainWindow(UiMixin, ViewsMixin, AnalysisMixin, ActionsMixin, ListsMixin, TvMixin, PlayerMixin,
-                 DetailMixin, QMainWindow):
+                 RemoteMixin, DetailMixin, QMainWindow):
     """La finestra è divisa in parti (mixin), ognuna nel suo file:
     window_ui (costruzione), window_views (viste e filtri), window_analysis
     (analisi e riorganizzazione), window_actions (azioni sui titoli),
@@ -49,6 +50,7 @@ class MainWindow(UiMixin, ViewsMixin, AnalysisMixin, ActionsMixin, ListsMixin, T
         self.lists: dict[str, list[str]] = {}  # liste personali (♥ Preferiti, …)
         self.watch_progress: dict[str, tuple] = {}  # lettore integrato: dove sei arrivato
         PosterDelegate.progress_of = self.progress_fraction  # barretta «visto» sulle locandine
+        self.proxy.watched_of = self.is_watched             # filtro «Già visti» / «Da vedere»
 
         self._plan_timer = QTimer(self, singleShot=True, interval=120, timeout=self._replan)
         self._stats_timer = QTimer(self, interval=400, timeout=self._update_stats)
@@ -92,6 +94,9 @@ class MainWindow(UiMixin, ViewsMixin, AnalysisMixin, ActionsMixin, ListsMixin, T
             QMessageBox.warning(self, APP_NAME, "Attendi la fine dell'operazione in corso prima di chiudere.")
             event.ignore()
             return
+        if self._player is not None:
+            self._player.close()  # salva il punto raggiunto
+        self.stop_remote()
         self.hide()
         self.loader.pool.clear()
         wait_all_threads()
