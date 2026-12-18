@@ -122,8 +122,12 @@ class DetailPopup(QWidget):
         if not self.card.geometry().contains(event.position().toPoint()):
             self.closed.emit()  # clic fuori dalla scheda
 
+    key_hook = None  # tasti per gli episodi di una serie (frecce e Invio), se servono
+
     def keyPressEvent(self, event) -> None:  # noqa: N802
         key = event.key()
+        if self.key_hook is not None and self.key_hook(key):
+            return
         if key == Qt.Key.Key_Escape:
             self.closed.emit()
         elif key == Qt.Key.Key_Left and self.prev_btn.isVisible():

@@ -238,6 +238,18 @@ QSlider#playerSlider::handle:horizontal {{ background: #ffffff; width: 14px; hei
 QPushButton#playerIcon[navFocus="true"], QPushButton#playerText[navFocus="true"] {{
     background: rgba(233, 180, 76, 40); border: 2px solid {GOLD};
 }}
+QPushButton#seasonChip {{
+    background: transparent; border: 1px solid {BTN_BORDER}; border-radius: 8px; padding: 6px 12px;
+    font-size: 12px; color: {MUTED};
+}}
+QPushButton#seasonChip:hover {{ border-color: {BTN_BORDER_HOVER}; color: {TEXT}; }}
+QPushButton#seasonChip:checked {{ background: rgba(233, 180, 76, 30); border-color: {GOLD}; color: {GOLD}; }}
+QListWidget#episodeList {{
+    background: rgba(255, 255, 255, 4); border: 1px solid {BTN_BORDER}; border-radius: 10px; padding: 6px;
+}}
+QListWidget#episodeList::item {{ padding: 0 12px; border-radius: 8px; }}
+QListWidget#episodeList::item:selected {{ background: {SURFACE_3}; color: {GOLD}; }}
+QListWidget#episodeList::item:hover {{ background: rgba(255, 255, 255, 8); }}
 QFrame#factsBox {{ background: rgba(255, 255, 255, 6); border: 1px solid {BTN_BORDER}; border-radius: 12px; }}
 QLabel#factKey {{ color: {MUTED}; font-size: 12px; }}
 QLabel#factValue {{ color: {TEXT}; font-size: 13px; }}

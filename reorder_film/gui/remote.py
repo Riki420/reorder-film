@@ -23,7 +23,7 @@ PAGE = """<!DOCTYPE html>
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <meta name="theme-color" content="#0a0a0e"><title>Reorder Film · Telecomando</title>
 <style>
-*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none;touch-action:manipulation}
 body{margin:0;background:#0a0a0e;color:#f3efe6;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;
 display:flex;flex-direction:column;align-items:center;min-height:100vh;padding:22px 18px}
 h1{font-size:18px;letter-spacing:1px;margin:4px 0 2px}h1 b{color:#e9b44c}
@@ -49,9 +49,11 @@ button:active{background:#2c2c38;transform:scale(.96)}
 <div id="st"></div>
 <script>
 const st=document.getElementById('st');
-document.querySelectorAll('button[data-k]').forEach(b=>b.addEventListener('click',()=>{
-  if(navigator.vibrate)navigator.vibrate(15);
-  fetch(location.pathname.replace(/\\/$/,'')+'/k/'+b.dataset.k,{method:'POST'})
+// il comando parte appena il dito tocca il tasto (non al rilascio): meno ritardo
+document.querySelectorAll('button[data-k]').forEach(b=>b.addEventListener('pointerdown',e=>{
+  e.preventDefault();
+  if(navigator.vibrate)navigator.vibrate(12);
+  fetch(location.pathname.replace(/\\/$/,'')+'/k/'+b.dataset.k,{method:'POST',keepalive:true})
    .then(r=>{st.textContent=r.ok?'':'Telecomando scaduto: inquadra di nuovo il QR';})
    .catch(()=>{st.textContent='App non raggiungibile: il PC è acceso e sulla stessa rete?';});
 }));
@@ -137,6 +139,9 @@ class RemoteServer(QObject):
         prefix = f"/r/{self.token}"
 
         class Handler(BaseHTTPRequestHandler):
+            # connessione che resta aperta fra un tasto e l'altro: risposta più veloce
+            protocol_version = "HTTP/1.1"
+
             def log_message(self, *_args) -> None:  # niente righe sul terminale
                 pass
 

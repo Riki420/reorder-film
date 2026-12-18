@@ -13,7 +13,7 @@ from .detail_widgets import FlowBox, link_chip
 from .icons import set_icon, spaced
 from .helpers import BACKDROP_SIZE, breakable, human_size, rounded, series_html, similar_link
 from .model import MOVIE_ROLE, SIZE
-from .player import fmt_time
+from .player import fmt_time, resume_point
 
 
 def poster_tint(pm: QPixmap | None) -> QColor | None:
@@ -239,6 +239,8 @@ class DetailMixin:
             self._show_saga(None)
             self._show_similar(None)
             self._clear_facts()
+            self.d_episodes.setVisible(False)
+            self.d_episodes_title.setVisible(False)
             return
 
         series_card = movie.series_rep and self.proxy.cards
@@ -252,10 +254,16 @@ class DetailMixin:
         self.d_overview.setText(overview[:900] + ("…" if len(overview) > 900 else ""))
         self.d_overview.setVisible(bool(overview))
         self.d_overview_title.setVisible(bool(overview))
-        series = series_html(movie, cards=self.proxy.cards)
+        # serie: stagioni ed episodi nella scheda (il riepilogo per stagioni non serve più)
+        series = "" if series_card else series_html(movie, cards=self.proxy.cards)
         self.d_series.setText(series)
         self.d_series.setVisible(bool(series))
         self.d_series_title.setVisible(bool(series))
+        self.d_episodes_title.setVisible(bool(series_card))
+        self.d_episodes.setVisible(bool(series_card))
+        if series_card:
+            self.d_episodes.set_series(movie, self.progress_fraction, self._episode_to_resume(movie))
+            self._episode_selected()
         self._show_saga(movie)
         self._show_similar(movie)
         self._show_file(movie, series_card)
@@ -307,11 +315,50 @@ class DetailMixin:
         else:
             self.d_vote.setText("")
 
+    # ------------------------------------------------- episodi nella scheda
+    def _series_in_detail(self) -> bool:
+        return self._detail_movie is not None and not self.d_episodes.isHidden()
+
+    def _episode_to_resume(self, rep: MovieFile) -> MovieFile | None:
+        """L'episodio iniziato più di recente (se ce n'è uno): la scheda riparte da lì."""
+        best = None
+        for m in rep.series_group or [rep]:
+            entry = self.watch_progress.get(self._progress_key(m))
+            if entry and resume_point(entry) and (best is None or entry[2] > best[0]):
+                best = (entry[2], m)
+        return best[1] if best else None
+
+    def _episode_selected(self) -> None:
+        """Il pulsante grande guarda l'episodio scelto nell'elenco."""
+        if not self._series_in_detail():
+            return
+        m = self.d_episodes.current_file()
+        self.d_play.setEnabled(m is not None)
+        if m is None:
+            spaced(self.d_play, "Nessun episodio sul disco")
+            return
+        code = m.episode.code if m.episode and m.episode.code else "l'episodio"
+        resume = self._resume_for(m)
+        if resume and not self.settings.extra.get("lettore_esterno"):
+            spaced(self.d_play, f"Riprendi {code} da {fmt_time(resume)}")
+        else:
+            spaced(self.d_play, f"Guarda {code}")
+
+    def _detail_play(self) -> None:
+        if self._series_in_detail():
+            self.d_episodes.play_current()
+        else:
+            self._activate(self._detail_movie)
+
+    def _detail_key(self, key) -> bool:
+        """Nella scheda di una serie frecce e Invio scelgono stagione ed episodio."""
+        return self._series_in_detail() and self.d_episodes.handle_key(key)
+
     def _show_actions(self, movie: MovieFile, series_card: bool) -> None:
         if movie.kind == "film":
             text, ic = "Guarda il film", "play"
         elif series_card:
-            text, ic = "Stagioni ed episodi", "tv"
+            text, ic = "Guarda", "play"  # il testo vero arriva con l'episodio scelto
         else:
             code = movie.episode.code if movie.episode and movie.episode.code else ""
             text, ic = (f"Guarda {code}" if code else "Guarda l'episodio"), "play"

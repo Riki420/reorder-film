@@ -130,6 +130,10 @@ class RemoteMixin:
             else:
                 self.exit_tv()
             return
+        modal = QApplication.activeModalWidget()
+        if modal is not None and hasattr(modal, "remote_key"):
+            modal.remote_key(name)  # finestra degli episodi (modalità TV): comandi su misura
+            return
         key = _KEYS.get(name)
         if key is None:
             return

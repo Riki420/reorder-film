@@ -37,6 +37,7 @@ from .detail_popup import DetailPopup
 from .icons import icon, set_icon
 from .toast import StatusLabel, Toast
 from .detail_widgets import PosterStrip
+from .episodes import EpisodesPanel
 from .widgets import BackdropHeader, EmptyState, FilmStripHeader, PosterDelegate, StatCard
 
 DARK = "#17120a"  # colore delle icone sui pulsanti oro
@@ -513,7 +514,7 @@ class UiMixin:
         self.d_play = QPushButton("Guarda il film", objectName="playButton")
         set_icon(self.d_play, "play", "#ffffff", size=16)
         self.d_play.setToolTip("Apre il film con il tuo lettore video predefinito (Invio)")
-        self.d_play.clicked.connect(lambda: self._activate(self._detail_movie))
+        self.d_play.clicked.connect(self._detail_play)
         self.d_trailer = QPushButton("Trailer")
         set_icon(self.d_trailer, "play-circle", theme.TEXT)
         self.d_trailer.clicked.connect(lambda: self.open_trailer(self._detail_movie))
@@ -568,6 +569,15 @@ class UiMixin:
         self.d_series.setWordWrap(True)
         self.d_series.setTextFormat(Qt.TextFormat.RichText)
         lay.addWidget(self.d_series)
+
+        # serie: stagioni ed episodi qui dentro (← → stagione, ↑ ↓ episodio, Invio guarda)
+        self.d_episodes_title = section("EPISODI")
+        self.d_episodes = EpisodesPanel()
+        self.d_episodes.play.connect(lambda m: self.play(m))
+        self.d_episodes.selection_changed.connect(self._episode_selected)
+        self.d_episodes.order_changed.connect(
+            lambda order: self._detail_movie is not None and self.set_episode_order(self._detail_movie, order))
+        lay.addWidget(self.d_episodes)
 
         # i film della stessa saga che hai, in ordine di uscita
         self.d_saga_title = section("LA SAGA")
@@ -647,5 +657,6 @@ class UiMixin:
         self.detail_popup = DetailPopup(panel, self.centralWidget())
         self.detail_popup.closed.connect(self.close_detail)
         self.detail_popup.step.connect(self._detail_step)
-        self.detail_popup.play.connect(lambda: self._activate(self._detail_movie))
+        self.detail_popup.play.connect(self._detail_play)
+        self.detail_popup.key_hook = self._detail_key
         return panel

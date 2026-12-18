@@ -388,11 +388,11 @@ def test_scheda_laterale(window):
     tags["Christopher Nolan"].click()
     assert window.director_combo.currentData() == "Christopher Nolan"
     assert window.proxy.rowCount() == 1
-    # una serie: «Stagioni ed episodi» e niente saga
+    # una serie: gli episodi nella scheda, il pulsante guarda quello scelto; niente saga
     bb = next(m for m in movies if m.series_rep)
     window._show_detail(bb)
-    assert window.d_play.text().strip() == "Stagioni ed episodi" and window.d_saga.isHidden()
-    assert not window.d_series.isHidden() and window.d_kicker.text() == "SERIE TV"
+    assert window.d_play.text().strip() == "Guarda S01E01" and window.d_saga.isHidden()
+    assert not window.d_episodes.isHidden() and window.d_kicker.text() == "SERIE TV"
     window._show_detail(None)
     assert window.d_play.isHidden() and window.d_title.text() == "Nessun titolo selezionato"
 
@@ -977,3 +977,53 @@ def test_telecomando_dal_telefono(window):
     assert tv.detail is None
     window._remote_command("tv")                              # esce dalla modalità TV
     assert window.tv_view is None
+
+
+# --------------------------------------------- 4.8: episodi nella scheda della serie
+def test_episodi_nella_scheda(window, monkeypatch):
+    from PySide6.QtCore import QEvent, Qt
+    from PySide6.QtGui import QKeyEvent
+    played = []
+    window.resize(1400, 900)
+    window.show()
+    monkeypatch.setattr(type(window), "play", lambda self, m: played.append(m.episode.code))
+    rep = next(m for m in window.model.movies if m.series_rep)
+    e2 = next(m for m in rep.series_group if m.episode.code == "S01E02")
+    window._save_progress(e2, 600_000, 2_800_000, False)       # S01E02 iniziato: la scheda riparte da lì
+    window.open_series(rep)                                    # nel Cineportale: la scheda, non una finestra
+    assert window.detail_open() and window._detail_movie is rep
+    panel = window.d_episodes
+    assert panel.current_file() is e2
+    assert window.d_play.text().strip() == "Riprendi S01E02 da 10:00"
+    popup = window.detail_popup
+
+    def key(k):
+        popup.keyPressEvent(QKeyEvent(QEvent.Type.KeyPress, k, Qt.KeyboardModifier.NoModifier))
+
+    key(Qt.Key.Key_Up)                                        # ↑ episodio prima
+    assert panel.current_file().episode.code == "S01E01"
+    assert window.d_play.text().strip() == "Guarda S01E01"
+    key(Qt.Key.Key_Return)                                    # Invio: guarda l'episodio scelto
+    assert played == ["S01E01"]
+    key(Qt.Key.Key_Right)                                     # → stagione dopo (qui c'è solo la 1)
+    assert panel.season_index == 0
+    # il telecomando arriva allo stesso modo
+    window._remote_command("down")
+    assert panel.current_file() is e2
+    window._remote_command("ok")
+    assert played == ["S01E01", "S01E02"]
+    window._remote_command("back")
+    assert not popup.isVisible()
+
+
+def test_finestra_episodi_in_modalita_tv(window, monkeypatch):
+    from reorder_film.gui.series_dialog import SeriesDialog
+    rep = next(m for m in window.model.movies if m.series_rep)
+    played = []
+    dlg = SeriesDialog(rep, None, played.append, lambda m: None)
+    dlg.remote_key("down")
+    assert dlg._selected_file().episode.code == "S01E02"
+    dlg.remote_key("ok")                                      # si chiude prima di aprire il lettore
+    assert dlg.result() == QtWidgets.QDialog.DialogCode.Accepted
+    QtWidgets.QApplication.processEvents()
+    assert [m.episode.code for m in played] == ["S01E02"]

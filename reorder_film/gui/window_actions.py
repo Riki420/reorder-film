@@ -207,6 +207,10 @@ class ActionsMixin:
         if movie is None:
             return
         rep = next((m for m in movie.series_group if m.series_rep), movie) if movie.series_group else movie
+        if getattr(self, "tv_view", None) is None and self.proxy.cards:
+            # nel Cineportale stagioni ed episodi sono dentro la scheda della serie
+            self.open_detail(rep)
+            return
         dialog = SeriesDialog(rep, self.model.poster_pixmap(rep), self.play, self.open_trailer, self,
                               on_order=lambda order: self.set_episode_order(rep, order))
 

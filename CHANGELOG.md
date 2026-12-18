@@ -7,6 +7,17 @@ Le versioni seguono lo schema `MAGGIORE.MINORE.CORREZIONE`:
 
 Ogni versione ha il suo exe nella pagina **Releases** del repository GitHub.
 
+## 4.8.0 — 18 dicembre 2026
+
+### 📺 Stagioni ed episodi nella scheda della serie
+- Nel Cineportale niente più finestra a parte: nella scheda della serie le stagioni sono pulsanti e sotto c'è l'elenco degli episodi (✓ visti, «visto al 40%» se iniziati).
+- **← →** stagione, **↑ ↓** episodio, **Invio** guarda: uguale con la tastiera e con il telefono.
+- All'apertura è già scelto l'episodio da cui continuare; il pulsante grande dice «Riprendi S01E02 da 10:00» o «Guarda S01E03».
+- In modalità TV la finestra degli episodi si comanda col telefono e si chiude da sola prima di aprire il lettore (prima restava sopra e bloccava i comandi).
+
+### 📱 Telecomando più reattivo
+- Il comando parte al tocco (non al rilascio) e la connessione resta aperta fra un tasto e l'altro.
+
 ## 4.7.0 — 18 dicembre 2026
 
 ### ▶ Lettore

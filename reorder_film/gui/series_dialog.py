@@ -6,7 +6,7 @@ import subprocess
 import time
 from typing import Callable
 
-from PySide6.QtCore import QSize, Qt
+from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
     QAbstractItemView, QComboBox, QDialog, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QPushButton,
@@ -281,7 +281,31 @@ class SeriesDialog(QDialog):
     def _play_selected(self) -> None:
         m = self._selected_file()
         if m is not None:
-            self._play(m)
+            # prima si chiude la finestra (altrimenti bloccherebbe il lettore), poi si guarda
+            self.accept()
+            QTimer.singleShot(0, lambda: self._play(m))
+
+    def remote_key(self, name: str) -> None:
+        """Telecomando: ← → stagione, ↑ ↓ episodio, OK guarda, Indietro chiude."""
+        if name == "left":
+            self.season_combo.setCurrentIndex(max(0, self.season_combo.currentIndex() - 1))
+        elif name == "right":
+            self.season_combo.setCurrentIndex(min(self.season_combo.count() - 1, self.season_combo.currentIndex() + 1))
+        elif name in ("up", "down"):
+            row = self.list.currentRow() + (-1 if name == "up" else 1)
+            self.list.setCurrentRow(max(0, min(self.list.count() - 1, row)))
+        elif name in ("ok", "play"):
+            self._play_selected()
+        elif name == "back":
+            self.reject()
+
+    def keyPressEvent(self, event) -> None:  # noqa: N802
+        """Anche con la tastiera: ← → cambiano stagione ovunque sia il fuoco."""
+        names = {Qt.Key.Key_Left: "left", Qt.Key.Key_Right: "right"}
+        if event.key() in names:
+            self.remote_key(names[event.key()])
+            return
+        super().keyPressEvent(event)
 
     def _open_folder(self) -> None:
         m = self._selected_file()
