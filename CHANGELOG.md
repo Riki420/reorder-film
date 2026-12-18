@@ -7,6 +7,14 @@ Le versioni seguono lo schema `MAGGIORE.MINORE.CORREZIONE`:
 
 Ogni versione ha il suo exe nella pagina **Releases** del repository GitHub.
 
+## 3.4.0 — 18 dicembre 2026
+
+### Cerca: Film o Serie TV
+- Nella finestra **Cerca** ora si sceglie in alto **🎬 Film** o **📺 Serie TV**.
+- Una puntata che l'app aveva preso per un film (per esempio «Bravo Dooby Doo», senza `S01E08` nel nome) si sistema così: *Serie TV* → la serie (Johnny Bravo) → **stagione ed episodio** da un elenco con i titoli italiani, nella numerazione scelta per la serie. Il file si unisce alla serie e in Riorganizza viene proposto `Serie TV\Animazione\Johnny Bravo (1997)\Stagione 01\Johnny Bravo - S01E08 - Bravo Dooby Doo`.
+- Funziona anche al contrario: un file preso per un episodio può diventare un film.
+- La scelta viene ricordata sul PC e nell'archivio sull'hard disk (anche nelle copie di sicurezza). Gli archivi delle versioni precedenti vengono aggiornati da soli.
+
 ## 3.3.1 — 17 dicembre 2026
 
 ### Codice riordinato

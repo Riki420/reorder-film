@@ -156,7 +156,10 @@ La lettura richiede circa mezzo secondo per file su un disco USB, e si fa **una 
 
 ## Correggere a mano
 Dalla scheda del film o con il tasto destro su una locandina:
-- **Non è questo film? Cerca…**: scegli il film giusto su TMDb;
+- **Non è questo film? Cerca…**: scegli il film giusto su TMDb. In alto scegli **🎬 Film** o **📺 Serie TV**:
+  - un file che l'app ha preso per un film ma è una **puntata** (per esempio «Bravo Dooby Doo», senza `S01E08` nel nome): passa a *Serie TV*, cerca la serie (Johnny Bravo), premi «Avanti» e scegli **stagione ed episodio** dall'elenco con i titoli italiani. L'app lo unisce alla serie e in Riorganizza lo propone come `Serie TV\Animazione\Johnny Bravo (1997)\Stagione 01\Johnny Bravo - S01E08 - Bravo Dooby Doo`;
+  - al contrario, un file preso per un episodio che invece è un film: passa a *Film* e scegli il film;
+  - la scelta viene ricordata, anche nell'archivio sull'hard disk, finché il file non viene sistemato;
 - **Lo conosco: titolo e genere a mano…**: per i film che TMDb non conosce;
 - **Cambia genere…**: anche su più film selezionati insieme.
 
@@ -205,6 +208,7 @@ Su un altro PC basta copiare l'exe e reinserire la chiave TMDb, oppure copiare a
 | Doppione da togliere | Stato → Doppioni, scegli la copia peggiore e premi «Elimina questo file…» (va nel Cestino). |
 | L'exe è sparito | Quasi certamente è in quarantena nell'antivirus: ripristinalo e aggiungi l'eccezione. |
 | Film sbagliato | «Non è questo film? Cerca…». Se manca l'anno nel nome, aggiungerlo aiuta molto. |
+| Una puntata presa per un film | «Cerca…» → 📺 Serie TV → la serie → stagione ed episodio. |
 | Genere che non ti convince | «Cambia genere…»: la scelta viene ricordata. |
 
 ## Sviluppo

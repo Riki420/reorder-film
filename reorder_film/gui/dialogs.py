@@ -1,16 +1,16 @@
-"""Finestre di dialogo: impostazioni (chiave TMDb) e ricerca manuale di un film."""
+"""Finestre di dialogo: impostazioni (chiave TMDb), ricerca manuale di un film o di un episodio."""
 
 from __future__ import annotations
 
 from PySide6.QtCore import QSize, Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices, QIcon, QImage, QPixmap
 from PySide6.QtWidgets import (
-    QButtonGroup, QCheckBox, QDialog, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget,
-    QListWidgetItem, QPushButton, QSpinBox, QVBoxLayout, QWidget,
+    QButtonGroup, QCheckBox, QComboBox, QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget,
+    QListWidgetItem, QPushButton, QSpinBox, QStackedWidget, QVBoxLayout, QWidget,
 )
 
 from ..config import Settings
-from ..organizer import MovieFile, new_base_name
+from ..organizer import MovieFile, episode_order, is_generic_title, new_base_name, season_listing
 from ..parser import safe_filename
 from ..tmdb import MovieMatch, TMDbClient
 from . import theme
@@ -156,37 +156,72 @@ class SettingsDialog(QDialog):
 
 
 class ManualSearchDialog(QDialog):
-    """Permette di correggere a mano il film associato a un file."""
+    """Correzione a mano di un file: è un film o un episodio di una serie TV? Per un
+    episodio, dopo la serie si scelgono stagione ed episodio (con i titoli italiani)."""
 
     def __init__(self, movie: MovieFile, client: TMDbClient, loader: PosterLoader, parent: QWidget | None = None,
-                 media: str = "movie"):
+                 media: str = "movie", pick_episode: bool = True, allow_film: bool = True,
+                 known_shows: dict[int, MovieMatch] | None = None):
         super().__init__(parent)
         self.movie = movie
         self.client = client
-        self.media = media
-        noun = "la serie" if media == "tv" else "il film"
         self.loader = loader
+        self.media = media
+        self.pick_episode = pick_episode        # un file solo: si sceglie anche l'episodio
+        self.known_shows = known_shows or {}    # serie già nella collezione (stessa numerazione)
         self.chosen: MovieMatch | None = None
+        self.season: int | None = None
+        self.episode_num: int | None = None
+        self.episode_name: str | None = None
         self.cleared = False
         self._worker: CallWorker | None = None
+        self._ep_worker: CallWorker | None = None
         self._results: list[MovieMatch] = []
-        self.setWindowTitle(f"Cerca {noun}")
-        self.resize(760, 600)
+        self._show: MovieMatch | None = None
+        self.resize(760, 640)
 
         lay = QVBoxLayout(self)
         lay.setContentsMargins(24, 20, 24, 20)
         lay.setSpacing(12)
-        t = QLabel(f"Cerca {noun} giust{'a' if media == 'tv' else 'o'}")
-        t.setFont(theme.display_font(22))
-        lay.addWidget(t)
+        head = QHBoxLayout()
+        self.title = QLabel()
+        self.title.setFont(theme.display_font(22))
+        head.addWidget(self.title, 1)
+        kind_box = QFrame(objectName="segmentBox")
+        kl = QHBoxLayout(kind_box)
+        kl.setContentsMargins(3, 3, 3, 3)
+        kl.setSpacing(2)
+        group = QButtonGroup(self)
+        group.setExclusive(True)
+        self.media_btns: dict[str, QPushButton] = {}
+        for key, label in (("movie", "🎬  Film"), ("tv", "📺  Serie TV")):
+            b = QPushButton(label, objectName="segment", checkable=True)
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
+            b.clicked.connect(lambda _c=False, k=key: self._set_media(k))
+            group.addButton(b)
+            kl.addWidget(b)
+            self.media_btns[key] = b
+        if not allow_film:
+            self.media_btns["movie"].setEnabled(False)
+            self.media_btns["movie"].setToolTip("Si corregge una serie intera: scegli la serie giusta")
+        head.addWidget(kind_box, 0, Qt.AlignmentFlag.AlignVCenter)
+        lay.addLayout(head)
         f = QLabel(f"File: {movie.path.name}")
         f.setObjectName("muted")
         f.setWordWrap(True)
         lay.addWidget(f)
 
+        self.pages = QStackedWidget()
+        lay.addWidget(self.pages, 1)
+
+        # --- pagina 1: ricerca del film o della serie
+        search_page = QWidget()
+        sl = QVBoxLayout(search_page)
+        sl.setContentsMargins(0, 0, 0, 0)
+        sl.setSpacing(12)
         row = QHBoxLayout()
-        self.query = QLineEdit(movie.parsed.title)
-        self.query.setPlaceholderText("Titolo della serie" if media == "tv" else "Titolo del film")
+        guess = movie.manual_title or movie.parsed.title if movie.kind == "episode" else movie.parsed.title
+        self.query = QLineEdit(guess or "")
         self.query.returnPressed.connect(self._search)
         self.year = QSpinBox()
         self.year.setRange(0, 2100)
@@ -199,43 +234,118 @@ class ManualSearchDialog(QDialog):
         row.addWidget(self.query, 1)
         row.addWidget(self.year)
         row.addWidget(btn)
-        lay.addLayout(row)
-
-        self.results = QListWidget()
+        sl.addLayout(row)
+        self.results = self._list_widget()
         self.results.setIconSize(QSize(46, 69))
-        self.results.setSpacing(3)
-        self.results.setStyleSheet(
-            f"QListWidget {{ background: {theme.SURFACE}; border: 1px solid {theme.BORDER}; border-radius: 12px; padding: 6px; }}"
-            f"QListWidget::item {{ padding: 6px; border-radius: 8px; }}"
-            f"QListWidget::item:selected {{ background: {theme.SURFACE_3}; color: {theme.GOLD}; }}"
-            f"QListWidget::item:hover {{ background: {theme.SURFACE_2}; }}"
-        )
-        self.results.itemDoubleClicked.connect(lambda _i: self._choose())
-        lay.addWidget(self.results, 1)
+        self.results.itemDoubleClicked.connect(lambda _i: self._next())
+        sl.addWidget(self.results, 1)
+        self.pages.addWidget(search_page)
+
+        # --- pagina 2: stagione ed episodio
+        ep_page = QWidget()
+        el = QVBoxLayout(ep_page)
+        el.setContentsMargins(0, 0, 0, 0)
+        el.setSpacing(12)
+        srow = QHBoxLayout()
+        self.show_label = QLabel()
+        self.show_label.setFont(theme.display_font(17))
+        self.show_label.setWordWrap(True)
+        srow.addWidget(self.show_label, 1)
+        srow.addWidget(QLabel("Stagione"))
+        self.season_combo = QComboBox()
+        self.season_combo.setMinimumWidth(170)
+        self.season_combo.currentIndexChanged.connect(self._load_season)
+        srow.addWidget(self.season_combo)
+        el.addLayout(srow)
+        self.episodes = self._list_widget()
+        self.episodes.itemDoubleClicked.connect(lambda _i: self._next())
+        el.addWidget(self.episodes, 1)
+        self.pages.addWidget(ep_page)
 
         self.status = QLabel("")
         self.status.setObjectName("muted")
         lay.addWidget(self.status)
 
         buttons = QHBoxLayout()
-        clear = QPushButton("Segna come non riconosciuto")
-        clear.setObjectName("ghostButton")
-        clear.clicked.connect(self._clear)
-        buttons.addWidget(clear)
+        self.clear_btn = QPushButton("Segna come non riconosciuto")
+        self.clear_btn.setObjectName("ghostButton")
+        self.clear_btn.clicked.connect(self._clear)
+        buttons.addWidget(self.clear_btn)
+        self.back_btn = QPushButton("← Indietro")
+        self.back_btn.setObjectName("ghostButton")
+        self.back_btn.clicked.connect(self._back)
+        buttons.addWidget(self.back_btn)
         buttons.addStretch(1)
         cancel = QPushButton("Annulla")
         cancel.setObjectName("ghostButton")
         cancel.clicked.connect(self.reject)
-        ok = QPushButton("Usa questo film")
-        ok.setObjectName("goldButton")
-        ok.clicked.connect(self._choose)
+        self.ok_btn = QPushButton()
+        self.ok_btn.setObjectName("goldButton")
+        self.ok_btn.clicked.connect(self._next)
         buttons.addWidget(cancel)
-        buttons.addWidget(ok)
+        buttons.addWidget(self.ok_btn)
         lay.addLayout(buttons)
 
         self.loader.loaded.connect(self._poster_loaded)
+        self._set_media(media if allow_film else "tv")
+
+    @staticmethod
+    def _list_widget() -> QListWidget:
+        w = QListWidget()
+        w.setSpacing(3)
+        w.setStyleSheet(
+            f"QListWidget {{ background: {theme.SURFACE}; border: 1px solid {theme.BORDER}; border-radius: 12px; padding: 6px; }}"
+            f"QListWidget::item {{ padding: 6px; border-radius: 8px; }}"
+            f"QListWidget::item:selected {{ background: {theme.SURFACE_3}; color: {theme.GOLD}; }}"
+            f"QListWidget::item:hover {{ background: {theme.SURFACE_2}; }}"
+        )
+        return w
+
+    # ------------------------------------------------------------ pagine
+    def _set_media(self, media: str) -> None:
+        self.media = media
+        self.media_btns[media].setChecked(True)
+        tv = media == "tv"
+        noun = "la serie" if tv else "il film"
+        self.setWindowTitle(f"Cerca {noun}")
+        self.title.setText(f"Cerca {noun} giust{'a' if tv else 'o'}")
+        self.query.setPlaceholderText("Titolo della serie" if tv else "Titolo del film")
+        self._show_page(0)
         self._search()
 
+    def _show_page(self, page: int) -> None:
+        self.pages.setCurrentIndex(page)
+        on_episodes = page == 1
+        self.back_btn.setVisible(on_episodes)
+        self.clear_btn.setVisible(not on_episodes)
+        for b in self.media_btns.values():
+            b.parentWidget().setVisible(not on_episodes)
+        if on_episodes:
+            self.ok_btn.setText("Usa questo episodio")
+        elif self.media == "movie":
+            self.ok_btn.setText("Usa questo film")
+        else:
+            self.ok_btn.setText("Avanti: scegli l'episodio  →" if self.pick_episode else "Usa questa serie")
+
+    def _next(self) -> None:
+        if self.pages.currentIndex() == 1:
+            self._choose_episode()
+            return
+        item = self.results.currentItem()
+        if item is None:
+            return
+        match: MovieMatch = item.data(Qt.ItemDataRole.UserRole)
+        if self.media == "tv" and self.pick_episode:
+            self._open_show(self.known_shows.get(match.tmdb_id, match))
+            return
+        self.chosen = match
+        self.accept()
+
+    def _back(self) -> None:
+        self._show_page(0)
+        self.status.setText(f"{len(self._results)} risultati" if self._results else "")
+
+    # ----------------------------------------------------------- ricerca
     def _search(self) -> None:
         q = self.query.text().strip()
         if not q:
@@ -243,18 +353,19 @@ class ManualSearchDialog(QDialog):
         year = self.year.value() or None
         self.status.setText("Ricerca…")
         self.results.clear()
+        self._results = []
         client = self.client
         search = client.search_tv if self.media == "tv" else client.search
         self._worker = CallWorker(lambda: search(q, year) or (search(q) if year else []))
-        self._worker.result.connect(self._show)
+        self._worker.result.connect(self._show_results)
         self._worker.error.connect(self._on_error)
         start_thread(self._worker)
 
     def _on_error(self, message: str) -> None:
-        if self.sender() is self._worker:
+        if self.sender() in (self._worker, self._ep_worker):
             self.status.setText(f"Errore: {message}")
 
-    def _show(self, results: list[MovieMatch]) -> None:
+    def _show_results(self, results: list[MovieMatch]) -> None:
         if self.sender() is not self._worker:
             return  # risultato di una ricerca precedente, ormai superata
         self._results = results
@@ -285,11 +396,109 @@ class ManualSearchDialog(QDialog):
             if m.poster_path == path:
                 item.setIcon(QIcon(QPixmap.fromImage(image)))
 
-    def _choose(self) -> None:
-        item = self.results.currentItem()
-        if item is None:
+    # --------------------------------------------------- stagione ed episodio
+    def _open_show(self, show: MovieMatch) -> None:
+        self._show = show
+        year = f" ({show.year})" if show.year else ""
+        self.show_label.setText(f"{show.title}{year}")
+        self.season_combo.blockSignals(True)
+        self.season_combo.clear()
+        self.season_combo.blockSignals(False)
+        self.episodes.clear()
+        self._show_page(1)
+        if show.season_counts:
+            self._fill_seasons(show)
             return
-        self.chosen = item.data(Qt.ItemDataRole.UserRole)
+        self.status.setText("Carico le stagioni…")
+        client = self.client
+
+        def details():
+            full = client.tv_details(show.tmdb_id)
+            if full is not None:
+                show.season_counts = full.season_counts
+            return show
+
+        self._ep_worker = CallWorker(details)
+        self._ep_worker.result.connect(self._on_details)
+        self._ep_worker.error.connect(self._on_details_error)
+        start_thread(self._ep_worker)
+
+    def _on_details(self, show: MovieMatch) -> None:
+        if self.sender() is self._ep_worker and show is self._show:
+            self._fill_seasons(show)
+
+    def _on_details_error(self, _message: str) -> None:
+        if self.sender() is self._ep_worker and self._show is not None:
+            self._fill_seasons(self._show)  # senza internet: stagioni ed episodi a numero
+
+    def _fill_seasons(self, show: MovieMatch) -> None:
+        counts = {int(k): v for k, v in (show.season_counts or {}).items() if str(k).lstrip("-").isdigit()}
+        seasons = sorted(counts, key=lambda s: (s == 0, s)) or list(range(1, 11))
+        current = self.movie.episode.season if self.movie.episode and self.movie.episode.season is not None else None
+        self.season_combo.blockSignals(True)
+        self.season_combo.clear()
+        for s in seasons:
+            self.season_combo.addItem("Speciali" if s == 0 else f"Stagione {s}", s)
+        index = seasons.index(current) if current in seasons else (seasons.index(1) if 1 in seasons else 0)
+        self.season_combo.setCurrentIndex(index)
+        self.season_combo.blockSignals(False)
+        self._load_season()
+
+    def _load_season(self) -> None:
+        show, season = self._show, self.season_combo.currentData()
+        if show is None or season is None:
+            return
+        self.episodes.clear()
+        self.status.setText("Carico gli episodi…")
+        client = self.client
+
+        def listing():
+            try:
+                client.season_episodes(show, season)
+            except Exception:  # noqa: BLE001 - offline: si mostrano i numeri
+                pass
+            return season
+
+        self._ep_worker = CallWorker(listing)
+        self._ep_worker.result.connect(self._fill_episodes)
+        self._ep_worker.error.connect(lambda _m: None)
+        start_thread(self._ep_worker)
+
+    def _fill_episodes(self, season: int) -> None:
+        if self.sender() is not self._ep_worker or season != self.season_combo.currentData():
+            return
+        show = self._show
+        listing = season_listing(show, season)
+        if listing is None:
+            count = int((show.season_counts or {}).get(str(season)) or 0) or 30
+            listing = [[n, "", ""] for n in range(1, count + 1)]
+            self.status.setText("Titoli degli episodi non disponibili (senza internet): scegli il numero.")
+        else:
+            order = " (numerazione italiana)" if episode_order(show) == "ita" else ""
+            self.status.setText(f"{len(listing)} episodi{order}")
+        self.episodes.clear()
+        current = None
+        if self.movie.episode and self.movie.episode.season == season and self.movie.episode.episodes:
+            current = self.movie.episode.episodes[0]
+        for num, name, date in listing:
+            text = f"{num:>3}   {name}" if name and not is_generic_title(name) else f"{num:>3}   Episodio {num}"
+            if date:
+                text += f"   ·   {date[:4]}"
+            item = QListWidgetItem(text)
+            item.setData(Qt.ItemDataRole.UserRole, (num, name or None))
+            self.episodes.addItem(item)
+            if num == current:
+                self.episodes.setCurrentItem(item)
+        if self.episodes.currentItem() is None and self.episodes.count():
+            self.episodes.setCurrentRow(0)
+
+    def _choose_episode(self) -> None:
+        item = self.episodes.currentItem()
+        if item is None or self._show is None:
+            return
+        self.episode_num, self.episode_name = item.data(Qt.ItemDataRole.UserRole)
+        self.season = self.season_combo.currentData()
+        self.chosen = self._show
         self.accept()
 
     def _clear(self) -> None:

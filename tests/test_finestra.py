@@ -66,3 +66,28 @@ def test_finestra_vuota(window):
     window._update_stats()
     window._show_detail(None)
     assert window.model.rowCount() == 0
+
+
+def test_film_scelto_come_episodio_si_unisce_alla_serie(window, tmp_path):
+    make_files(tmp_path, [
+        "Bravo Dooby Doo.avi",
+        "Serie TV/Animazione/Johnny Bravo (1997)/Stagione 01/Johnny Bravo - S01E01 - Johnny e il bebè.mkv",
+    ])
+    movies = scan_folder(tmp_path, recursive=True, should_stop=lambda: False)
+    show = match(1234, "Johnny Bravo", 1997, ["Animazione"])
+    show.media = "tv"
+    show.seasons = {"1": [[1, "Johnny e il bebè", ""], [8, "Bravo Dooby Doo", ""]]}
+    episode = next(m for m in movies if m.kind == "episode")
+    episode.match, episode.status = show, "Riconosciuto"
+    film = next(m for m in movies if m.kind == "film")
+    window.root = tmp_path
+    window._on_scanned(movies)
+
+    window._make_episode(film, show, 1, 8, "Bravo Dooby Doo")
+    window._after_movie_edit([film])
+    assert film.kind == "episode" and film.episode_title == "Bravo Dooby Doo"
+    assert len(episode.series_group) == 2 and film in episode.series_group
+    window._replan()
+    assert film.target is not None
+    assert film.target.name == "Johnny Bravo - S01E08 - Bravo Dooby Doo.avi"
+    assert film.target.parent == tmp_path / "Serie TV" / "Animazione" / "Johnny Bravo (1997)" / "Stagione 01"

@@ -32,7 +32,7 @@ from typing import Iterable
 
 from .config import app_data_dir
 
-from .organizer import FILM_DIR, MovieFile
+from .organizer import FILM_DIR, MovieFile, apply_manual_kind, manual_kind_code, set_manual_kind_code
 from .tmdb import CACHE_MAX_AGE, MovieMatch
 
 _log = logging.getLogger(__name__)
@@ -65,7 +65,8 @@ CREATE TABLE IF NOT EXISTS film (
     manual_title TEXT,
     manual_year  INTEGER,
     manual_genre TEXT,
-    updated      REAL NOT NULL
+    updated      REAL NOT NULL,
+    manual_kind  TEXT                -- scelta a mano: "film" o "episode:stagione:episodio"
 );
 CREATE INDEX IF NOT EXISTS film_size ON film(size);
 CREATE TABLE IF NOT EXISTS media (     -- letto dal file: qualità, durata, lingue (dati dell'utente)
@@ -159,7 +160,7 @@ class Library:
             old.close()
             prefix = FILM_DIR + "/"
             conn.executemany("INSERT OR REPLACE INTO meta VALUES (?, ?)", meta)
-            conn.executemany("INSERT OR REPLACE INTO film VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            conn.executemany("INSERT OR REPLACE INTO film (key, path, size, tmdb_id, manual_title, manual_year, manual_genre, updated) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                              [((prefix + k).lower(), prefix + p, *rest) for k, p, *rest in films])
             conn.executemany("INSERT OR REPLACE INTO tmdb VALUES (?, ?, ?)", tmdb)
             conn.executemany("INSERT OR REPLACE INTO media VALUES (?, ?)", media)
@@ -177,6 +178,7 @@ class Library:
         try:
             conn = sqlite3.connect(str(path), timeout=10, check_same_thread=False)
             conn.executescript(_SCHEMA)
+            _add_missing_columns(conn)
             return conn
         except sqlite3.DatabaseError as exc:
             if "not a database" not in str(exc) and "malformed" not in str(exc):
@@ -191,6 +193,7 @@ class Library:
         path.replace(path.with_name(f"collezione-rovinato-{time.strftime('%Y%m%d_%H%M%S')}.db"))
         conn = sqlite3.connect(str(path), timeout=10, check_same_thread=False)
         conn.executescript(_SCHEMA)
+        _add_missing_columns(conn)
         return conn
 
     @property
@@ -204,7 +207,7 @@ class Library:
     # ------------------------------------------------------ copie di sicurezza
     def _film_rows(self) -> list[tuple]:
         return self._run(lambda c: c.execute(
-            "SELECT key, path, size, tmdb_id, manual_title, manual_year, manual_genre, updated "
+            "SELECT key, path, size, tmdb_id, manual_title, manual_year, manual_genre, updated, manual_kind "
             "FROM film ORDER BY key").fetchall()) or []
 
     def backup(self) -> Path | None:
@@ -217,7 +220,7 @@ class Library:
         rows = self._film_rows()
         if not cid or not rows:
             return None
-        digest = hashlib.sha1(repr([r[:7] for r in rows]).encode("utf-8")).hexdigest()
+        digest = hashlib.sha1(repr([r[:7] + r[8:] for r in rows]).encode("utf-8")).hexdigest()
         folder = backup_root() / cid
         try:
             folder.mkdir(parents=True, exist_ok=True)
@@ -238,7 +241,7 @@ class Library:
                     ("collection_id", cid), ("root", str(self.root)), ("created", str(time.time())),
                     ("digest", digest), ("schema", str(SCHEMA_VERSION)),
                 ])
-                out.executemany("INSERT INTO film VALUES (?, ?, ?, ?, ?, ?, ?, ?)", rows)
+                out.executemany("INSERT INTO film VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", rows)
             out.close()
             for old in sorted(folder.glob("collezione-*.db"))[:-BACKUP_KEEP]:
                 old.unlink(missing_ok=True)
@@ -282,14 +285,18 @@ class Library:
         anche il ripristino si può annullare. Ritorna quanti film ha ripristinato."""
         self.backup()
         with sqlite3.connect(str(info.path)) as src:
+            # le copie fatte prima della 3.4 non hanno la colonna manual_kind
+            kind = "manual_kind" if _has_column(src, "film", "manual_kind") else "NULL"
             rows = src.execute(
-                "SELECT key, path, size, tmdb_id, manual_title, manual_year, manual_genre, updated FROM film"
+                "SELECT key, path, size, tmdb_id, manual_title, manual_year, manual_genre, updated, "
+                f"{kind} FROM film"
             ).fetchall()
         src.close()
 
         def write(c: sqlite3.Connection):
             c.execute("DELETE FROM film")
-            c.executemany("INSERT INTO film VALUES (?, ?, ?, ?, ?, ?, ?, ?)", rows)
+            c.executemany("INSERT INTO film (key, path, size, tmdb_id, manual_title, manual_year, manual_genre, "
+                          "updated, manual_kind) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", rows)
             c.execute("INSERT OR REPLACE INTO meta VALUES ('collection_id', ?)", (info.collection_id,))
 
         self._run(write)
@@ -353,7 +360,7 @@ class Library:
         """
         def read(c: sqlite3.Connection):
             films = {row[0]: row for row in c.execute(
-                "SELECT key, path, size, tmdb_id, manual_title, manual_year, manual_genre FROM film")}
+                "SELECT key, path, size, tmdb_id, manual_title, manual_year, manual_genre, manual_kind FROM film")}
             limit = time.time() - CACHE_MAX_AGE
             data = {row[0]: (row[1], row[2]) for row in c.execute(
                 "SELECT tmdb_id, data, fetched FROM tmdb WHERE fetched >= ?", (limit,))}
@@ -391,9 +398,12 @@ class Library:
                     continue
                 row = candidates[0]
                 claimed.add(row[0])
-            _, _, _, tmdb_id, m_title, m_year, m_genre = row
+            _, _, _, tmdb_id, m_title, m_year, m_genre, m_kind = row
             if not (movie.manual_title or movie.manual_genre):
                 movie.manual_title, movie.manual_year, movie.manual_genre = m_title, m_year, m_genre
+            if movie.manual_kind is None and m_kind:
+                set_manual_kind_code(movie, m_kind)
+                apply_manual_kind(movie)
             if tmdb_id:
                 cached = data.get(tmdb_id)
                 if cached:
@@ -420,10 +430,11 @@ class Library:
             if rel is None:
                 continue
             current.add(rel.lower())
-            if not (m.match or m.is_manual):
+            kind = manual_kind_code(m)
+            if not (m.match or m.is_manual or kind):
                 continue
             rows.append((rel.lower(), rel, m.size, db_id(m.match) if m.match else None,
-                         m.manual_title, m.manual_year, m.manual_genre, now))
+                         m.manual_title, m.manual_year, m.manual_genre, now, kind))
             if m.match:
                 fetched = m.match.fetched or now
                 data = {k: v for k, v in m.match.to_dict().items() if k != "fetched"}
@@ -439,7 +450,7 @@ class Library:
             c.executemany("DELETE FROM film WHERE key = ?", [(k,) for k in stale])
             c.executemany(
                 "INSERT OR REPLACE INTO film (key, path, size, tmdb_id, manual_title, manual_year, "
-                "manual_genre, updated) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", rows)
+                "manual_genre, updated, manual_kind) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", rows)
             # Si tiene la data di scaricamento più recente (mai allungata artificialmente)
             c.executemany(
                 "INSERT INTO tmdb (tmdb_id, data, fetched) VALUES (?, ?, ?) "
@@ -451,7 +462,7 @@ class Library:
 
     def forget(self, movies: Iterable[MovieFile]) -> None:
         """Toglie dall'archivio i film non più riconosciuti né scelti a mano."""
-        keys = [(rel.lower(),) for m in movies if not (m.match or m.is_manual) and (rel := self._rel(m.path))]
+        keys = [(rel.lower(),) for m in movies if not (m.match or m.is_manual or m.manual_kind) and (rel := self._rel(m.path))]
         if keys:
             self._run(lambda c: c.executemany("DELETE FROM film WHERE key = ?", keys))
 
@@ -491,6 +502,17 @@ class Library:
             "tmdb": c.execute("SELECT COUNT(*) FROM tmdb").fetchone()[0],
         })
         return result or {"film": 0, "tmdb": 0}
+
+
+def _has_column(conn: sqlite3.Connection, table: str, column: str) -> bool:
+    return any(row[1] == column for row in conn.execute(f"PRAGMA table_info({table})"))
+
+
+def _add_missing_columns(conn: sqlite3.Connection) -> None:
+    """Archivi creati da versioni precedenti: si aggiungono le colonne nuove."""
+    if not _has_column(conn, "film", "manual_kind"):
+        conn.execute("ALTER TABLE film ADD COLUMN manual_kind TEXT")
+        conn.commit()
 
 
 def _backup_digest(path: Path) -> str | None:

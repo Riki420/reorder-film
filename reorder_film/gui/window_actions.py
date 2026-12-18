@@ -12,6 +12,7 @@ from PySide6.QtWidgets import QAbstractItemView, QMenu, QMessageBox
 
 from .. import APP_NAME, organizer, trash
 from ..organizer import MovieFile
+from ..parser import parse_episode
 from . import theme
 from .dialogs import DEFAULT_GENRES, GenreDialog, ManualSearchDialog
 from .helpers import expand_series, human_size, trailer_url
@@ -21,27 +22,66 @@ from .workers import AnalyzeWorker
 
 class ActionsMixin:
     def manual_search(self, movie: MovieFile | None) -> None:
+        """Cerca: film oppure serie TV. Un file solo si può far diventare episodio (con
+        stagione ed episodio) o film; una serie intera si corregge tutta insieme."""
         if movie is None or self.busy or not self.client:
             return
         group = movie.series_group if movie.kind == "episode" and movie.series_group else [movie]
+        whole_series = movie.kind == "episode" and len(group) > 1
+        known = {m.match.tmdb_id: m.match for m in self.model.movies if m.kind == "episode" and m.match}
         dlg = ManualSearchDialog(movie, self.client, self.loader, self,
-                                 media="tv" if movie.kind == "episode" else "movie")
-        if dlg.exec():
+                                 media="tv" if movie.kind == "episode" else "movie",
+                                 pick_episode=not whole_series, allow_film=not whole_series, known_shows=known)
+        if not dlg.exec():
+            return
+        if dlg.cleared:
+            for m in group:
+                m.match = None
+                m.status = "Non trovato"
+                m.episode_title = None
+        elif dlg.chosen and dlg.media == "tv" and dlg.season is not None:
+            self._make_episode(movie, known.get(dlg.chosen.tmdb_id, dlg.chosen), dlg.season,
+                               dlg.episode_num, dlg.episode_name)
+        elif dlg.chosen and dlg.media == "tv":
             for m in group:  # una serie si corregge tutta insieme
-                if dlg.cleared:
-                    m.match = None
-                    m.status = "Non trovato"
-                    m.episode_title = None
-                elif dlg.chosen:
-                    m.match = dlg.chosen
-                    m.status = "Riconosciuto"
-                    # TMDb ora sa cos'è: titolo e anno manuali non servono più
-                    m.manual_title = m.manual_year = None
-            if dlg.chosen and not dlg.cleared:
-                organizer.remember_manual(group)
-                if movie.kind == "episode":
-                    self._load_episode_titles(group)
-            self._after_movie_edit(group)
+                m.match = dlg.chosen
+                m.status = "Riconosciuto"
+                m.manual_title = m.manual_year = None  # TMDb ora sa cos'è
+            self._load_episode_titles(group)
+        elif dlg.chosen:
+            self._make_film(movie, dlg.chosen)
+        if dlg.chosen and not dlg.cleared:
+            organizer.remember_manual(group)
+        self._after_movie_edit(group)
+
+    def _make_episode(self, movie: MovieFile, show, season: int, number: int, name: str | None) -> None:
+        """Il file diventa l'episodio scelto (anche se era un film o il nome non lo dice)."""
+        movie.match = show
+        movie.status = "Riconosciuto"
+        movie.manual_kind, movie.manual_season, movie.manual_episode = "episode", season, number
+        movie.manual_title, movie.manual_year = show.title, show.year  # la serie, per ritrovarla
+        organizer.apply_manual_kind(movie)
+        if not hasattr(show, "episode_order"):
+            show.episode_order = self._series_prefs().get(show.tmdb_id, "tmdb")
+        try:
+            self.client.fill_collection(show)  # generi, ideatori, trailer della serie
+        except Exception:  # noqa: BLE001 - offline: restano i dati della ricerca
+            pass
+        movie.episode_title = None
+        organizer.assign_episode_titles([movie])
+        if movie.episode_title is None and name and not organizer.is_generic_title(name):
+            movie.episode_title = name
+
+    def _make_film(self, movie: MovieFile, film) -> None:
+        """Il file diventa il film scelto (anche se sembrava un episodio)."""
+        was_episode = movie.kind == "episode"
+        movie.manual_title = movie.manual_year = None
+        # se il nome o le cartelle dicono «episodio» bisogna ricordare che è un film
+        movie.manual_kind = "film" if was_episode or parse_episode(movie.path, self.root) else None
+        movie.manual_season = movie.manual_episode = None
+        organizer.apply_manual_kind(movie)
+        movie.match = film
+        movie.status = "Riconosciuto"
 
     def _load_episode_titles(self, group: list[MovieFile]) -> None:
         """Dopo aver scelto la serie a mano: saga/ideatori e titoli degli episodi."""
@@ -88,6 +128,7 @@ class ActionsMixin:
         self._refresh_genres()
         self._update_stats()
         self._replan()
+        self._refresh_home()  # un film diventato episodio (o viceversa) cambia scheda
         self._show_detail(self._current_movie())
 
     def _genre_choices(self) -> list[str]:
@@ -250,7 +291,7 @@ class ActionsMixin:
             menu.addAction("🎬  Trailer", lambda: self.open_trailer(movie))
         menu.addSeparator()
         menu.addAction(label, lambda: self.edit_genre(chosen))
-        menu.addAction("🔎  Cerca la serie giusta…" if movie.kind == "episode" else "🔎  Cerca il film giusto…",
+        menu.addAction("🔎  Cerca la serie giusta…" if movie.kind == "episode" else "🔎  Cerca il film o la serie giusta…",
                        lambda: self.manual_search(movie))
         menu.addAction("Escludi dall'operazione" if movie.selected else "Includi nell'operazione",
                        lambda: self.proxy.setData(self.proxy.index(idx.row(), 0),

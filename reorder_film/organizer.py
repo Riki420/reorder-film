@@ -44,6 +44,11 @@ class MovieFile:
     manual_title: str | None = None
     manual_year: int | None = None
     manual_genre: str | None = None
+    # Scelto a mano dalla ricerca: "episode" (con stagione ed episodio) o "film". Vale
+    # anche quando il nome del file direbbe altro (es. «Bravo Dooby Doo» senza S01E08)
+    manual_kind: str | None = None
+    manual_season: int | None = None
+    manual_episode: int | None = None
     # "Film parte 1" e "Film parte 2" nella stessa cartella: forse un film diviso in due file
     has_sibling_part: bool = False
     # Quante copie dello stesso film ci sono nella collezione (2+ = doppione)
@@ -235,9 +240,55 @@ def _save_manual(store: dict[str, dict]) -> None:
 
 
 def _manual_record(movie: MovieFile) -> dict | None:
-    if not movie.is_manual:
+    kind = manual_kind_code(movie)
+    if not (movie.is_manual or kind):
         return None
-    return {"title": movie.manual_title, "year": movie.manual_year, "genre": movie.manual_genre}
+    record = {"title": movie.manual_title, "year": movie.manual_year, "genre": movie.manual_genre}
+    if kind:
+        record["kind"] = kind
+    return record
+
+
+def manual_kind_code(movie: MovieFile) -> str | None:
+    """La scelta film/episodio come testo da salvare: "film" o "episode:1:8"."""
+    if movie.manual_kind == "episode" and movie.manual_season is not None and movie.manual_episode:
+        return f"episode:{movie.manual_season}:{movie.manual_episode}"
+    if movie.manual_kind == "film":
+        return "film"
+    return None
+
+
+def set_manual_kind_code(movie: MovieFile, code: str | None) -> None:
+    """Il contrario di manual_kind_code (un testo non valido non cambia nulla)."""
+    if not code:
+        return
+    if code == "film":
+        movie.manual_kind, movie.manual_season, movie.manual_episode = "film", None, None
+        return
+    parts = code.split(":")
+    if len(parts) == 3 and parts[0] == "episode" and parts[1].isdigit() and parts[2].isdigit() and int(parts[2]) > 0:
+        movie.manual_kind, movie.manual_season, movie.manual_episode = "episode", int(parts[1]), int(parts[2])
+
+
+def apply_manual_kind(movie: MovieFile) -> None:
+    """Applica la scelta fatta a mano: il file diventa un episodio (serie, stagione,
+    episodio) oppure un film, qualunque cosa dica il nome."""
+    if movie.manual_kind == "episode" and movie.manual_season is not None and movie.manual_episode:
+        if movie.manual_title:
+            series, year = movie.manual_title, movie.manual_year
+        elif movie.match is not None and movie.match.is_tv:
+            series, year = movie.match.title, movie.match.year
+        else:
+            series, year = movie.parsed.title, movie.parsed.year
+        movie.kind = "episode"
+        movie.episode = EpisodeInfo(series, year, movie.manual_season, [movie.manual_episode])
+        movie.parsed = ParsedName(title=series, year=year, part=None)
+        movie.has_sibling_part = False
+    elif movie.manual_kind == "film" and movie.kind == "episode":
+        movie.kind = "film"
+        movie.episode = None
+        movie.episode_title = None
+        movie.parsed = parse_filename(movie.path.stem)
 
 
 def remember_manual(movies: Iterable[MovieFile], extra_paths: dict[int, Path] | None = None) -> None:
@@ -265,6 +316,8 @@ def restore_manual(movies: Iterable[MovieFile]) -> None:
             movie.manual_title = record.get("title")
             movie.manual_year = record.get("year")
             movie.manual_genre = record.get("genre")
+            set_manual_kind_code(movie, record.get("kind"))
+            apply_manual_kind(movie)
 
 
 # ---------------------------------------------------------------------- Piano
@@ -786,7 +839,7 @@ def apply(movies: list[MovieFile], root: Path, progress: Callable[[int, int, Mov
 
     # Le scelte manuali seguono il file: valgono sia per il nuovo percorso sia per il
     # vecchio (utile se si annulla l'operazione e si rianalizza).
-    manual = [m for m in changes if m.is_manual]
+    manual = [m for m in changes if m.is_manual or m.manual_kind]
     if manual:
         remember_manual(manual, old_paths)
 
