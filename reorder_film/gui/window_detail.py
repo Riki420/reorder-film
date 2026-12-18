@@ -121,9 +121,11 @@ class DetailMixin:
             return
         self._backdrops[key] = QPixmap.fromImage(image)
         while len(self._backdrops) > 40:
-            self._backdrops.popitem(last=False)
+            old, _pm = self._backdrops.popitem(last=False)
+            self._backdrops_asked.discard(old)  # se servirà di nuovo, si richiede
         if key == self._backdrop_wanted:
             self.d_header.set_backdrop(self._backdrops[key])
+        self.home.hero.image_loaded()
         tv = getattr(self, "tv_view", None)
         if tv is not None:
             tv.image_loaded(key, self._backdrops[key])
@@ -181,6 +183,18 @@ class DetailMixin:
         view.scrollTo(target)
         self._show_detail(target.data(MOVIE_ROLE))
         self._update_detail_nav()
+
+    def _backdrop_pixmap(self, movie: MovieFile) -> QPixmap | None:
+        """L'immagine di scena di un titolo, se è già arrivata; altrimenti la chiede."""
+        path = movie.match.backdrop_path if movie.match else None
+        if not path:
+            return None
+        key = f"{BACKDROP_SIZE}{path}"
+        pm = self._backdrops.get(key)
+        if pm is None and key not in self._backdrops_asked:
+            self._backdrops_asked.add(key)
+            self.loader.request(path, BACKDROP_SIZE)
+        return pm
 
     def _show_detail(self, movie: MovieFile | None) -> None:
         has = movie is not None

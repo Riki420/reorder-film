@@ -225,6 +225,9 @@ class PosterDelegate(QStyledItemDelegate):
     CARD_H = POSTER_H + 62
 
     open_requested = Signal(object)  # MovieFile: clic sulla locandina, apre la scheda
+    # Cineportale (False): locandine pulite, i dettagli compaiono al passaggio del mouse.
+    # Riorganizza (True): spunta, qualità, generi e stato sempre visibili.
+    organize = False
 
     def sizeHint(self, _option, _index) -> QSize:  # noqa: N802
         return QSize(self.CARD_W + 16, self.CARD_H + 16)
@@ -238,7 +241,7 @@ class PosterDelegate(QStyledItemDelegate):
         from PySide6.QtCore import QEvent
 
         if event.type() == QEvent.Type.MouseButtonRelease and event.button() == Qt.MouseButton.LeftButton:
-            if self.check_rect(option.rect).contains(event.position()):
+            if PosterDelegate.organize and self.check_rect(option.rect).contains(event.position()):
                 state = index.data(Qt.ItemDataRole.CheckStateRole)
                 new = Qt.CheckState.Unchecked if state == Qt.CheckState.Checked else Qt.CheckState.Checked
                 movie = index.data(MOVIE_ROLE)
@@ -271,12 +274,22 @@ class PosterDelegate(QStyledItemDelegate):
         rect = QRectF(option.rect).adjusted(8, 8, -8, -8)
         selected = bool(option.state & QStyle.StateFlag.State_Selected)
         hover = bool(option.state & QStyle.StateFlag.State_MouseOver)
+        organize = PosterDelegate.organize
+        details = organize or hover  # nel Cineportale i dettagli solo al passaggio del mouse
         poster_rect = QRectF(rect.x(), rect.y(), rect.width(), self.POSTER_H)
+        if hover:
+            poster_rect.translate(0, -4)  # la locandina si solleva un poco
 
         # ombra/alone
+        if hover:
+            for i, alpha in enumerate((60, 40, 22)):
+                grow = 2 + i * 3
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(c("#000000", alpha))
+                p.drawRoundedRect(poster_rect.adjusted(-grow, -grow + 6, grow, grow + 6), 12 + grow, 12 + grow)
         if selected or hover:
-            glow = c(theme.GOLD, 90 if selected else 40)
-            p.setPen(QPen(glow, 6 if selected else 4))
+            glow = c(theme.GOLD, 110) if selected else c("#ffffff", 55)
+            p.setPen(QPen(glow, 3 if selected else 1.5))
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.drawRoundedRect(poster_rect.adjusted(-2, -2, 2, 2), 12, 12)
 
@@ -290,17 +303,20 @@ class PosterDelegate(QStyledItemDelegate):
         else:
             self._placeholder(p, poster_rect, movie)
 
-        if not movie.selected:
+        if organize and not movie.selected:
             p.fillRect(poster_rect, c("#000000", 170))
 
         # sfumatura inferiore + badge genere
-        fade = QLinearGradient(poster_rect.bottomLeft() - QPointF(0, 90), poster_rect.bottomLeft())
-        fade.setColorAt(0, c("#000000", 0))
-        fade.setColorAt(1, c("#000000", 200))
-        p.fillRect(QRectF(poster_rect.x(), poster_rect.bottom() - 90, poster_rect.width(), 90), fade)
+        if not details:
+            p.setClipping(False)
+        if details:
+            fade = QLinearGradient(poster_rect.bottomLeft() - QPointF(0, 90), poster_rect.bottomLeft())
+            fade.setColorAt(0, c("#000000", 0))
+            fade.setColorAt(1, c("#000000", 200))
+            p.fillRect(QRectF(poster_rect.x(), poster_rect.bottom() - 90, poster_rect.width(), 90), fade)
         p.setClipping(False)
 
-        genre = movie.genre()
+        genre = movie.genre() if details else ""
         badge_font = QFont("Segoe UI")
         badge_font.setPixelSize(11)
         badge_font.setBold(True)
@@ -333,7 +349,7 @@ class PosterDelegate(QStyledItemDelegate):
                     x += tw + 6
                 else:
                     y += 26
-        elif movie.needs_review:
+        elif movie.needs_review and organize:
             text = "DA VERIFICARE"
             tw = p.fontMetrics().horizontalAdvance(text) + 16
             badge = QRectF(poster_rect.x() + 8, poster_rect.bottom() - 30, tw, 22)
@@ -343,14 +359,17 @@ class PosterDelegate(QStyledItemDelegate):
             p.setPen(c("#ffffff"))
             p.drawText(badge, Qt.AlignmentFlag.AlignCenter, text)
 
-        # spunta selezione (in alto a destra)
+        # spunta selezione (in alto a destra): solo in Riorganizza
         cb = QRectF(poster_rect.right() - 30, poster_rect.y() + 8, 22, 22)
-        p.setPen(QPen(c("#ffffff", 200), 1.5))
-        p.setBrush(c(theme.GOLD) if movie.selected else c("#000000", 120))
-        if movie.selected:
-            p.setPen(Qt.PenStyle.NoPen)
-        p.drawEllipse(cb)
-        if movie.selected:
+        if not organize:
+            cb = QRectF(poster_rect.right() + 6 - 8, poster_rect.y() + 8, 0, 22)  # la qualità va all'angolo
+        else:
+            p.setPen(QPen(c("#ffffff", 200), 1.5))
+            p.setBrush(c(theme.GOLD) if movie.selected else c("#000000", 120))
+            if movie.selected:
+                p.setPen(Qt.PenStyle.NoPen)
+            p.drawEllipse(cb)
+        if organize and movie.selected:
             p.setPen(QPen(c("#1a1204"), 2.2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
             p.drawPolyline(QPolygonF([
                 QPointF(cb.x() + 6, cb.y() + 11.5), QPointF(cb.x() + 9.5, cb.y() + 15), QPointF(cb.x() + 16, cb.y() + 7.5),
@@ -358,7 +377,7 @@ class PosterDelegate(QStyledItemDelegate):
 
         # qualità del file (in alto a destra, accanto alla spunta) e avviso audio
         v = movie.video
-        if v is not None and v.quality:
+        if v is not None and v.quality and details:
             q_font = QFont("Segoe UI")
             q_font.setPixelSize(11)
             q_font.setBold(True)
@@ -383,7 +402,7 @@ class PosterDelegate(QStyledItemDelegate):
                 p.drawText(warn, Qt.AlignmentFlag.AlignCenter, text)
 
         # stato: completato / in ricerca
-        if movie.status == "Fatto":
+        if movie.status == "Fatto" and organize:
             dot = QRectF(poster_rect.x() + 8, poster_rect.y() + 8, 22, 22)
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(c(theme.GREEN))
@@ -401,7 +420,7 @@ class PosterDelegate(QStyledItemDelegate):
             cd_font.setBold(True)
             p.setFont(cd_font)
             text = f"CD {part}"
-            x = poster_rect.x() + (38 if movie.status == "Fatto" else 8)
+            x = poster_rect.x() + (38 if movie.status == "Fatto" and organize else 8)
             tag = QRectF(x, poster_rect.y() + 8, p.fontMetrics().horizontalAdvance(text) + 18, 24)
             p.setPen(QPen(c(theme.GOLD), 1.5))
             p.setBrush(c("#0d0d12", 225))
@@ -418,7 +437,7 @@ class PosterDelegate(QStyledItemDelegate):
             seasons = len({m.episode.season for m in movie.series_group if m.episode and m.episode.season is not None})
             n = len(movie.series_group)
             text = f"SERIE · {n} EP" + (f" · {seasons} ST" if seasons > 1 else "")
-            x = poster_rect.x() + (38 if movie.status == "Fatto" else 8)
+            x = poster_rect.x() + (38 if movie.status == "Fatto" and organize else 8)
             tag = QRectF(x, poster_rect.y() + 8, p.fontMetrics().horizontalAdvance(text) + 16, 22)
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(c("#2a7de1", 235))
@@ -427,7 +446,7 @@ class PosterDelegate(QStyledItemDelegate):
             p.drawText(tag, Qt.AlignmentFlag.AlignCenter, text)
 
         # doppione: etichetta rossa sotto l'eventuale CD
-        if movie.copies > 1:
+        if movie.copies > 1 and details:
             dup_font = QFont("Segoe UI")
             dup_font.setPixelSize(11)
             dup_font.setBold(True)
@@ -435,7 +454,7 @@ class PosterDelegate(QStyledItemDelegate):
             text = f"DOPPIONE ×{movie.copies}"
             if part or movie.series_rep:  # sotto l'etichetta CD o SERIE
                 dx, dy = 8, 38
-            elif movie.status == "Fatto":  # accanto alla spunta verde
+            elif movie.status == "Fatto" and organize:  # accanto alla spunta verde
                 dx, dy = 38, 8
             else:
                 dx, dy = 8, 8

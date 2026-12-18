@@ -122,8 +122,8 @@ Al centro dell'intestazione due schede separano le due anime dell'app (a destra 
 - **Riorganizza**: numeri della collezione, opzioni, riepilogo, **Seleziona tutti**, «Annulla ultima operazione» e **«Ciak, si gira!»**, nella barra in basso. Si apre sull'Elenco, che mostra dove finirà ogni file. Il pulsante indica quanti file sono da sistemare (es. «Riorganizza · 9»).
 
 ## Sfogliare la collezione
-- **Home**, in stile Netflix: prima la riga **Aggiunti di recente**, poi un **decennio per riga** (Anni 2020, Anni 2010, …, dal più recente; dentro ogni riga i film vanno dal più vecchio al più nuovo) e, se ci sono, i film con **anno sconosciuto**. Ogni riga ha le frecce ‹ › e **Vedi tutti**, che apre le locandine già filtrate. La rotella scorre la pagina, Maiusc+rotella la riga. Cercare o scegliere un filtro dalla Home porta direttamente ai risultati.
-- Viste **Locandine** ed **Elenco**. **Un clic su una locandina** apre la **scheda** del titolo, a pop-up sopra la collezione (nell'Elenco: doppio clic o Invio; anche dal tasto destro: «Apri la scheda»). **Il film si avvia solo dalla scheda**, con **Guarda il film**: un clic sulla locandina non lo fa mai partire. **Ctrl/Maiusc + clic** seleziona più titoli senza aprire la scheda. Nella scheda **← →** (o le frecce ai lati) passano al titolo precedente o successivo, **Invio** fa partire il film, **Esc** o un clic fuori la chiudono. La scheda contiene:
+- **Home**, in stile Netflix: in cima la **vetrina**, un grande riquadro con l'immagine di scena di un titolo in evidenza (metà fra gli ultimi arrivati, metà a caso fra quelli con un buon voto) che cambia da solo ogni 9 secondi con una dissolvenza; i pallini in basso a destra passano a un altro titolo, **Apri la scheda** (o un clic sul riquadro) apre la sua scheda. Poi la riga **Aggiunti di recente**, poi un **decennio per riga** (Anni 2020, Anni 2010, …, dal più recente; dentro ogni riga i film vanno dal più vecchio al più nuovo) e, se ci sono, i film con **anno sconosciuto**. Ogni riga ha le frecce ‹ › e **Vedi tutti**, che apre le locandine già filtrate. La rotella scorre la pagina, Maiusc+rotella la riga. Cercare o scegliere un filtro dalla Home porta direttamente ai risultati.
+- Viste **Locandine** ed **Elenco**. **Un clic su una locandina** apre la **scheda** del titolo, a pop-up sopra la collezione (nell'Elenco: doppio clic o Invio; anche dal tasto destro: «Apri la scheda»). **Il film si avvia solo dalla scheda**, con **Guarda il film**: un clic sulla locandina non lo fa mai partire. **Ctrl/Maiusc + clic** seleziona più titoli senza aprire la scheda. Nel **Cineportale** le locandine sono pulite (titolo, anno e voto): generi, qualità e doppioni compaiono passandoci sopra col mouse, e la locandina si solleva un poco. Spunta, stato e titoli esclusi si vedono solo in **Riorganizza**. La scheda compare con una breve dissolvenza. Nella scheda **← →** (o le frecce ai lati) passano al titolo precedente o successivo, **Invio** fa partire il film, **Esc** o un clic fuori la chiudono. La scheda contiene:
   - in alto, sopra l'immagine di scena: **locandina**, titolo, anno, durata, generi, **voto** (verde da 7 in su) e i pulsanti **Guarda il film** (per una serie **Stagioni ed episodi**), **Trailer**, **Preferito** (il cuore) e **Liste**;
   - a sinistra **trama**, **stagioni** (per le serie), **la saga** (gli altri film della stessa saga che hai, come piccole locandine in ordine di uscita) e **film simili**;
   - a destra il riquadro **Dettagli**: regia e generi (**un clic** mostra tutti i titoli di quel regista o genere), saga, titolo originale, qualità, durata, audio (con l'avviso se manca l'italiano), sottotitoli e dimensione; sotto, il **file** (nome, cartella e se verrà rinominato o è «già in ordine») e gli strumenti per **sistemare** (cambia genere, cerca il titolo giusto, mostra nella cartella).
@@ -157,10 +157,11 @@ Rispetta i filtri: scegli prima *Commedia* e *Anni 1990*, oppure solo *Serie TV*
 - Le liste stanno nell'**archivio sull'hard disk** (quindi le ritrovi sull'altro PC) e nelle copie di sicurezza. Un titolo riconosciuto resta nella lista anche se il file viene rinominato o spostato.
 
 ## Modalità TV
-**📺 Modalità TV** (in alto, oppure **F11**) mostra la collezione **a schermo intero**, da usare da lontano, per esempio con il PC collegato alla TV con un cavo HDMI:
+**Modalità TV** (in alto, oppure **F11**) mostra la collezione **a schermo intero**, da usare da lontano, per esempio con il PC collegato alla TV con un cavo HDMI:
 - in alto l'immagine di scena del titolo scelto, con titolo, dati e trama;
 - sotto, le stesse righe della Home (recenti, Preferiti, liste, decenni), con locandine grandi;
-- **← →** scorrono la riga, **↑ ↓** cambiano riga, **Invio** fa partire il film (per una serie apre stagioni ed episodi), **Esc** esce. Funzionano anche il mouse e la rotella.
+- **← →** scorrono la riga, **↑ ↓** cambiano riga, **Esc** esce. Funzionano anche il mouse e la rotella.
+- **Invio** (o doppio clic) apre la **scheda grande** del titolo, a tutto schermo: immagine di scena, locandina, dati, trama e i pulsanti **▶ Guarda** (per una serie **Stagioni ed episodi**), **Trailer** e **Indietro**, da scegliere con **← →** e confermare con **Invio**. **Esc** torna alla collezione.
 
 ### Cercare e filtrare in modalità TV
 In cima c'è una barra con **🔍 Cerca**, **Tutti / 🎬 Film / 📺 Serie TV**, **Genere ▾**, **Anni ▾**, **Liste ▾** e **✕ Azzera**:
@@ -273,6 +274,7 @@ Struttura del codice:
   - `window_actions.py`: azioni sui titoli (cerca, genere, serie, riproduci, elimina);
   - `window_detail.py`, `detail_widgets.py` e `detail_popup.py`: scheda a pop-up del titolo, sfondo di scena, saga e film simili;
   - `icons.py`: le icone a linea dei pulsanti e dei menu;
+  - `hero.py`: la vetrina in cima alla Home;
   - `window_lists.py` e `my_lists.py`: Preferiti, liste personali e finestra «Le mie liste»;
   - `window_tv.py` e `tv_mode.py`: modalità TV a schermo intero;
   - `tonight.py`: «Cosa guardo stasera?»;

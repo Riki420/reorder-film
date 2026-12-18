@@ -7,6 +7,24 @@ Le versioni seguono lo schema `MAGGIORE.MINORE.CORREZIONE`:
 
 Ogni versione ha il suo exe nella pagina **Releases** del repository GitHub.
 
+## 4.2.0 — 18 dicembre 2026
+
+### 🖼 Locandine pulite nel Cineportale
+- Solo locandina, titolo, anno e voto. Generi, qualità e doppioni compaiono **passandoci sopra col mouse**.
+- Spunta, stato «fatto», «Da verificare» e titoli esclusi si vedono solo in **Riorganizza**, dove servono.
+
+### ✨ Vetrina in cima alla Home
+- Un grande riquadro con l'immagine di scena di un titolo in evidenza, titolo, dati, trama e **Apri la scheda**.
+- Metà dei titoli fra gli ultimi arrivati, metà a caso fra quelli con un buon voto; cambia da solo ogni 9 secondi, con una dissolvenza. I pallini passano a un altro titolo.
+
+### 🎞 Animazioni leggere
+- La scheda compare con una breve dissolvenza salendo un poco.
+- Le locandine si sollevano con un'ombra al passaggio del mouse.
+
+### 📺 Modalità TV: prima la scheda
+- **Invio** apre una scheda grande a tutto schermo con immagine di scena, locandina, dati e trama.
+- Da lì **▶ Guarda** (o Stagioni ed episodi), **Trailer** e **Indietro**, con le frecce e Invio; **Esc** torna alla collezione.
+
 ## 4.1.0 — 18 dicembre 2026
 
 ### 🧭 Intestazione riordinata

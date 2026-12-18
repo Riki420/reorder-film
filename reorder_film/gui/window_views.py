@@ -14,9 +14,10 @@ from ..organizer import MovieFile
 from ..videoinfo import QUALITIES
 from . import theme
 from .helpers import disk_space, film_key
+from .hero import hero_picks
 from .home import build_sections, saga_ids as home_saga_ids
 from .icons import pixmap, spaced
-from .widgets import MOVIE_ROLE
+from .widgets import MOVIE_ROLE, PosterDelegate
 from .workers import AnalyzeWorker
 
 
@@ -52,7 +53,7 @@ class ViewsMixin:
         if self._in_home() or self.stack.currentWidget() is self.home:
             key = self.library.list_key if self._lists_ready() else None
             sections = build_sections(self.model.movies, self.proxy.content, self.lists, key)
-            self.home.rebuild(self.model, sections)
+            self.home.rebuild(self.model, sections, hero_picks(self.model.movies, self.proxy.content))
             self._home_dirty = False
         else:
             self._home_dirty = True
@@ -172,6 +173,11 @@ class ViewsMixin:
         riepilogo e «Ciak, si gira!», con l'Elenco che mostra dove finirà ogni file."""
         organize = mode == "organize"
         (self.organize_btn if organize else self.cinema_btn).setChecked(True)
+        # nel Cineportale le locandine sono pulite: spunta, qualità e generi solo in Riorganizza
+        PosterDelegate.organize = organize
+        self.grid.viewport().update()
+        for view in self.home._carousels:
+            view.viewport().update()
         self.stats_box.setVisible(organize)
         self.action_bar.setVisible(organize)
         if organize and not self.list_btn.isChecked():

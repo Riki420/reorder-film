@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
 
 from ..organizer import MovieFile, split_part
 from . import theme
+from .hero import HomeHero
 from .widgets import MOVIE_ROLE, PosterDelegate
 
 ROW_LIMIT = 20  # locandine per riga; le altre con «Vedi tutti»
@@ -161,10 +162,14 @@ class HomeView(QScrollArea):
         self._carousels: list[_Carousel] = []
         self._arrows: list[tuple[QPushButton, QPushButton]] = []
         self.current_movie: MovieFile | None = None
+        # la vetrina in cima: resta la stessa fra una ricostruzione e l'altra
+        self.hero = HomeHero()
+        self.hero.open_requested.connect(self.open_requested)
+        self.hero.setVisible(False)
         self._inner = QWidget()
         self.setWidget(self._inner)
 
-    def rebuild(self, model, sections: list[Section]) -> None:
+    def rebuild(self, model, sections: list[Section], hero: list[MovieFile] | None = None) -> None:
         self._carousels = []
         self._arrows = []
         self.current_movie = None
@@ -172,6 +177,8 @@ class HomeView(QScrollArea):
         lay = QVBoxLayout(inner)
         lay.setContentsMargins(8, 8, 8, 24)
         lay.setSpacing(4)
+        lay.addWidget(self.hero)  # la toglie dal contenuto vecchio, che setWidget elimina
+        self.hero.set_movies(hero or [])
         for sec in sections:
             lay.addLayout(self._header(sec))
             view = _Carousel(inner)

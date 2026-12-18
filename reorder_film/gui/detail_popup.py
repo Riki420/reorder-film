@@ -3,15 +3,18 @@ locandina, si chiude con Esc o con un clic fuori; ← → passano al titolo vici
 
 from __future__ import annotations
 
-from PySide6.QtCore import QEvent, QObject, QRect, Qt, Signal
+from PySide6.QtCore import (QEasingCurve, QEvent, QObject, QParallelAnimationGroup, QPoint, QPropertyAnimation, QRect,
+                            Qt, Signal)
 from PySide6.QtGui import QColor, QPainter
-from PySide6.QtWidgets import QFrame, QGraphicsDropShadowEffect, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (QFrame, QGraphicsDropShadowEffect, QGraphicsOpacityEffect, QPushButton, QVBoxLayout,
+                               QWidget)
 
 from . import theme
 from .icons import set_icon
 
 CARD_W = 820       # larghezza massima della scheda
 MARGIN = 36        # spazio minimo attorno alla scheda
+FADE_MS = 200      # comparsa della scheda
 
 
 class DetailPopup(QWidget):
@@ -55,10 +58,38 @@ class DetailPopup(QWidget):
 
     # ------------------------------------------------------------ apertura
     def open(self) -> None:
+        appearing = not self.isVisible()
         self._place()
         self.show()
         self.raise_()
         self.setFocus()
+        if appearing:
+            self._animate_in()
+
+    def _animate_in(self) -> None:
+        """Dissolvenza della scheda, che sale di poco mentre compare."""
+        effect = QGraphicsOpacityEffect(self)
+        effect.setOpacity(0.0)
+        self.setGraphicsEffect(effect)
+        final = self.card.pos()
+        group = QParallelAnimationGroup(self)
+        fade = QPropertyAnimation(effect, b"opacity", self)
+        fade.setDuration(FADE_MS)
+        fade.setStartValue(0.0)
+        fade.setEndValue(1.0)
+        fade.setEasingCurve(QEasingCurve.Type.OutCubic)
+        slide = QPropertyAnimation(self.card, b"pos", self)
+        slide.setDuration(FADE_MS)
+        slide.setStartValue(QPoint(final.x(), final.y() + 26))
+        slide.setEndValue(final)
+        slide.setEasingCurve(QEasingCurve.Type.OutCubic)
+        group.addAnimation(fade)
+        group.addAnimation(slide)
+        # finita l'animazione si toglie l'effetto: il disegno torna veloce
+        group.finished.connect(lambda: self.setGraphicsEffect(None))
+        group.finished.connect(self._place)
+        self._anim = group
+        group.start()
 
     def set_nav(self, has_prev: bool, has_next: bool) -> None:
         self.prev_btn.setVisible(has_prev)

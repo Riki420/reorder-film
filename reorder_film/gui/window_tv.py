@@ -39,6 +39,7 @@ class TvMixin:
         self.tv_view = TvView(self._tv_rows, self.model.poster_pixmap, self.loader.request, self.centralWidget(),
                               filters, self._tv_choices())
         self.tv_view.activated.connect(self._tv_activate)
+        self.tv_view.trailer.connect(self.open_trailer)
         self.tv_view.closed.connect(self.exit_tv)
         self.loader.loaded.connect(self._tv_poster_loaded)
         self.showFullScreen()

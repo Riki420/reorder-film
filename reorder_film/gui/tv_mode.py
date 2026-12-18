@@ -86,7 +86,8 @@ def _choice_label(choices: list[tuple[str, str]], value: str, default: str) -> s
 
 
 class TvView(QWidget):
-    activated = Signal(object)  # MovieFile: Invio o doppio clic
+    activated = Signal(object)  # MovieFile: «Guarda» nella scheda
+    trailer = Signal(object)    # MovieFile: «Trailer» nella scheda
     closed = Signal()           # Esc
 
     def __init__(self, rows: list[TvRow] | Callable[[TvFilters], list[TvRow]],
@@ -107,6 +108,9 @@ class TvView(QWidget):
         self.bar_col = 0
         self.picker: str | None = None  # menu a tendina aperto: genre | period | list
         self.picker_idx = 0
+        self.detail: MovieFile | None = None  # la scheda grande aperta con Invio
+        self.detail_btn = 0
+        self._detail_hits: list[tuple[QRect, int]] = []
         self._hits: list[tuple[QRect, int, int]] = []
         self._bar_hits: list[tuple[QRect, int]] = []
         self._picker_hits: list[tuple[QRect, int]] = []
@@ -226,9 +230,58 @@ class TvView(QWidget):
             self.setGeometry(self.parent().rect())
         return False
 
+    # ------------------------------------------------------ scheda grande
+    def open_detail(self, movie: MovieFile | None = None) -> None:
+        movie = movie or self.current
+        if movie is None:
+            return
+        self.detail = movie
+        self.detail_btn = 0
+        path = movie.match.backdrop_path if movie.match else None
+        if path and f"{BACKDROP_SIZE}{path}" not in self._images:
+            self._request(path, BACKDROP_SIZE)
+        self.update()
+
+    def close_detail(self) -> None:
+        self.detail = None
+        self.update()
+
+    def detail_buttons(self) -> list[tuple[str, str]]:
+        m = self.detail
+        if m is None:
+            return []
+        play = "Stagioni ed episodi" if m.series_rep else "▶  Guarda"
+        out = [("play", play)]
+        if m.match or m.manual_title:
+            out.append(("trailer", "Trailer"))
+        out.append(("back", "Indietro"))
+        return out
+
+    def _detail_activate(self) -> None:
+        key = self.detail_buttons()[self.detail_btn][0]
+        movie = self.detail
+        if key == "back":
+            self.close_detail()
+        elif key == "trailer":
+            self.trailer.emit(movie)
+        else:
+            self.activated.emit(movie)
+
     def keyPressEvent(self, event) -> None:  # noqa: N802
         key = event.key()
         enter = key in (Qt.Key.Key_Return, Qt.Key.Key_Enter)
+        if self.detail is not None:  # scheda grande aperta
+            n = len(self.detail_buttons())
+            if key in (Qt.Key.Key_Left, Qt.Key.Key_Right):
+                self.detail_btn = max(0, min(n - 1, self.detail_btn + (1 if key == Qt.Key.Key_Right else -1)))
+                self.update()
+            elif enter or key == Qt.Key.Key_Space:
+                self._detail_activate()
+            elif key in (Qt.Key.Key_Escape, Qt.Key.Key_Backspace):
+                self.close_detail()
+            elif key == Qt.Key.Key_F11:
+                self.closed.emit()
+            return
         if self.picker is not None:  # menu a tendina aperto
             n = len(getattr(self.choices, self.picker))
             if key in (Qt.Key.Key_Up, Qt.Key.Key_Down):
@@ -261,8 +314,7 @@ class TvView(QWidget):
         elif printable and (key != Qt.Key.Key_Space or typing):
             self._type(text)  # basta scrivere per cercare
         elif enter or key == Qt.Key.Key_Space:
-            if self.current is not None:
-                self.activated.emit(self.current)
+            self.open_detail()  # prima la scheda, da lì si guarda
         elif key == Qt.Key.Key_Home:
             self.move(d_col=-10_000)
         elif key == Qt.Key.Key_End:
@@ -278,6 +330,13 @@ class TvView(QWidget):
 
     def mousePressEvent(self, event) -> None:  # noqa: N802
         pos = event.position().toPoint()
+        if self.detail is not None:
+            for rect, i in self._detail_hits:
+                if rect.contains(pos):
+                    self.detail_btn = i
+                    self._detail_activate()
+                    return
+            return
         if self.picker is not None:
             for rect, i in self._picker_hits:
                 if rect.contains(pos):
@@ -301,10 +360,12 @@ class TvView(QWidget):
             self.update()
 
     def mouseDoubleClickEvent(self, event) -> None:  # noqa: N802
-        if self._hit(event.position().toPoint()) and self.current is not None:
-            self.activated.emit(self.current)
+        if self.detail is None and self._hit(event.position().toPoint()) and self.current is not None:
+            self.open_detail()
 
     def wheelEvent(self, event) -> None:  # noqa: N802
+        if self.detail is not None:
+            return
         delta = event.angleDelta()
         if self.picker is not None:
             n = len(getattr(self.choices, self.picker))
@@ -324,6 +385,9 @@ class TvView(QWidget):
         w, h = self.width(), self.height()
         p.fillRect(self.rect(), c(theme.BG))
         self._hits = []
+        if self.detail is not None:
+            self._paint_detail(p, self.detail, w, h)
+            return
         movie = self.current
         if movie is None:
             p.setPen(c(theme.MUTED))
@@ -337,6 +401,97 @@ class TvView(QWidget):
         self._paint_bar(p, w, h)
         if self.picker is not None:
             self._paint_picker(p, w, h)
+
+    def _paint_detail(self, p: QPainter, movie: MovieFile, w: int, h: int) -> None:
+        """La scheda grande: immagine di scena a tutto schermo, locandina, dati, trama e
+        i pulsanti Guarda / Trailer / Indietro da scegliere con le frecce."""
+        path = movie.match.backdrop_path if movie.match else None
+        image = self._images.get(f"{BACKDROP_SIZE}{path}") if path else None
+        if image is not None:
+            paint_cover(p, self.rect(), image, anchor_y=0.3)
+        left = QLinearGradient(0, 0, w * 0.75, 0)
+        left.setColorAt(0.0, c(theme.BG, 250))
+        left.setColorAt(0.55, c(theme.BG, 200))
+        left.setColorAt(1.0, c(theme.BG, 40))
+        p.fillRect(self.rect(), left)
+        bottom = QLinearGradient(0, h * 0.55, 0, h)
+        bottom.setColorAt(0.0, c(theme.BG, 0))
+        bottom.setColorAt(1.0, c(theme.BG, 235))
+        p.fillRect(self.rect(), bottom)
+
+        x = int(w * 0.06)
+        poster_h = int(h * 0.56)
+        poster_w = int(poster_h * 2 / 3)
+        top = int(h * 0.16)
+        prect = QRect(x, top, poster_w, poster_h)
+        clip = QPainterPath()
+        clip.addRoundedRect(QRectF(prect), 14, 14)
+        p.save()
+        p.setClipPath(clip)
+        pm = self._poster(movie)
+        if pm is not None and not pm.isNull():
+            paint_cover(p, prect, pm, anchor_y=0.5)
+        else:
+            p.fillRect(prect, c(theme.SURFACE_2))
+        p.restore()
+
+        tx = prect.right() + int(w * 0.04)
+        tw = int(w * 0.48)
+        y = top
+        p.setPen(c(theme.GOLD))
+        p.setFont(QFont(theme.display_font(max(14, h // 55), bold=False)))
+        p.drawText(QRect(tx, y, tw, h // 30), Qt.AlignmentFlag.AlignLeft,
+                   "SERIE TV" if movie.kind == "episode" else "FILM")
+        y += h // 26
+        p.setPen(c(theme.TEXT))
+        p.setFont(theme.display_font(max(30, h // 13)))
+        title_rect = QRect(tx, y, tw, h // 5)
+        bound = p.boundingRect(title_rect, Qt.TextFlag.TextWordWrap, movie.display_title())
+        p.drawText(title_rect, Qt.TextFlag.TextWordWrap, movie.display_title())
+        y += min(bound.height(), title_rect.height()) + h // 60
+        p.setFont(theme.display_font(max(15, h // 45), bold=False))
+        p.setPen(c(theme.MUTED))
+        p.drawText(QRect(tx, y, tw, h // 24), Qt.AlignmentFlag.AlignLeft, describe(movie))
+        y += h // 18
+        plot = (movie.match.overview if movie.match else "") or ""
+        if plot:
+            body = QFont("Segoe UI")
+            body.setPixelSize(max(15, h // 46))
+            body.setWeight(QFont.Weight.Normal)
+            body.setStretch(QFont.Stretch.Unstretched)
+            p.setFont(body)
+            p.setPen(QColor("#dcd8e4"))
+            lines = 7
+            p.drawText(QRect(tx, y, tw, lines * p.fontMetrics().lineSpacing() + 4), Qt.TextFlag.TextWordWrap,
+                       _clip(plot, p.fontMetrics(), tw, lines))
+        # pulsanti, in basso a destra della locandina
+        self._detail_hits = []
+        bx, by = tx, prect.bottom() - max(48, h // 16)
+        bh = max(48, h // 16)
+        font = theme.display_font(max(16, h // 48))
+        p.setFont(font)
+        for i, (key, label) in enumerate(self.detail_buttons()):
+            bw = p.fontMetrics().horizontalAdvance(label) + bh
+            rect = QRect(bx, by, bw, bh)
+            path_btn = QPainterPath()
+            path_btn.addRoundedRect(QRectF(rect), 10, 10)
+            focused = i == self.detail_btn
+            if key == "play":
+                p.fillPath(path_btn, c(theme.RED if focused else "#8e1b2b"))
+            else:
+                p.fillPath(path_btn, c("#ffffff", 40 if focused else 18))
+            if focused:
+                p.setPen(QPen(c(theme.TEXT), 3))
+                p.drawPath(path_btn)
+            p.setPen(c(theme.TEXT if focused or key == "play" else theme.MUTED))
+            p.drawText(rect, Qt.AlignmentFlag.AlignCenter, label)
+            self._detail_hits.append((rect, i))
+            bx += bw + 14
+        hint = QFont(theme.display_font(max(13, h // 60), bold=False))
+        p.setFont(hint)
+        p.setPen(c(theme.MUTED))
+        p.drawText(QRect(x, h - h // 14, w - 2 * x, h // 30), Qt.AlignmentFlag.AlignLeft,
+                   "←  →  scegli     Invio  conferma     Esc  torna alla collezione")
 
     def _paint_bar(self, p: QPainter, w: int, h: int) -> None:
         """La barra in alto: ricerca, Tutti/Film/Serie TV, genere, anni, liste."""
@@ -456,10 +611,9 @@ class TvView(QWidget):
             p.drawText(plot_rect, Qt.TextFlag.TextWordWrap, _clip(plot, p.fontMetrics(), text_w, lines))
         p.setPen(c(theme.MUTED))
         p.setFont(small)
-        hint = "📺  Invio: episodi" if movie.kind == "episode" else "▶  Invio: guarda"
         p.drawText(QRect(x, int(h * 0.62) - h // 22, w - 2 * x, h // 30), Qt.AlignmentFlag.AlignLeft,
-                   f"{hint}     ←  →  ↑  ↓  scegli     scrivi per cercare     ↑ dalla prima riga: filtri"
-                   f"     Esc  esci")
+                   "Invio  apri la scheda     ←  →  ↑  ↓  scegli     scrivi per cercare"
+                   "     ↑ dalla prima riga: filtri     Esc  esci")
 
     def _paint_rows(self, p: QPainter, w: int, h: int) -> None:
         card_h = int(h * 0.27)

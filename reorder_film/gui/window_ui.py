@@ -361,6 +361,7 @@ class UiMixin:
         self.home.current_changed.connect(self._show_detail)
         self.home.activated.connect(self.open_detail)
         self.home.open_requested.connect(self.open_detail)
+        self.home.hero.set_source(self._backdrop_pixmap)
         self.home.see_all.connect(self._see_all)
         self.home.context_menu.connect(self._context_menu)
         self.stack.addWidget(self.home)
@@ -460,6 +461,7 @@ class UiMixin:
         self.d_vote = self.d_header.vote
         self._backdrops: OrderedDict[str, QPixmap] = OrderedDict()
         self._backdrop_wanted: str | None = None
+        self._backdrops_asked: set[str] = set()
         self._thumbs_wanted: set[str] = set()
         self.loader.loaded.connect(self._on_image_loaded)
 

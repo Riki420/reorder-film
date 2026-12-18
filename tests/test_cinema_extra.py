@@ -457,3 +457,133 @@ def test_scheda_a_popup(window, monkeypatch):
     window.open_detail(first)
     window.enter_tv()
     assert not popup.isVisible()
+
+
+# ------------------------------------------- 4.2: locandine, vetrina, TV
+def test_locandine_pulite_nel_cineportale(window):
+    from PySide6.QtCore import QEvent, QPointF, Qt
+    from PySide6.QtGui import QMouseEvent
+    from reorder_film.gui.widgets import PosterDelegate
+    window._set_mode("cinema", save=False)
+    assert PosterDelegate.organize is False
+    window._set_view("grid")
+    index = window.proxy.index(0, 0)
+    movie = window._movie_at(index)
+    rect = window.grid.visualRect(index)
+    opt = QtWidgets.QStyleOptionViewItem()
+    opt.rect = rect
+    spot = PosterDelegate.check_rect(rect).center()
+    click = QMouseEvent(QEvent.Type.MouseButtonRelease, QPointF(spot), QPointF(spot), Qt.MouseButton.LeftButton,
+                        Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier)
+    window.grid.itemDelegate().editorEvent(click, window.proxy, opt, index)
+    assert movie.selected  # nel Cineportale la spunta non c'è: il clic apre la scheda
+    window.grid.grab()
+    window._set_mode("organize", save=False)
+    assert PosterDelegate.organize is True
+    window._set_view("grid")
+    index = window.proxy.index(0, 0)
+    rect = window.grid.visualRect(index)
+    opt.rect = rect
+    spot = PosterDelegate.check_rect(rect).center()
+    click = QMouseEvent(QEvent.Type.MouseButtonRelease, QPointF(spot), QPointF(spot), Qt.MouseButton.LeftButton,
+                        Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier)
+    window.grid.itemDelegate().editorEvent(click, window.proxy, opt, index)
+    assert not window._movie_at(index).selected  # in Riorganizza la spunta funziona
+    window.grid.grab()
+    window._set_mode("cinema", save=False)
+
+
+def test_titoli_della_vetrina(tmp_path):
+    from reorder_film.gui.hero import hero_picks
+    movies = _collection(tmp_path)
+    for i, m in enumerate(movies):
+        if m.match:
+            m.match.backdrop_path = f"/bd{i}.jpg"
+            m.match.overview = "Trama."
+            m.match.vote = 7.0
+        m.added = i
+    picks = hero_picks(movies, rng=random.Random(1))
+    titles = [m.display_title() for m in picks]
+    # una volta per titolo (niente CD2 né episodi ripetuti), i non riconosciuti esclusi
+    assert sorted(titles) == ["Avatar", "Breaking Bad", "Inception", "Pulp Fiction"]
+    from reorder_film.gui.hero import _added
+    assert _added(picks[0]) == max(_added(m) for m in picks)   # l'ultimo arrivato per primo
+    assert [m.display_title() for m in hero_picks(movies, "film", rng=random.Random(1))].count("Breaking Bad") == 0
+    for m in movies:
+        if m.match:
+            m.match.backdrop_path = ""
+    assert hero_picks(movies) == []  # senza immagini di scena niente vetrina
+
+
+def test_vetrina_nella_home(window, monkeypatch):
+    from PySide6.QtGui import QPixmap
+    for i, m in enumerate(window.model.movies):
+        if m.match:
+            m.match.backdrop_path = f"/bd{i}.jpg"
+            m.match.overview = "Una trama."
+    asked = []
+    monkeypatch.setattr(window.loader, "request", lambda path, size: asked.append((path, size)))
+    window._set_view("home")
+    window._home_dirty = True
+    window._refresh_home()
+    hero = window.home.hero
+    assert hero.movies and not hero.isHidden()
+    assert asked and asked[0][1] == "w780"     # le immagini di scena vengono chieste
+    window._on_image_loaded(f"w780{hero.current.match.backdrop_path}", QPixmap(780, 439).toImage())
+    hero.resize(1200, 340)
+    hero.grab()
+    first = hero.current
+    hero.show_slide(1)
+    assert hero.current is not first
+    opened = []
+    monkeypatch.setattr(type(window), "open_detail", lambda self, m: opened.append(m))
+    hero.open_btn.click()
+    assert opened == [hero.current]
+
+
+def test_scheda_che_compare_in_dissolvenza(window):
+    window.resize(1400, 900)
+    window.show()
+    movie = window.model.movies[0]
+    window.open_detail(movie)
+    popup = window.detail_popup
+    assert popup.graphicsEffect() is not None      # sta comparendo
+    # niente attese vere (la finestra di prova aprirebbe le Impostazioni): l'animazione va alla fine
+    popup._anim.setCurrentTime(popup._anim.duration())
+    assert popup.graphicsEffect() is None          # finita: niente effetti che rallentano
+    assert popup.isVisible()
+    window.open_detail(window.model.movies[1])     # già aperta: si aggiorna senza ripartire
+    assert popup.graphicsEffect() is None
+
+
+def test_modalita_tv_scheda_prima_di_guarda(window):
+    from PySide6.QtCore import QEvent, Qt
+    from PySide6.QtGui import QKeyEvent
+    window.enter_tv()
+    tv = window.tv_view
+    tv.resize(1920, 1080)
+    played, trailers = [], []
+    tv.activated.disconnect()
+    tv.activated.connect(played.append)
+    tv.trailer.disconnect()
+    tv.trailer.connect(trailers.append)
+
+    def key(k):
+        tv.keyPressEvent(QKeyEvent(QEvent.Type.KeyPress, k, Qt.KeyboardModifier.NoModifier))
+
+    movie = tv.current
+    key(Qt.Key.Key_Return)                       # Invio: la scheda, non il film
+    assert tv.detail is movie and played == []
+    tv.grab()
+    labels = [k for k, _l in tv.detail_buttons()]
+    assert labels == ["play", "trailer", "back"]
+    key(Qt.Key.Key_Right)
+    key(Qt.Key.Key_Return)                       # Trailer
+    assert trailers == [movie]
+    key(Qt.Key.Key_Left)
+    key(Qt.Key.Key_Return)                       # Guarda
+    assert played == [movie]
+    key(Qt.Key.Key_Escape)                       # Esc: torna alla collezione, non esce
+    assert tv.detail is None and window.tv_view is tv
+    key(Qt.Key.Key_Escape)
+    assert window.tv_view is None
