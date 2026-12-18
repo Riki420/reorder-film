@@ -196,7 +196,7 @@ def test_preferiti_dalla_finestra(window):
     assert not window.in_list("Preferiti", inception)
     assert window.proxy.rowCount() == 0
     window._show_detail(inception)
-    assert window.d_fav.text().endswith("Preferito")
+    assert window.d_fav.text() == "♡" and "Aggiungi" in window.d_fav.toolTip()
 
 
 def test_modalita_tv_con_le_frecce(window):
@@ -356,3 +356,42 @@ def test_modalita_tv_parte_dai_filtri_della_finestra(window):
     window.enter_tv()
     assert window.tv_view.filters.content == "film"
     assert all(m.kind == "film" for r in window.tv_view.rows for m in r.movies)
+
+
+# ------------------------------------------------------- scheda laterale
+def test_scheda_laterale(window):
+    movies = window.model.movies
+    inception = next(m for m in movies if m.display_title() == "Inception")
+    avatar = next(m for m in movies if m.path.name == "Avatar CD1.avi")
+    pulp = next(m for m in movies if m.display_title() == "Pulp Fiction")
+    for m in (inception, avatar):
+        m.match.collection, m.match.collection_id = "Saga di prova - Collezione", 77
+    inception.match.directors = ["Christopher Nolan"]
+    inception.match.similar = [{"id": 680, "title": "Pulp Fiction"}, {"id": 1, "title": "Altro", "year": 2001}]
+    window._refresh_genres()
+    window._show_detail(inception)
+    # i generi ci sono anche senza saga (prima sparivano) e sono cliccabili
+    window._show_detail(pulp)
+    assert [b.text() for b in window.d_tags.findChildren(QtWidgets.QPushButton)] == ["Azione"]
+    window._show_detail(inception)
+    tags = {b.text(): b for b in window.d_tags.findChildren(QtWidgets.QPushButton)}
+    assert set(tags) == {"Azione", "🎬 Christopher Nolan"}
+    assert window.d_kicker.text() == "FILM  ·  SAGA"
+    # la saga: Avatar e Inception, in ordine di uscita, una volta sola (niente CD2)
+    assert not window.d_saga.isHidden()
+    saga = [b.toolTip() for b in window.d_saga.findChildren(QtWidgets.QToolButton)]
+    assert len(saga) == 2 and sum("è questo" in t for t in saga) == 1
+    # simili: quello che hai come locandina, l'altro come link a TMDb
+    assert len(window.d_similar.findChildren(QtWidgets.QToolButton)) == 1
+    assert "Altro" in window.d_similar_more.text()
+    # un clic sul regista filtra la collezione
+    tags["🎬 Christopher Nolan"].click()
+    assert window.director_combo.currentData() == "Christopher Nolan"
+    assert window.proxy.rowCount() == 1
+    # una serie: «STAGIONI ED EPISODI» e niente saga
+    bb = next(m for m in movies if m.series_rep)
+    window._show_detail(bb)
+    assert "STAGIONI" in window.d_play.text() and window.d_saga.isHidden()
+    assert not window.d_series.isHidden() and window.d_kicker.text() == "SERIE TV"
+    window._show_detail(None)
+    assert window.d_play.isHidden() and window.d_title.text() == "Nessun titolo selezionato"

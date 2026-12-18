@@ -8,7 +8,7 @@ from PySide6.QtGui import (
     QPixmap, QPolygonF, QRadialGradient,
 )
 from PySide6.QtWidgets import (
-    QFrame, QLabel, QStyle, QStyledItemDelegate, QStyleOptionViewItem, QVBoxLayout, QWidget,
+    QFrame, QHBoxLayout, QLabel, QStyle, QStyledItemDelegate, QStyleOptionViewItem, QVBoxLayout, QWidget,
 )
 
 from ..organizer import split_part
@@ -561,20 +561,41 @@ def paint_cover(p: QPainter, rect: QRect, pixmap: QPixmap, anchor_y: float = 0.3
 
 
 class BackdropHeader(QWidget):
-    """Testa della scheda: l'immagine di scena del film sfumata nello sfondo, con la
-    locandina sopra."""
+    """Testa della scheda: l'immagine di scena del film sfumata nello sfondo; in basso
+    la locandina con accanto titolo e dati principali."""
 
     def __init__(self, poster_size: QSize, height: int, parent: QWidget | None = None):
         super().__init__(parent)
-        self.setFixedHeight(height)
+        self.setMinimumHeight(height)
         self._backdrop = QPixmap()
         self._scaled: QPixmap | None = None
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(0, 20, 0, 0)
+        lay.setContentsMargins(20, 20, 20, 4)
+        lay.addStretch(1)
+        row = QHBoxLayout()
+        row.setSpacing(16)
         self.poster = QLabel()
         self.poster.setFixedSize(poster_size)
         self.poster.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        lay.addWidget(self.poster, 0, Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
+        row.addWidget(self.poster, 0, Qt.AlignmentFlag.AlignBottom)
+        info = QVBoxLayout()
+        info.setSpacing(6)
+        info.addStretch(1)
+        self.kicker = QLabel("", objectName="sectionTitle")  # FILM · SERIE TV · SAGA
+        self.kicker.setStyleSheet(f"color: {theme.GOLD};")
+        info.addWidget(self.kicker)
+        self.title = QLabel("", objectName="detailTitle")
+        self.title.setFont(theme.display_font(21))
+        self.title.setWordWrap(True)
+        info.addWidget(self.title)
+        self.meta = QLabel("", objectName="muted")
+        self.meta.setWordWrap(True)
+        info.addWidget(self.meta)
+        self.vote = QLabel("")
+        self.vote.setTextFormat(Qt.TextFormat.RichText)
+        info.addWidget(self.vote)
+        row.addLayout(info, 1)
+        lay.addLayout(row)
 
     def set_backdrop(self, pixmap: QPixmap | None) -> None:
         self._backdrop = pixmap if pixmap is not None else QPixmap()
@@ -598,8 +619,9 @@ class BackdropHeader(QWidget):
             paint_cover(sp, self.rect(), self._backdrop)
             # sfumato: l'immagine si vede in alto e si scioglie nel colore del pannello
             grad = QLinearGradient(0, 0, 0, self.height())
-            grad.setColorAt(0.0, c(theme.SURFACE, 70))
-            grad.setColorAt(0.55, c(theme.SURFACE, 170))
+            grad.setColorAt(0.0, c(theme.SURFACE, 40))
+            grad.setColorAt(0.45, c(theme.SURFACE, 120))
+            grad.setColorAt(0.8, c(theme.SURFACE, 235))
             grad.setColorAt(1.0, c(theme.SURFACE, 255))
             sp.fillRect(self.rect(), grad)
             sp.end()

@@ -123,7 +123,13 @@ In alto a sinistra due schede separano le due anime dell'app:
 
 ## Sfogliare la collezione
 - **Home**, in stile Netflix: prima la riga **Aggiunti di recente**, poi un **decennio per riga** (Anni 2020, Anni 2010, …, dal più recente; dentro ogni riga i film vanno dal più vecchio al più nuovo) e, se ci sono, i film con **anno sconosciuto**. Ogni riga ha le frecce ‹ › e **Vedi tutti**, che apre le locandine già filtrate. La rotella scorre la pagina, Maiusc+rotella la riga. Cercare o scegliere un filtro dalla Home porta direttamente ai risultati.
-- Viste **Locandine** ed **Elenco**. A destra la scheda del film: trama, anno, voto, regia, generi, saga, qualità, durata, lingue, film simili, file attuale e destinazione.
+- Viste **Locandine** ed **Elenco**. A destra la **scheda** del titolo scelto:
+  - in alto l'immagine di scena con la **locandina**, il titolo, l'anno e il **voto** (verde da 7 in su);
+  - sotto, i dati del file come etichette: **qualità**, **durata**, **audio**, **sottotitoli** e **dimensione** (con l'avviso se manca l'audio italiano);
+  - subito in vista **▶ Guarda** (per una serie **📺 Stagioni ed episodi**), **🎬 Trailer**, **♡ Preferito** e **📋 Liste**;
+  - **generi** e **regista** come etichette: **un clic** mostra tutti i titoli di quel genere o di quel regista;
+  - **trama**, **stagioni** (per le serie), **la saga** (gli altri film della stessa saga che hai, come piccole locandine in ordine di uscita) e **film simili**;
+  - in fondo il **file** (nome e cartella, e se verrà rinominato o è «già in ordine») e gli strumenti per **sistemare** (cambia genere, cerca il titolo giusto, mostra nella cartella).
 - **Ordinamento**: titolo, aggiunti di recente (data in cui il file è arrivato sul disco), anno, voto TMDb, durata, qualità. Nell'Elenco si può anche cliccare l'intestazione di una colonna.
 - **Trailer**: tasto «🎬 Guarda il trailer» nella scheda (e nel menu del tasto destro). Apre su YouTube il trailer trovato da TMDb, prima in italiano e poi in inglese; se non c'è, apre la ricerca «titolo anno trailer ita».
 - **Film simili**: nella scheda, i film consigliati da TMDb che **hai già** (un clic e ci vai) e quelli **da scoprire** (link alla pagina TMDb).
@@ -268,7 +274,7 @@ Struttura del codice:
   - `window_views.py`: viste, Home, filtri, Cineportale/Riorganizza e statistiche;
   - `window_analysis.py`: analisi, «Ciak, si gira!», annulla e copie di sicurezza;
   - `window_actions.py`: azioni sui titoli (cerca, genere, serie, riproduci, elimina);
-  - `window_detail.py`: scheda del titolo selezionato, sfondo di scena e film simili;
+  - `window_detail.py` e `detail_widgets.py`: scheda del titolo selezionato, sfondo di scena, saga e film simili;
   - `window_lists.py` e `my_lists.py`: Preferiti, liste personali e finestra «Le mie liste»;
   - `window_tv.py` e `tv_mode.py`: modalità TV a schermo intero;
   - `tonight.py`: «Cosa guardo stasera?»;

@@ -32,6 +32,7 @@ from PySide6.QtWidgets import (
 from . import theme
 from .attribution import TmdbBadge
 from .home import HomeView
+from .detail_widgets import FlowBox, PosterStrip
 from .widgets import BackdropHeader, EmptyState, FilmStripHeader, PosterDelegate, StatCard
 
 
@@ -408,113 +409,137 @@ class UiMixin:
 
     def _build_detail(self) -> QWidget:
         panel = QFrame(objectName="detailPanel")
-        panel.setMinimumWidth(300)
-        panel.setMaximumWidth(420)
+        panel.setMinimumWidth(320)
+        panel.setMaximumWidth(440)
         outer = QVBoxLayout(panel)
         outer.setContentsMargins(0, 0, 0, 0)
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         outer.addWidget(scroll)
+        self.d_scroll = scroll
         inner = QWidget()
         scroll.setWidget(inner)
         top = QVBoxLayout(inner)
         top.setContentsMargins(0, 0, 0, 0)
         top.setSpacing(0)
-        # in alto l'immagine di scena (da TMDb) sfumata, con la locandina sopra
-        self.d_header = BackdropHeader(QSize(220, 330), 362)
+        # in alto l'immagine di scena (da TMDb) sfumata; sopra, locandina, titolo e dati
+        self.d_header = BackdropHeader(QSize(120, 180), 300)
         top.addWidget(self.d_header)
+        self.d_poster = self.d_header.poster
+        self.d_poster.setStyleSheet(f"background: {theme.SURFACE_2}; border-radius: 10px; color: {theme.MUTED};")
+        self.d_title = self.d_header.title
+        self.d_meta = self.d_header.meta
+        self.d_kicker = self.d_header.kicker
+        self.d_vote = self.d_header.vote
+        self._backdrops: OrderedDict[str, QPixmap] = OrderedDict()
+        self._backdrop_wanted: str | None = None
+        self._thumbs_wanted: set[str] = set()
+        self.loader.loaded.connect(self._on_image_loaded)
+
         body = QWidget()
         top.addWidget(body, 1)
         lay = QVBoxLayout(body)
-        lay.setContentsMargins(22, 6, 22, 20)
+        lay.setContentsMargins(20, 10, 20, 20)
         lay.setSpacing(10)
 
-        self.d_poster = self.d_header.poster
-        self.d_poster.setStyleSheet(f"background: {theme.SURFACE_2}; border-radius: 12px; color: {theme.MUTED};")
-        self._backdrops: OrderedDict[str, QPixmap] = OrderedDict()
-        self._backdrop_wanted: str | None = None
-        self.loader.loaded.connect(self._on_image_loaded)
+        def section(text: str) -> QLabel:
+            label = QLabel(text, objectName="sectionTitle")
+            lay.addSpacing(4)
+            lay.addWidget(label)
+            return label
 
-        self.d_title = QLabel("Nessun film selezionato")
-        self.d_title.setFont(theme.display_font(22))
-        self.d_title.setWordWrap(True)
-        lay.addWidget(self.d_title)
-        self.d_meta = QLabel("", objectName="muted")
-        self.d_meta.setWordWrap(True)
-        lay.addWidget(self.d_meta)
-        self.d_genres = QLabel("")
-        self.d_genres.setWordWrap(True)
-        self.d_genres.setTextFormat(Qt.TextFormat.RichText)
-        lay.addWidget(self.d_genres)
-        self.d_video = QLabel("")
-        self.d_video.setWordWrap(True)
-        self.d_video.setTextFormat(Qt.TextFormat.RichText)
-        lay.addWidget(self.d_video)
-        self.d_series = QLabel("")
-        self.d_series.setWordWrap(True)
-        self.d_series.setTextFormat(Qt.TextFormat.RichText)
-        lay.addWidget(self.d_series)
-        self.d_overview = QLabel("")
-        self.d_overview.setWordWrap(True)
-        self.d_overview.setStyleSheet("color: #cfcbd8; line-height: 140%;")
-        lay.addWidget(self.d_overview)
+        # dati del file: qualità, durata, audio, sottotitoli
+        self.d_chips = FlowBox()
+        lay.addWidget(self.d_chips)
+        self.d_warning = QLabel("")
+        self.d_warning.setWordWrap(True)
+        self.d_warning.setStyleSheet(f"color: {theme.RED}; font-weight: 600;")
+        lay.addWidget(self.d_warning)
 
-        # Film simili (consigliati da TMDb): prima quelli che hai, poi gli altri
-        self.d_similar_title = QLabel("FILM SIMILI", objectName="sectionTitle")
-        lay.addWidget(self.d_similar_title)
-        self.d_similar_box = QWidget()
-        self.d_similar_lay = QVBoxLayout(self.d_similar_box)
-        self.d_similar_lay.setContentsMargins(0, 0, 0, 0)
-        self.d_similar_lay.setSpacing(4)
-        lay.addWidget(self.d_similar_box)
-
-        lay.addSpacing(6)
-        lay.addWidget(QLabel("FILE ATTUALE", objectName="sectionTitle"))
-        self.d_file = QLabel("", objectName="muted")
-        self.d_file.setWordWrap(True)
-        self.d_file.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        lay.addWidget(self.d_file)
-        lay.addWidget(QLabel("DIVENTERÀ", objectName="sectionTitle"))
-        self.d_target = QLabel("")
-        self.d_target.setWordWrap(True)
-        self.d_target.setStyleSheet(f"color: {theme.GOLD};")
-        self.d_target.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        lay.addWidget(self.d_target)
-
-        lay.addSpacing(6)
+        # azioni principali, subito in vista
         self.d_play = QPushButton("▶   GUARDA IL FILM", objectName="playButton")
         self.d_play.setCursor(Qt.CursorShape.PointingHandCursor)
         self.d_play.setToolTip("Apre il film con il tuo lettore video predefinito (doppio clic o Invio)")
         self.d_play.clicked.connect(lambda: self._activate(self._current_movie()))
         lay.addWidget(self.d_play)
-        self.d_trailer = QPushButton("🎬  Trailer")
-        self.d_trailer.setObjectName("goldButton")
+        actions = QHBoxLayout()
+        actions.setSpacing(8)
+        self.d_trailer = QPushButton("🎬  Trailer", objectName="goldButton")
         self.d_trailer.setCursor(Qt.CursorShape.PointingHandCursor)
         self.d_trailer.clicked.connect(lambda: self.open_trailer(self._current_movie()))
-        lay.addWidget(self.d_trailer)
-        list_row = QHBoxLayout()
-        list_row.setSpacing(8)
-        self.d_fav = QPushButton("♡  Preferito")
+        self.d_fav = QPushButton("♡", objectName="roundButton")
+        self.d_fav.setFixedWidth(50)
         self.d_fav.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.d_fav.setToolTip("Aggiungi o togli dai Preferiti (diventano una riga della Home)")
         self.d_fav.clicked.connect(lambda: self.toggle_favorite(self._selected_movies()))
-        self.d_lists = QPushButton("📋  Liste  ▾")
+        self.d_lists = QPushButton("📋 ▾", objectName="roundButton")
+        self.d_lists.setMinimumWidth(64)
         self.d_lists.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.d_lists.setToolTip("Metti il titolo in una tua lista: «Natale», «Con i bambini»…")
         self.d_lists.clicked.connect(lambda: self._lists_menu_at(self.d_lists))
-        list_row.addWidget(self.d_fav, 1)
-        list_row.addWidget(self.d_lists, 1)
-        lay.addLayout(list_row)
-        self.d_genre = QPushButton("🏷  Cambia genere…")
+        actions.addWidget(self.d_trailer, 1)
+        actions.addWidget(self.d_fav)
+        actions.addWidget(self.d_lists)
+        lay.addLayout(actions)
+
+        # generi, regia e saga: un clic mostra gli altri titoli uguali
+        self.d_tags = FlowBox()
+        lay.addWidget(self.d_tags)
+        self.d_genre_note = QLabel("", objectName="muted")
+        self.d_genre_note.setWordWrap(True)
+        self.d_genre_note.setStyleSheet("font-size: 11px;")
+        lay.addWidget(self.d_genre_note)
+
+        self.d_overview_title = section("TRAMA")
+        self.d_overview = QLabel("")
+        self.d_overview.setWordWrap(True)
+        self.d_overview.setStyleSheet("color: #d6d2de; line-height: 140%;")
+        lay.addWidget(self.d_overview)
+
+        self.d_series_title = section("STAGIONI")
+        self.d_series = QLabel("")
+        self.d_series.setWordWrap(True)
+        self.d_series.setTextFormat(Qt.TextFormat.RichText)
+        lay.addWidget(self.d_series)
+
+        # i film della stessa saga che hai, in ordine di uscita
+        self.d_saga_title = section("LA SAGA")
+        self.d_saga = PosterStrip()
+        lay.addWidget(self.d_saga)
+
+        # Film simili (consigliati da TMDb): prima quelli che hai, poi gli altri
+        self.d_similar_title = section("FILM SIMILI")
+        self.d_similar = PosterStrip()
+        lay.addWidget(self.d_similar)
+        self.d_similar_more = QLabel("")
+        self.d_similar_more.setTextFormat(Qt.TextFormat.RichText)
+        self.d_similar_more.setOpenExternalLinks(True)
+        self.d_similar_more.setWordWrap(True)
+        lay.addWidget(self.d_similar_more)
+
+        # il file sul disco e dove andrà
+        self.d_file_title = section("FILE")
+        self.d_file = QLabel("")
+        self.d_file.setWordWrap(True)
+        self.d_file.setTextFormat(Qt.TextFormat.RichText)
+        self.d_file.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        lay.addWidget(self.d_file)
+        self.d_target = QLabel("")
+        self.d_target.setWordWrap(True)
+        self.d_target.setTextFormat(Qt.TextFormat.RichText)
+        self.d_target.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        lay.addWidget(self.d_target)
+
+        # strumenti per correggere, più discreti
+        self.d_tools_title = section("SISTEMA")
+        self.d_genre = QPushButton("🏷  Cambia genere…", objectName="toolButton")
         self.d_genre.clicked.connect(lambda: self.edit_genre(self._selected_movies()))
-        self.d_search = QPushButton("🔎  Non è questo film? Cerca…")
+        self.d_search = QPushButton("🔎  Non è questo film? Cerca…", objectName="toolButton")
         self.d_search.clicked.connect(lambda: self.manual_search(self._current_movie()))
-        self.d_open = QPushButton("📂  Mostra nella cartella", objectName="ghostButton")
+        self.d_open = QPushButton("📂  Mostra nella cartella", objectName="toolButton")
         self.d_open.clicked.connect(lambda: self._reveal(self._current_movie()))
-        lay.addWidget(self.d_genre)
-        lay.addWidget(self.d_search)
-        lay.addWidget(self.d_open)
+        for b in (self.d_genre, self.d_search, self.d_open):
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
+            lay.addWidget(b)
 
         # Doppioni: le altre copie dello stesso film e il tasto per eliminarne una
         self.d_dup_title = QLabel("", objectName="sectionTitle")

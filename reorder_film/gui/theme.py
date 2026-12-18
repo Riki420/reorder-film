@@ -168,6 +168,33 @@ QLabel#chip {{
 }}
 QLabel#link {{ color: {GOLD}; }}
 
+/* ----- Scheda laterale ----- */
+QLabel#infoChip {{
+    color: {TEXT}; border: 1px solid {BORDER}; border-radius: 10px; padding: 3px 10px; font-size: 12px;
+}}
+QPushButton#chipLink, QPushButton#chipLinkAccent {{
+    background: {SURFACE_2}; color: {TEXT}; border: 1px solid {BORDER}; border-radius: 10px;
+    padding: 4px 12px; font-size: 12px; font-weight: 600; min-height: 0;
+}}
+QPushButton#chipLinkAccent {{ color: {GOLD}; border-color: {GOLD_DARK}; }}
+QPushButton#chipLink:hover, QPushButton#chipLinkAccent:hover {{ border-color: {GOLD}; color: {GOLD}; }}
+QPushButton#toolButton {{
+    background: transparent; border: 1px solid {BORDER}; border-radius: 8px; padding: 6px 10px;
+    text-align: left; font-size: 12px; color: {MUTED};
+}}
+QPushButton#toolButton:hover {{ border-color: {GOLD}; color: {GOLD}; }}
+QPushButton#roundButton {{
+    background: {SURFACE_2}; border: 1px solid {BORDER}; border-radius: 10px; padding: 8px 4px; font-size: 15px;
+}}
+QPushButton#roundButton:hover {{ border-color: {GOLD}; }}
+QToolButton#posterThumb, QToolButton#posterThumbCurrent {{
+    background: transparent; border: 1px solid transparent; border-radius: 8px; padding: 3px;
+    color: {MUTED}; font-size: 10px;
+}}
+QToolButton#posterThumb:hover {{ border-color: {GOLD}; color: {GOLD}; }}
+QToolButton#posterThumbCurrent {{ border-color: {GOLD_DARK}; color: {GOLD}; }}
+QLabel#detailTitle {{ color: {TEXT}; }}
+
 QProgressBar {{
     background: {SURFACE_2}; border: none; border-radius: 2px; max-height: 4px; min-height: 4px;
 }}

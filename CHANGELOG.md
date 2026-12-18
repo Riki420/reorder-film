@@ -7,6 +7,19 @@ Le versioni seguono lo schema `MAGGIORE.MINORE.CORREZIONE`:
 
 Ogni versione ha il suo exe nella pagina **Releases** del repository GitHub.
 
+## 3.8.0 — 18 dicembre 2026
+
+### 🎞 Scheda del film e della serie rinnovata
+- In alto l'immagine di scena con **locandina, titolo, anno e voto** affiancati.
+- Qualità, durata, audio, sottotitoli e dimensione come **etichette**; **▶ Guarda**, Trailer, Preferito e Liste subito in vista.
+- **Generi e regista cliccabili**: un clic mostra tutti i titoli di quel genere o di quel regista.
+- Nuova sezione **La saga**: gli altri film della stessa saga che hai, come piccole locandine in ordine di uscita.
+- **Film simili** che hai come piccole locandine; gli altri restano link a TMDb.
+- Il file in fondo, con «✓ già in ordine» o il nuovo nome; gli strumenti per sistemare sono più discreti.
+
+### Correzioni
+- I generi non comparivano nella scheda dei film senza saga e delle serie.
+
 ## 3.7.0 — 18 dicembre 2026
 
 ### 📺 Modalità TV: ricerca e filtri
