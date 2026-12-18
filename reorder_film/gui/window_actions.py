@@ -253,7 +253,8 @@ class ActionsMixin:
         self._after_movie_edit(rep.series_group or [rep])
 
     def play(self, movie: MovieFile | None) -> None:
-        """Apre il film con il lettore video predefinito di Windows."""
+        """Guarda il film: con il lettore integrato o, se scelto nelle Impostazioni, con
+        quello predefinito di Windows."""
         if movie is None:
             return
         if self.busy and not isinstance(self.worker, AnalyzeWorker):
@@ -267,11 +268,20 @@ class ActionsMixin:
                 "Premi «Analizza» per aggiornare l'elenco.",
             )
             return
-        # doppio clic sul ▶ = due richieste ravvicinate: il film si apre una volta sola
+        # due richieste ravvicinate (doppio clic): il film si apre una volta sola
         now = time.monotonic()
         if self._last_play == (str(movie.path), ) and now - self._last_play_at < 1.5:
             return
         self._last_play, self._last_play_at = (str(movie.path), ), now
+        if self.settings.extra.get("lettore_esterno"):
+            self._play_external(movie)
+        else:
+            self._play_internal(movie)
+
+    def _play_external(self, movie: MovieFile | None) -> None:
+        """Apre il file con il lettore predefinito di Windows (VLC, Film e TV…)."""
+        if movie is None:
+            return
         try:
             os.startfile(str(movie.path))  # noqa: S606 - lettore predefinito dell'utente
         except OSError as exc:
@@ -322,6 +332,9 @@ class ActionsMixin:
         menu.addAction(icon("info", theme.TEXT), "Apri la scheda", lambda: self.open_detail(movie))
         if movie.series_rep and self.proxy.cards:
             menu.addAction(icon("tv", theme.TEXT), "Stagioni ed episodi…", lambda: self.open_series(movie))
+        else:
+            menu.addAction(icon("external", theme.TEXT), "Apri con il lettore esterno",
+                           lambda: self._play_external(movie))
         if movie.match or movie.manual_title:
             menu.addAction(icon("play-circle", theme.TEXT), "Trailer", lambda: self.open_trailer(movie))
         menu.addSeparator()

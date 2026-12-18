@@ -145,7 +145,13 @@ Al centro dell'intestazione due schede separano le due anime dell'app (a destra 
   **✕ Azzera filtri** li riporta tutti a zero.
 
   I numeri tra parentesi contano i film, non i file: i due CD di Avatar valgono uno.
-- **Guarda il film**, nella scheda, lo apre con il lettore video di Windows.
+- **Guarda il film**, nella scheda, lo apre nel **lettore integrato**, a schermo intero:
+  - **riprende da dove eri rimasto** (dopo almeno un minuto; il pulsante della scheda diventa «Riprendi da 50:00», e nel lettore «Ricomincia dall'inizio» riparte da zero);
+  - sceglie da solo l'**audio italiano** se c'è, altrimenti i **sottotitoli italiani**; dai pulsanti **Audio** e **Sottotitoli** si cambia traccia (i sottotitoli dentro il file; quelli in file .srt separati no);
+  - per le serie, a fine episodio parte il **successivo** dopo 8 secondi (con «Annulla»), oppure **Prossimo episodio**;
+  - i comandi spariscono quando il mouse è fermo; tasti: **Spazio** pausa, **← →** 10 secondi indietro/avanti, **↑ ↓** volume, **M** muto, **F** schermo intero, **N** episodio successivo, **Esc** torna alla collezione;
+  - se un file non si legge, propone **Apri con il lettore esterno** (c'è anche nella scheda e nel tasto destro). Nelle **Impostazioni** si può scegliere di usare sempre il lettore di Windows (VLC, Film e TV…).
+- **Continua a guardare**: in cima alla Home i titoli iniziati e non finiti (per una serie l'ultimo episodio); sulle locandine una barretta rossa dice quanto hai visto, verde quando è finito. Il punto raggiunto sta nell'archivio sull'hard disk e resta anche se il file viene rinominato o spostato.
 - **Sfondo di scena**: in cima alla scheda c'è l'immagine di scena del film o della serie (da TMDb), sfumata dietro la locandina. Viene scaricata una volta sola e resta nell'archivio sull'hard disk (come le locandine, scade dopo 6 mesi).
 - **Spazio sul disco**: in Riorganizza, accanto alla cartella, «E:\ liberi 120 GB su 2 TB». Diventa arancione quando lo spazio sta finendo (meno del 10% o di 50 GB) e rosso quando il disco è quasi pieno.
 
@@ -279,6 +285,7 @@ Struttura del codice:
   - `window_detail.py`, `detail_widgets.py` e `detail_popup.py`: scheda a pop-up del titolo, sfondo di scena, saga e film simili;
   - `icons.py`: le icone a linea dei pulsanti e dei menu;
   - `hero.py`: la vetrina in cima alla Home;
+  - `player.py` e `window_player.py`: il lettore integrato, il punto raggiunto e «Continua a guardare»;
   - `toast.py`: i messaggi a comparsa;
   - `welcome.py`: la configurazione guidata del primo avvio;
   - `window_lists.py` e `my_lists.py`: Preferiti, liste personali e finestra «Le mie liste»;

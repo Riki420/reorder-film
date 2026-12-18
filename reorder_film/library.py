@@ -87,6 +87,13 @@ CREATE TABLE IF NOT EXISTS list_items (
     added REAL NOT NULL,
     PRIMARY KEY (name, item)
 );
+CREATE TABLE IF NOT EXISTS progress (     -- lettore integrato: dove sei arrivato (dati dell'utente)
+    mkey     TEXT PRIMARY KEY,              -- dimensione:data di modifica (resta uguale se si sposta)
+    position INTEGER NOT NULL,              -- millisecondi
+    duration INTEGER NOT NULL,
+    updated  REAL NOT NULL,
+    watched  INTEGER NOT NULL DEFAULT 0     -- 1 = visto fino in fondo
+);
 CREATE TABLE IF NOT EXISTS tmdb (
     tmdb_id INTEGER PRIMARY KEY,
     data    TEXT NOT NULL,
@@ -554,6 +561,17 @@ class Library:
         if items:
             self._run(lambda c: c.executemany("INSERT OR REPLACE INTO media VALUES (?, ?)",
                                               [(k, json.dumps(v)) for k, v in items.items()]))
+
+    # ------------------------------------------------- lettore: punto raggiunto
+    def progress(self) -> dict[str, tuple[int, int, float, bool]]:
+        """{chiave del file: (posizione, durata, quando, visto)}."""
+        rows = self._run(lambda c: c.execute(
+            "SELECT mkey, position, duration, updated, watched FROM progress").fetchall()) or []
+        return {k: (int(p), int(d), float(u), bool(w)) for k, p, d, u, w in rows}
+
+    def set_progress(self, mkey: str, position: int, duration: int, watched: bool) -> None:
+        self._run(lambda c: c.execute("INSERT OR REPLACE INTO progress VALUES (?, ?, ?, ?, ?)",
+                                      (mkey, int(position), int(duration), time.time(), int(watched))))
 
     def series_prefs(self) -> dict[int, str]:
         return dict(self._run(lambda c: c.execute("SELECT tv_id, ep_order FROM series_pref").fetchall()) or [])

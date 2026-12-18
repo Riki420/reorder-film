@@ -7,6 +7,21 @@ Le versioni seguono lo schema `MAGGIORE.MINORE.CORREZIONE`:
 
 Ogni versione ha il suo exe nella pagina **Releases** del repository GitHub.
 
+## 4.6.0 — 18 dicembre 2026
+
+### ▶ Lettore integrato
+- **Guarda** apre il film nel lettore dell'app (Qt con FFmpeg: mkv, mp4, avi, H.264 e H.265), a schermo intero, con comandi che spariscono da soli.
+- **Riprende da dove eri rimasto**: la scheda mostra «Riprendi da 50:00»; nel lettore «Ricomincia dall'inizio».
+- **Audio italiano** scelto da solo se c'è, altrimenti i **sottotitoli italiani**; menu Audio e Sottotitoli per cambiare.
+- **Episodio successivo** in automatico per le serie (con conto alla rovescia e «Annulla»).
+- Se un file non si legge: **Apri con il lettore esterno**, anche dalla scheda e dal tasto destro. Nelle Impostazioni si può tornare al lettore di Windows.
+
+### 🍿 Continua a guardare
+- Nuova riga in cima alla Home con i titoli iniziati e non finiti; **barretta** sulle locandine (rossa: a che punto sei, verde: visto).
+- Il punto raggiunto è salvato nell'archivio sull'hard disk e resta anche dopo rinomine e spostamenti.
+
+L'exe passa da 53 a 63 MB, per il motore video.
+
 ## 4.5.0 — 18 dicembre 2026
 
 ### 🎨 Grafica

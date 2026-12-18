@@ -208,6 +208,7 @@ class AnalysisMixin:
         self._set_busy(False)
         self._apply_series_prefs()
         self._load_lists()
+        self._load_progress()
         self._update_stats()
         self._refresh_genres()
         self._replan()

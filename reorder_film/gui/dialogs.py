@@ -87,6 +87,12 @@ class SettingsDialog(QDialog):
         self.subfolders = QCheckBox("Cerca i film anche nelle sottocartelle")
         self.subfolders.setChecked(settings.include_subfolders)
         lay.addWidget(self.subfolders)
+        self.external_player = QCheckBox("Guarda i film con il lettore di Windows (VLC, Film e TV…) invece di "
+                                         "quello integrato")
+        self.external_player.setToolTip("Il lettore integrato ricorda dove eri rimasto e passa da solo "
+                                        "all'episodio successivo")
+        self.external_player.setChecked(bool(settings.extra.get("lettore_esterno")))
+        lay.addWidget(self.external_player)
 
         if on_backups is not None:
             label = QLabel("COPIE DI SICUREZZA DELL'ARCHIVIO")
@@ -161,6 +167,7 @@ class SettingsDialog(QDialog):
     def _ok(self, _result=None) -> None:
         self.settings.api_key = self._pending_key
         self.settings.include_subfolders = self.subfolders.isChecked()
+        self.settings.extra["lettore_esterno"] = self.external_player.isChecked()
         self.settings.save()
         self.accept()
 

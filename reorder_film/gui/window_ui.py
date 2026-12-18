@@ -610,10 +610,14 @@ class UiMixin:
         self.d_search = QPushButton("Non è questo film? Cerca…", objectName="toolButton")
         set_icon(self.d_search, "search", theme.MUTED)
         self.d_search.clicked.connect(lambda: self.manual_search(self._detail_movie))
+        self.d_external = QPushButton("Apri con il lettore esterno", objectName="toolButton")
+        set_icon(self.d_external, "external", theme.MUTED)
+        self.d_external.setToolTip("Il lettore di Windows (per esempio VLC), se un file non si vede bene")
+        self.d_external.clicked.connect(lambda: self._play_external(self._detail_movie))
         self.d_open = QPushButton("Mostra nella cartella", objectName="toolButton")
         set_icon(self.d_open, "folder", theme.MUTED)
         self.d_open.clicked.connect(lambda: self._reveal(self._detail_movie))
-        for b in (self.d_genre, self.d_search, self.d_open):
+        for b in (self.d_genre, self.d_search, self.d_external, self.d_open):
             b.setCursor(Qt.CursorShape.PointingHandCursor)
             right.addWidget(b)
         # Doppioni: le altre copie dello stesso film e il tasto per eliminarne una

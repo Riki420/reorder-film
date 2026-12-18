@@ -218,6 +218,7 @@ class PosterDelegate(QStyledItemDelegate):
     pending: set = set()
     poster_size = "w342"
     shimmer_phase = 0.0
+    progress_of = None  # film -> quanto è stato visto (0-1), dal lettore integrato
 
     def sizeHint(self, _option, _index) -> QSize:  # noqa: N802
         return QSize(self.CARD_W + 16, self.CARD_H + 16)
@@ -297,6 +298,13 @@ class PosterDelegate(QStyledItemDelegate):
 
         if organize and not movie.selected:
             p.fillRect(poster_rect, c("#000000", 170))
+        # quanto è stato visto: barretta rossa in fondo (verde se finito)
+        seen = PosterDelegate.progress_of(movie) if PosterDelegate.progress_of else None
+        if seen:
+            track = QRectF(poster_rect.x(), poster_rect.bottom() - 5, poster_rect.width(), 5)
+            p.fillRect(track, c("#000000", 160))
+            p.fillRect(QRectF(track.x(), track.y(), track.width() * seen, track.height()),
+                       c(theme.GREEN if seen >= 1.0 else theme.RED))
 
         # sfumatura inferiore + badge genere
         if not details:

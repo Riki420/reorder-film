@@ -770,3 +770,85 @@ def test_configurazione_guidata(tmp_path, monkeypatch):
 def test_intestazione_piatta():
     from reorder_film.gui.widgets import FilmStripHeader
     assert FilmStripHeader.HEIGHT <= 64
+
+
+# ------------------------------------------------------ 4.6: lettore integrato
+def test_punto_da_cui_riprendere():
+    from reorder_film.gui.player import fmt_time, resume_point
+    assert resume_point(None) == 0
+    assert resume_point((30_000, 6_000_000, 0, False)) == 0          # appena iniziato
+    assert resume_point((3_000_000, 6_000_000, 0, False)) == 3_000_000
+    assert resume_point((5_900_000, 6_000_000, 0, False)) == 0       # quasi finito
+    assert resume_point((3_000_000, 6_000_000, 0, True)) == 0        # già visto
+    assert fmt_time(3_725_000) == "1:02:05" and fmt_time(65_000) == "1:05"
+
+
+def test_episodi_in_ordine(tmp_path):
+    from reorder_film.gui.player import episode_playlist
+    make_files(tmp_path, ["Serie TV/Lost/Stagione 02/Lost - S02E01.mkv", "Serie TV/Lost/Stagione 01/Lost - S01E02.mkv",
+                          "Serie TV/Lost/Stagione 01/Lost - S01E01.mkv", "Film (2000).mkv"])
+    movies = scan_folder(tmp_path)
+    for m in movies:
+        if m.kind == "episode":
+            m.match = match(4607, "Lost", 2004, ["Dramma"])
+    mark_series(movies)
+    ep = next(m for m in movies if m.kind == "episode")
+    assert [m.episode.code for m in episode_playlist(ep)] == ["S01E01", "S01E02", "S02E01"]
+    film = next(m for m in movies if m.kind == "film")
+    assert episode_playlist(film) == [film]
+
+
+def test_punto_raggiunto_nell_archivio(window):
+    inception = next(m for m in window.model.movies if m.display_title() == "Inception")
+    key = window._progress_key(inception)
+    assert key == "tmdb:27205"                                   # resta uguale se il file si sposta
+    window._save_progress(inception, 3_000_000, 8_880_000, False)
+    window._load_progress()                                      # riletto dall'archivio sull'hard disk
+    assert window._resume_for(inception) == 3_000_000
+    assert 0.3 < window.progress_fraction(inception) < 0.4
+    assert window.continue_rows() == [window.model.movies.index(inception)]
+    from reorder_film.gui.home import build_sections
+    sections = build_sections(window.model.movies, "", None, None, continue_rows=window.continue_rows())
+    assert sections[0].title == "Continua a guardare" and sections[0].see_all == {}
+    window._show_detail(inception)
+    assert window.d_play.text().strip() == "Riprendi da 50:00"
+    window._save_progress(inception, 8_800_000, 8_880_000, True)    # visto fino in fondo
+    assert window._resume_for(inception) == 0 and window.progress_fraction(inception) == 1.0
+    assert window.continue_rows() == []
+    ep = next(m for m in window.model.movies if m.kind == "episode")
+    assert window._progress_key(ep).endswith(":S01E01")
+
+
+def test_finestra_del_lettore(window, tmp_path, monkeypatch):
+    from PySide6.QtCore import QEvent, Qt
+    from PySide6.QtGui import QKeyEvent
+    from reorder_film.gui.player import PlayerWindow
+    eps = [m for m in window.model.movies if m.kind == "episode"]
+    saved, external = [], []
+    player = PlayerWindow(eps[0], 0, eps)
+    player.progress_changed.connect(lambda m, p, d, w: saved.append((m, p, d, w)))
+    player.external_requested.connect(external.append)
+    assert player.next_movie() is eps[1] and not player.next_btn.isHidden()
+    monkeypatch.setattr(player.player, "duration", lambda: 1_000_000)
+    monkeypatch.setattr(player.player, "position", lambda: 950_000)
+    player._save()
+    assert saved[-1][1:] == (950_000, 1_000_000, True)            # oltre il 93%: visto
+    player.play_next()
+    assert player.movie is eps[1] and player.next_movie() is None and player.next_btn.isHidden()
+    player.keyPressEvent(QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Space, Qt.KeyboardModifier.NoModifier))
+    player._on_error(None, "formato non supportato")
+    assert not player.banner.isHidden() and "lettore esterno" in player.banner_a.text()
+    player.banner_a.click()                                       # → lettore esterno, il lettore si chiude
+    assert external == [eps[1]]
+
+
+def test_guarda_usa_il_lettore_scelto(window, monkeypatch):
+    film = next(m for m in window.model.movies if m.display_title() == "Inception")
+    calls = []
+    monkeypatch.setattr(type(window), "_play_internal", lambda self, m: calls.append(("int", m)))
+    monkeypatch.setattr(type(window), "_play_external", lambda self, m: calls.append(("ext", m)))
+    window.play(film)
+    window.settings.extra["lettore_esterno"] = True
+    window._last_play = ()
+    window.play(film)
+    assert calls == [("int", film), ("ext", film)]

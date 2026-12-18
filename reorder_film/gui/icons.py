@@ -13,6 +13,7 @@ _F = 'fill="{c}" stroke="none"'
 
 _SHAPES = {
     "play": f'<path d="M8 5.2v13.6a.8.8 0 0 0 1.2.7l10.6-6.8a.8.8 0 0 0 0-1.4L9.2 4.5A.8.8 0 0 0 8 5.2z" {_F}/>',
+    "pause": f'<rect x="6.5" y="5" width="3.8" height="14" rx="1" {_F}/><rect x="13.7" y="5" width="3.8" height="14" rx="1" {_F}/>',
     "play-circle": '<circle cx="12" cy="12" r="9"/>'
                    f'<path d="M10.2 8.6v6.8l5.4-3.4z" {_F}/>',
     "heart": '<path d="M12 20.2s-7.8-4.7-7.8-10.4A4.4 4.4 0 0 1 12 7.1a4.4 4.4 0 0 1 7.8 2.7c0 5.7-7.8 10.4-7.8 10.4z"/>',

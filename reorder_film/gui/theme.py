@@ -221,6 +221,20 @@ QLabel#toast {{
     background: #1d1d27; color: {TEXT}; border: 1px solid {BTN_BORDER_HOVER}; border-radius: 10px;
     padding: 12px 16px; font-size: 13px;
 }}
+QFrame#playerTop, QFrame#playerBar {{ background: #0b0b10; }}
+QFrame#playerTop {{ border-bottom: 1px solid #1c1c26; }}
+QFrame#playerBar {{ border-top: 1px solid #1c1c26; }}
+QFrame#playerBanner {{ background: #16161e; border-top: 1px solid {BTN_BORDER}; }}
+QLabel#playerTime {{ color: {MUTED}; font-size: 12px; min-width: 52px; }}
+QPushButton#playerIcon {{ background: transparent; border: none; border-radius: 8px; padding: 8px; }}
+QPushButton#playerIcon:hover {{ background: rgba(255, 255, 255, 14); }}
+QPushButton#playerText {{ background: transparent; border: none; border-radius: 8px; padding: 8px 12px;
+    font-weight: 500; }}
+QPushButton#playerText:hover {{ background: rgba(255, 255, 255, 14); }}
+QSlider#playerSlider::groove:horizontal {{ height: 4px; background: #2d2d3a; border-radius: 2px; }}
+QSlider#playerSlider::sub-page:horizontal {{ background: {RED}; border-radius: 2px; }}
+QSlider#playerSlider::handle:horizontal {{ background: #ffffff; width: 14px; height: 14px; margin: -5px 0;
+    border-radius: 7px; }}
 QFrame#factsBox {{ background: rgba(255, 255, 255, 6); border: 1px solid {BTN_BORDER}; border-radius: 12px; }}
 QLabel#factKey {{ color: {MUTED}; font-size: 12px; }}
 QLabel#factValue {{ color: {TEXT}; font-size: 13px; }}

@@ -17,14 +17,15 @@ from .window_actions import ActionsMixin
 from .window_analysis import AnalysisMixin
 from .window_detail import DetailMixin
 from .window_lists import ListsMixin
+from .window_player import PlayerMixin
 from .window_tv import TvMixin
 from .window_ui import UiMixin
 from .window_views import ViewsMixin
 from .workers import ApplyWorker, PosterLoader, UndoWorker, wait_all_threads
 
 
-class MainWindow(UiMixin, ViewsMixin, AnalysisMixin, ActionsMixin, ListsMixin, TvMixin, DetailMixin,
-                 QMainWindow):
+class MainWindow(UiMixin, ViewsMixin, AnalysisMixin, ActionsMixin, ListsMixin, TvMixin, PlayerMixin,
+                 DetailMixin, QMainWindow):
     """La finestra è divisa in parti (mixin), ognuna nel suo file:
     window_ui (costruzione), window_views (viste e filtri), window_analysis
     (analisi e riorganizzazione), window_actions (azioni sui titoli),
@@ -46,6 +47,8 @@ class MainWindow(UiMixin, ViewsMixin, AnalysisMixin, ActionsMixin, ListsMixin, T
         self.library: Library | None = None
         self.busy = False
         self.lists: dict[str, list[str]] = {}  # liste personali (♥ Preferiti, …)
+        self.watch_progress: dict[str, tuple] = {}  # lettore integrato: dove sei arrivato
+        PosterDelegate.progress_of = self.progress_fraction  # barretta «visto» sulle locandine
 
         self._plan_timer = QTimer(self, singleShot=True, interval=120, timeout=self._replan)
         self._stats_timer = QTimer(self, interval=400, timeout=self._update_stats)

@@ -52,7 +52,7 @@ def saga_ids(movies: list[MovieFile]) -> set[int]:
 
 
 def build_sections(movies: list[MovieFile], content: str = "", lists: dict[str, list[str]] | None = None,
-                   list_key=None) -> list[Section]:
+                   list_key=None, continue_rows: list[int] | None = None) -> list[Section]:
     """Le righe della Home: «Aggiunti di recente», le liste personali (♥ Preferiti per
     prima, ognuna dal titolo aggiunto più di recente) e poi un decennio per riga.
     Una locandina per film: niente CD2 né doppioni ripetuti."""
@@ -76,6 +76,11 @@ def build_sections(movies: list[MovieFile], content: str = "", lists: dict[str, 
 
     by = movies.__getitem__
     sections: list[Section | None] = []
+    # dal lettore integrato: i titoli iniziati e non finiti, per primi
+    resume = [i for i in (continue_rows or []) if (content == "film" and movies[i].kind == "film")
+              or (content == "tv" and movies[i].kind == "episode") or not content]
+    if resume:
+        sections.append(Section("Continua a guardare", resume[:ROW_LIMIT], len(resume), {}))
     recent = sorted(films, key=lambda i: -_added(by(i)))
     sections.append(section("Aggiunti di recente", recent, {"sort": "added"}))
 
@@ -250,6 +255,8 @@ class HomeView(QScrollArea):
         title.setFont(theme.display_font(18))
         row.addWidget(title)
         row.addStretch(1)
+        if not sec.see_all:
+            return row  # «Continua a guardare»: niente «Vedi tutti»
         see = QPushButton(f"Vedi tutti ({sec.total})  ›" if sec.total > len(sec.rows) else "Vedi tutti  ›")
         see.setObjectName("ghostButton")
         see.setCursor(Qt.CursorShape.PointingHandCursor)

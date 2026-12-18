@@ -13,6 +13,7 @@ from .detail_widgets import FlowBox, link_chip
 from .icons import set_icon, spaced
 from .helpers import BACKDROP_SIZE, breakable, human_size, rounded, series_html, similar_link
 from .model import MOVIE_ROLE, SIZE
+from .player import fmt_time
 
 
 def poster_tint(pm: QPixmap | None) -> QColor | None:
@@ -212,6 +213,7 @@ class DetailMixin:
         self._detail_movie = movie
         self._thumbs_wanted.clear()
         for w in (self.d_play, self.d_search, self.d_fav, self.d_lists, self.d_open, self.d_genre, self.d_facts,
+                  self.d_external,
                   self.d_file_title, self.d_file, self.d_target, self.d_tools_title):
             w.setVisible(has)
         self.d_trailer.setVisible(has and bool(movie.match or movie.manual_title))
@@ -313,8 +315,12 @@ class DetailMixin:
         else:
             code = movie.episode.code if movie.episode and movie.episode.code else ""
             text, ic = (f"Guarda {code}" if code else "Guarda l'episodio"), "play"
+        resume = 0 if series_card else self._resume_for(movie)
+        if resume and not self.settings.extra.get("lettore_esterno"):
+            text = f"Riprendi da {fmt_time(resume)}"  # il lettore integrato riparte da lì
         self.d_play.setText(text)
         set_icon(self.d_play, ic, "#ffffff")  # rimette anche lo stacco dall'icona
+        self.d_external.setVisible(not series_card)
         has_trailer = bool(movie.match and movie.match.trailer)
         lang = {"it": "ITA", "en": "ENG"}.get((movie.match.trailer_lang or "") if movie.match else "", "")
         spaced(self.d_trailer, ("Trailer" + (f" {lang}" if lang else "")) if has_trailer else "Cerca il trailer")
