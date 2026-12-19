@@ -36,8 +36,15 @@ button:active{background:#2c2c38;transform:scale(.96)}
 .row{display:flex;gap:10px;margin-top:16px;width:278px}.row button{flex:1;height:64px;font-size:16px;font-weight:600}
 .red{background:#d7263d;border-color:#d7263d}
 #st{margin-top:18px;font-size:12px;color:#8e8a9c;min-height:16px}
+form{display:flex;gap:8px;width:278px;margin:0 0 20px}
+input{flex:1;min-width:0;background:#15151d;border:1px solid #2f2f3c;border-radius:14px;color:#f3efe6;
+font-size:17px;padding:14px 14px;user-select:text;outline:none}
+input:focus{border-color:#e9b44c}
+form button{font-size:16px;font-weight:600;padding:0 16px;border-radius:14px}
 </style></head><body>
 <h1>REORDER <b>FILM</b></h1><p>Telecomando</p>
+<form id="f"><input id="q" type="search" placeholder="Cerca un film o una serie…" autocomplete="off"
+ enterkeyhint="search" maxlength="80"><button>Cerca</button></form>
 <div class="pad">
 <span></span><button data-k="up">&#9650;</button><span></span>
 <button data-k="left">&#9664;</button><button class="ok" data-k="ok">OK</button><button data-k="right">&#9654;</button>
@@ -57,7 +64,21 @@ document.querySelectorAll('button[data-k]').forEach(b=>b.addEventListener('point
    .then(r=>{st.textContent=r.ok?'':'Telecomando scaduto: inquadra di nuovo il QR';})
    .catch(()=>{st.textContent='App non raggiungibile: il PC è acceso e sulla stessa rete?';});
 }));
+// la ricerca scritta sul telefono arriva alla collezione o alla modalità TV
+document.getElementById('f').addEventListener('submit',e=>{
+  e.preventDefault();
+  const q=document.getElementById('q');
+  fetch(location.pathname.replace(/\\/$/,'')+'/s',{method:'POST',body:q.value,
+        headers:{'Content-Type':'text/plain;charset=utf-8'}})
+   .then(r=>{st.textContent=r.ok?(q.value?'Cerco «'+q.value+'»':'Ricerca cancellata'):'Telecomando scaduto';q.blur();})
+   .catch(()=>{st.textContent='App non raggiungibile: il PC è acceso e sulla stessa rete?';});
+});
 </script></body></html>"""
+
+
+def clean_query(text: str) -> str:
+    """Il testo scritto sul telefono: niente caratteri di controllo, al massimo 80 lettere."""
+    return " ".join("".join(ch for ch in text if ch.isprintable()).split())[:80]
 
 
 def new_token() -> str:
@@ -94,6 +115,7 @@ def qr_pixmap(text: str, scale: int = 8) -> QPixmap:
 
 class RemoteServer(QObject):
     command = Signal(str)  # uno di COMMANDS, arriva nel thread dell'interfaccia
+    search = Signal(str)   # testo da cercare, scritto sul telefono
 
     def __init__(self, token: str, parent: QObject | None = None):
         super().__init__(parent)
@@ -161,6 +183,12 @@ class RemoteServer(QObject):
                     self._send(404)
 
             def do_POST(self) -> None:  # noqa: N802
+                if self.path == prefix + "/s":
+                    length = min(int(self.headers.get("Content-Length") or 0), 400)
+                    raw = self.rfile.read(length).decode("utf-8", errors="replace") if length else ""
+                    remote.search.emit(clean_query(raw))
+                    self._send(204)
+                    return
                 head, _, name = self.path.rpartition("/k/")
                 if head != prefix or name not in COMMANDS:
                     self._send(404)

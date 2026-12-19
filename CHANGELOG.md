@@ -7,6 +7,21 @@ Le versioni seguono lo schema `MAGGIORE.MINORE.CORREZIONE`:
 
 Ogni versione ha il suo exe nella pagina **Releases** del repository GitHub.
 
+## 4.12.0 — 19 dicembre 2026
+
+### 📱 Ricerca dal telefono
+- Nella pagina del telecomando c'è una casella **Cerca**: quello che scrivi sul telefono si cerca nella collezione o in modalità TV, e le frecce scorrono i risultati.
+
+### 🌙 Salvaschermo in modalità TV
+- Dopo 5 minuti senza toccare niente scorrono a tutto schermo le immagini di scena dei tuoi film, con un lento avvicinamento e una dissolvenza. Un tasto qualsiasi torna dov'eri; non parte mentre guardi un film.
+
+### 💬 Sottotitoli .srt
+- Il lettore trova i **.srt accanto al film** (o in una sottocartella *Subs*) e ne riconosce la lingua dal nome. Se l'audio non è italiano, quello italiano si accende da solo.
+- **G** anticipa e **H** ritarda i sottotitoli di mezzo secondo, per quelli fuori sincrono (anche dal menu Sottotitoli).
+
+### Correzioni
+- I test automatici potevano bloccarsi su una finestra di benvenuto aperta da una finestra di prova.
+
 ## 4.11.1 — 19 dicembre 2026
 
 ### Correzioni

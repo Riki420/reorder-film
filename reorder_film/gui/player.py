@@ -6,14 +6,15 @@ successivo e, se un file non si legge, propone il lettore esterno."""
 
 from __future__ import annotations
 
-from PySide6.QtCore import QEvent, QLocale, QObject, QPoint, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QAction
+from PySide6.QtCore import QEvent, QLocale, QObject, QPoint, QRect, Qt, QTimer, QUrl, Signal
+from PySide6.QtGui import QAction, QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPen
 from PySide6.QtMultimedia import QAudioOutput, QMediaMetaData, QMediaPlayer
 from PySide6.QtMultimediaWidgets import QVideoWidget
 from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel, QMenu, QPushButton, QSlider, QVBoxLayout,
                                QWidget)
 
 from ..organizer import MovieFile, split_part
+from ..subtitles import SubtitleFile, SubtitleTrack, find_subtitles, read_srt
 from . import theme
 from .helpers import film_key
 from .icons import set_icon, spaced
@@ -79,6 +80,55 @@ def _track_label(meta: QMediaMetaData, index: int) -> tuple[str, str]:
     return label, code
 
 
+SUB_STEP_MS = 500  # G / H: sottotitoli 0,5 secondi prima o dopo
+
+
+class SubtitleOverlay(QWidget):
+    """Il testo dei sottotitoli .srt sopra il video. È una finestrella trasparente a parte,
+    perché il video di Qt sta in una finestra sua e non si può disegnarci sopra."""
+
+    def __init__(self, owner: QWidget):
+        flags = (Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowTransparentForInput
+                 | Qt.WindowType.WindowDoesNotAcceptFocus | Qt.WindowType.NoDropShadowWindowHint)
+        super().__init__(owner, flags)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+        self.text = ""
+        self.hide()
+
+    def set_text(self, text: str) -> None:
+        if text != self.text:
+            self.text = text
+            self.update()
+
+    def follow(self, target: QWidget) -> None:
+        """Si mette sopra la zona del video."""
+        if target.isVisible():
+            self.setGeometry(QRect(target.mapToGlobal(QPoint(0, 0)), target.size()))
+
+    def paintEvent(self, _event) -> None:  # noqa: N802
+        if not self.text:
+            return
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        font = QFont("Segoe UI")
+        font.setPixelSize(max(20, self.height() // 22))
+        font.setWeight(QFont.Weight.DemiBold)
+        fm = QFontMetrics(font)
+        lines = self.text.split("\n")
+        line_h = fm.height()
+        y = self.height() - int(self.height() * 0.08) - line_h * len(lines)
+        for line in lines:
+            path = QPainterPath()
+            x = (self.width() - fm.horizontalAdvance(line)) / 2
+            path.addText(x, y + fm.ascent(), font, line)
+            p.strokePath(path, QPen(QColor(0, 0, 0, 230), max(4, font.pixelSize() // 6),
+                                    Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+            p.fillPath(path, QColor("#ffffff"))
+            y += line_h
+        p.end()
+
+
 class PlayerWindow(QWidget):
     progress_changed = Signal(object, int, int, bool)  # film, posizione, durata, visto
     external_requested = Signal(object)                # film: apri con il lettore esterno
@@ -104,6 +154,11 @@ class PlayerWindow(QWidget):
         self.video = QVideoWidget(self)
         self.video.setStyleSheet("background: #000;")
         self.player.setVideoOutput(self.video)
+        self.overlay = SubtitleOverlay(self)
+        self.ext_subs: list[SubtitleFile] = []   # .srt accanto al film
+        self.ext_track: SubtitleTrack | None = None
+        self.ext_index = -1                       # quale .srt è acceso (-1 = nessuno)
+        self.sub_offset = 0                       # ms: + i sottotitoli arrivano dopo
 
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
@@ -227,6 +282,9 @@ class PlayerWindow(QWidget):
         self._resume_ms = resume_ms
         self._ended = False
         self._tracks_chosen = False
+        self.ext_subs = find_subtitles(movie.path)
+        self._set_external(-1)
+        self.sub_offset = 0
         title = movie.display_title()
         if split_part(movie):
             title += f"  ·  parte {split_part(movie)}"
@@ -292,39 +350,100 @@ class PlayerWindow(QWidget):
             return
         audio = [_track_label(t, i)[1] for i, t in enumerate(self.player.audioTracks())]
         subs = [_track_label(t, i)[1] for i, t in enumerate(self.player.subtitleTracks())]
-        if not audio and not subs:
+        if not audio and not subs and not self.ext_subs:
             return
         self._tracks_chosen = True
+        italian_srt = next((i for i, f in enumerate(self.ext_subs) if f.lang == "it" and not f.forced), -1)
         if "it" in audio:
             self.player.setActiveAudioTrack(audio.index("it"))
             self.player.setActiveSubtitleTrack(-1)
         elif "it" in subs:
             self.player.setActiveSubtitleTrack(subs.index("it"))
+        elif italian_srt >= 0 and audio:
+            self._set_external(italian_srt)  # audio straniero, niente sottotitoli italiani dentro: il .srt
         self.audio_btn.setVisible(len(audio) > 1)
-        self.subs_btn.setVisible(bool(subs))
+        self.subs_btn.setVisible(bool(subs) or bool(self.ext_subs))
 
     def _tracks_menu(self, button: QPushButton, audio: bool) -> None:
         menu = QMenu(self)
         tracks = self.player.audioTracks() if audio else self.player.subtitleTracks()
         active = self.player.activeAudioTrack() if audio else self.player.activeSubtitleTrack()
         if not audio:
-            off = QAction("Nessuno", menu, checkable=True, checked=active < 0)
-            off.triggered.connect(lambda: self.player.setActiveSubtitleTrack(-1))
+            off = QAction("Nessuno", menu, checkable=True, checked=active < 0 and self.ext_index < 0)
+            off.triggered.connect(lambda: (self.player.setActiveSubtitleTrack(-1), self._set_external(-1)))
             menu.addAction(off)
         for i, meta in enumerate(tracks):
             label, _code = _track_label(meta, i)
-            act = QAction(label, menu, checkable=True, checked=i == active)
+            act = QAction(label, menu, checkable=True, checked=i == active and (audio or self.ext_index < 0))
             act.triggered.connect(lambda _c=False, i=i: (self.player.setActiveAudioTrack(i) if audio
-                                                          else self.player.setActiveSubtitleTrack(i)))
+                                                          else self._choose_embedded(i)))
             menu.addAction(act)
+        if not audio and self.ext_subs:
+            for i, sub in enumerate(self.ext_subs):
+                act = QAction(sub.label, menu, checkable=True, checked=i == self.ext_index)
+                act.setToolTip(sub.path.name)
+                act.triggered.connect(lambda _c=False, i=i: self._set_external(i))
+                menu.addAction(act)
+            if self.ext_index >= 0:
+                menu.addSeparator()
+                early = QAction("Anticipa di 0,5 s   (G)", menu)
+                early.triggered.connect(lambda: self.shift_subtitles(-SUB_STEP_MS))
+                late = QAction("Ritarda di 0,5 s   (H)", menu)
+                late.triggered.connect(lambda: self.shift_subtitles(SUB_STEP_MS))
+                menu.addAction(early)
+                menu.addAction(late)
+                if self.sub_offset:
+                    info = QAction(f"Sincronia: {self._offset_text()}", menu)
+                    info.setEnabled(False)
+                    menu.addAction(info)
         # il menu si apre sopra il pulsante (la barra è in fondo allo schermo)
         menu.exec(button.mapToGlobal(button.rect().topLeft()) - QPoint(0, menu.sizeHint().height()))
+
+    # ------------------------------------------------- sottotitoli .srt
+    def _choose_embedded(self, index: int) -> None:
+        self._set_external(-1)
+        self.player.setActiveSubtitleTrack(index)
+
+    def _set_external(self, index: int) -> None:
+        """Accende il .srt numero `index` (-1 = nessuno); spegne quelli dentro il file."""
+        self.ext_index = index if 0 <= index < len(self.ext_subs) else -1
+        self.ext_track = read_srt(self.ext_subs[self.ext_index].path) if self.ext_index >= 0 else None
+        if self.ext_track is not None:
+            self.player.setActiveSubtitleTrack(-1)
+            if not len(self.ext_track):
+                self._show_banner("Questo file di sottotitoli è vuoto o non si legge.", "", None, timeout=4000)
+                self.ext_track = None
+                self.ext_index = -1
+        self.overlay.set_text("")
+        self.overlay.setVisible(self.ext_track is not None and self.isVisible())
+        if self.ext_track is not None:
+            self.overlay.follow(self.video)
+            self._update_subtitle(self.player.position())
+
+    def _offset_text(self) -> str:
+        sec = self.sub_offset / 1000
+        if not self.sub_offset:
+            return "in pari"
+        return f"{'dopo' if sec > 0 else 'prima'} di {abs(sec):.1f} s".replace(".", ",")
+
+    def shift_subtitles(self, delta: int) -> None:
+        """G anticipa, H ritarda: per i .srt fuori sincrono."""
+        if self.ext_track is None:
+            return
+        self.sub_offset += delta
+        self._update_subtitle(self.player.position())
+        self._show_banner(f"Sottotitoli {self._offset_text()}", "", None, timeout=2500)
+
+    def _update_subtitle(self, ms: int) -> None:
+        if self.ext_track is not None:
+            self.overlay.set_text(self.ext_track.text_at(ms - self.sub_offset))
 
     # ---------------------------------------------------------- stato
     def _on_position(self, ms: int) -> None:
         if not self.slider.isSliderDown():
             self.slider.setValue(ms)
         self.time_label.setText(fmt_time(ms))
+        self._update_subtitle(ms)
 
     def _on_duration(self, ms: int) -> None:
         self.slider.setRange(0, ms)
@@ -423,6 +542,11 @@ class PlayerWindow(QWidget):
             self.setCursor(Qt.CursorShape.BlankCursor)
 
     def eventFilter(self, obj: QObject, event: QEvent) -> bool:  # noqa: N802
+        if obj is self and event.type() in (QEvent.Type.Move, QEvent.Type.Resize, QEvent.Type.Show,
+                                            QEvent.Type.WindowStateChange) and self.ext_track is not None:
+            QTimer.singleShot(0, lambda: self.overlay.follow(self.video))
+        if obj is self.video and event.type() == QEvent.Type.Resize and self.ext_track is not None:
+            QTimer.singleShot(0, lambda: self.overlay.follow(self.video))
         if isinstance(obj, QWidget) and obj.window() is self and event.type() == QEvent.Type.MouseMove:
             self._show_controls()
         if isinstance(obj, QWidget) and obj.window() is self and event.type() == QEvent.Type.MouseButtonDblClick \
@@ -492,6 +616,10 @@ class PlayerWindow(QWidget):
             self.toggle_fullscreen()
         elif key == Qt.Key.Key_N:
             self.play_next()
+        elif key == Qt.Key.Key_G:
+            self.shift_subtitles(-SUB_STEP_MS)
+        elif key == Qt.Key.Key_H:
+            self.shift_subtitles(SUB_STEP_MS)
         elif key in (Qt.Key.Key_Escape, Qt.Key.Key_Backspace):
             self.close()
         else:
@@ -504,6 +632,7 @@ class PlayerWindow(QWidget):
         self._save_timer.stop()
         self._next_timer.stop()
         self.player.stop()
+        self.overlay.close()
         keep_awake(False)
         QApplication.instance().removeEventFilter(self)
         super().closeEvent(event)

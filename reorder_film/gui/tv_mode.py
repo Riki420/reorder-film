@@ -8,11 +8,12 @@ Scrivendo si cerca subito."""
 from __future__ import annotations
 
 import random
+import time
 from collections import Counter
 from dataclasses import dataclass, field
 from typing import Callable
 
-from PySide6.QtCore import QEvent, QObject, QRect, QRectF, Qt, Signal
+from PySide6.QtCore import QEvent, QObject, QRect, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import QWidget
 
@@ -87,6 +88,9 @@ def _choice_label(choices: list[tuple[str, str]], value: str, default: str) -> s
 
 
 TV_TEXT = 1.12  # caratteri della modalità TV rispetto alla prima versione
+SAVER_IDLE_MS = 5 * 60 * 1000   # salvaschermo dopo 5 minuti senza toccare niente
+SAVER_SLIDE_S = 12.0            # ogni immagine resta 12 secondi…
+SAVER_FADE_S = 1.6              # …e sfuma nella prossima
 
 
 def _shadow_text(p: QPainter, rect: QRect, flags, text: str, color, blur: int = 2) -> None:
@@ -155,6 +159,14 @@ class TvView(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent)
         parent.installEventFilter(self)
         self.setGeometry(parent.rect())
+        # salvaschermo: dopo qualche minuto senza toccare niente scorrono le immagini di scena
+        self.saver = False
+        self._saver_movies: list[MovieFile] = []
+        self._saver_index = 0
+        self._saver_start = 0.0
+        self._idle = QTimer(self, singleShot=True, interval=SAVER_IDLE_MS, timeout=self.start_saver)
+        self._saver_tick = QTimer(self, interval=40, timeout=self._saver_step)
+        self._idle.start()
         self.refresh()
 
     # ----------------------------------------------------------- filtri
@@ -358,7 +370,106 @@ class TvView(QWidget):
         else:
             self.activated.emit(movie)
 
+    # ------------------------------------------------------- salvaschermo
+    def _woke(self) -> bool:
+        """Un tasto o il mouse: si riparte a contare; se c'era il salvaschermo, si chiude
+        (e quel tasto non fa altro)."""
+        self._idle.start()
+        if self.saver:
+            self.stop_saver()
+            return True
+        return False
+
+    def start_saver(self) -> None:
+        if self.saver:
+            return
+        window = self.window()
+        if not self.isVisible() or (window is not None and not window.isActiveWindow()):
+            self._idle.start()  # c'è il lettore davanti (o l'app è dietro): si riprova più tardi
+            return
+        seen, pool = set(), []
+        for row in self.rows:
+            for m in row.movies:
+                if id(m) not in seen and m.match and m.match.backdrop_path:
+                    seen.add(id(m))
+                    pool.append(m)
+        if not pool:
+            self._idle.start()
+            return
+        random.shuffle(pool)
+        self._saver_movies = pool
+        self._saver_index = 0
+        self._saver_start = time.monotonic()
+        for m in pool[:2]:
+            self._want_image(m)
+        self.saver = True
+        self._saver_tick.start()
+        self.update()
+
+    def stop_saver(self) -> None:
+        self.saver = False
+        self._saver_tick.stop()
+        self._idle.start()
+        self.update()
+
+    def _want_image(self, movie: MovieFile) -> None:
+        path = movie.match.backdrop_path if movie.match else None
+        if path and f"{BACKDROP_SIZE}{path}" not in self._images:
+            self._request(path, BACKDROP_SIZE)
+
+    def _saver_step(self) -> None:
+        if time.monotonic() - self._saver_start >= SAVER_SLIDE_S:
+            self._saver_index = (self._saver_index + 1) % len(self._saver_movies)
+            self._saver_start = time.monotonic()
+            self._want_image(self._saver_movies[(self._saver_index + 1) % len(self._saver_movies)])
+        self.update()
+
+    def _saver_image(self, movie: MovieFile) -> QPixmap | None:
+        path = movie.match.backdrop_path if movie.match else None
+        return self._images.get(f"{BACKDROP_SIZE}{path}") if path else None
+
+    def _paint_saver(self, p: QPainter, w: int, h: int) -> None:
+        """L'immagine si avvicina piano piano; nell'ultimo secondo e mezzo sfuma nella prossima."""
+        p.fillRect(self.rect(), QColor(0, 0, 0))
+        movies = self._saver_movies
+        if not movies:
+            return
+        t = time.monotonic() - self._saver_start
+        cur = movies[self._saver_index]
+        nxt = movies[(self._saver_index + 1) % len(movies)]
+        fade = max(0.0, (t - (SAVER_SLIDE_S - SAVER_FADE_S)) / SAVER_FADE_S)
+
+        def draw(movie: MovieFile, progress: float, opacity: float) -> None:
+            image = self._saver_image(movie)
+            if image is None or opacity <= 0:
+                return
+            zoom = 1.0 + 0.08 * min(1.0, progress)
+            rw, rh = int(w * zoom), int(h * zoom)
+            area = QRect(-(rw - w) // 2 - int((rw - w) * 0.25 * progress), -(rh - h) // 2, rw, rh)
+            p.setOpacity(opacity)
+            paint_cover(p, area, image, anchor_y=0.4)
+            p.setOpacity(1.0)
+
+        draw(cur, t / SAVER_SLIDE_S, 1.0)
+        if fade > 0 and nxt is not cur:
+            draw(nxt, 0.0, fade)
+        shown = nxt if fade > 0.5 else cur
+        shade = QLinearGradient(0, h * 0.6, 0, h)
+        shade.setColorAt(0.0, QColor(0, 0, 0, 0))
+        shade.setColorAt(1.0, QColor(0, 0, 0, 200))
+        p.fillRect(self.rect(), shade)
+        p.setFont(theme.display_font(self._fs(26, 22, h)))
+        x = int(w * 0.05)
+        _shadow_text(p, QRect(x, int(h * 0.82), w - 2 * x, h // 12), Qt.AlignmentFlag.AlignLeft,
+                     shown.display_title(), QColor("#f3efe6"))
+        p.setFont(theme.display_font(self._fs(13, 60, h), bold=False))
+        year = shown.display_year()
+        _shadow_text(p, QRect(x, int(h * 0.82) + h // 11, w - 2 * x, h // 26), Qt.AlignmentFlag.AlignLeft,
+                     (f"{year}   ·   " if year else "") + "un tasto qualsiasi per tornare", "#bdb8cc")
+
     def keyPressEvent(self, event) -> None:  # noqa: N802
+        if self._woke():
+            return
         key = event.key()
         enter = key in (Qt.Key.Key_Return, Qt.Key.Key_Enter)
         if self.detail is not None:  # scheda grande aperta
@@ -419,7 +530,13 @@ class TvView(QWidget):
                 return r, col
         return None
 
+    def mouseMoveEvent(self, event) -> None:  # noqa: N802
+        self._woke()
+        super().mouseMoveEvent(event)
+
     def mousePressEvent(self, event) -> None:  # noqa: N802
+        if self._woke():
+            return
         pos = event.position().toPoint()
         if self.detail is not None:
             for rect, i in self._detail_hits:
@@ -455,7 +572,7 @@ class TvView(QWidget):
             self.open_detail()
 
     def wheelEvent(self, event) -> None:  # noqa: N802
-        if self.detail is not None:
+        if self._woke() or self.detail is not None:
             return
         delta = event.angleDelta()
         if self.picker is not None:
@@ -474,6 +591,9 @@ class TvView(QWidget):
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         w, h = self.width(), self.height()
+        if self.saver:
+            self._paint_saver(p, w, h)
+            return
         p.fillRect(self.rect(), c(theme.BG))
         self._hits = []
         if self.detail is not None:

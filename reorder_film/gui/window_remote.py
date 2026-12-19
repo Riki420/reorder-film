@@ -84,6 +84,7 @@ class RemoteMixin:
         if self.remote is None:
             self.remote = RemoteServer(token, self)
             self.remote.command.connect(self._remote_command)
+            self.remote.search.connect(self._remote_search)
         try:
             self.remote.start()
         except OSError as exc:
@@ -115,6 +116,28 @@ class RemoteMixin:
         if modal is not None:
             return modal.focusWidget() or modal
         return QApplication.focusWidget() or self._current_view()
+
+    def _remote_search(self, text: str) -> None:
+        """Ricerca scritta sul telefono: in modalità TV filtra lì, altrimenti nella collezione."""
+        player = getattr(self, "_player", None)
+        if player is not None and player.isVisible():
+            return  # mentre si guarda un film non si cambia niente sotto
+        tv = getattr(self, "tv_view", None)
+        if tv is not None:
+            tv.close_detail()
+            tv.picker = None
+            tv.set_filter(text=text)
+            tv.in_bar = not tv.rows   # risultati: si va sui titoli; nessuno: resta la barra
+            tv.update()
+            return
+        if self.detail_open():
+            self.close_detail()
+        self.search_edit.setText(text)
+        self._apply_search()
+        if not self._in_home() and self.proxy.rowCount():
+            view = self._current_view()           # le frecce del telefono scorrono i risultati
+            view.setFocus()
+            view.setCurrentIndex(self.proxy.index(0, 0))
 
     def _remote_command(self, name: str) -> None:
         player = getattr(self, "_player", None)

@@ -19,6 +19,8 @@ def window(monkeypatch):
     # impostazioni finte: mai lette né scritte in %APPDATA%
     monkeypatch.setattr(Settings, "load", classmethod(lambda cls: cls(api_key="", last_folder="")))
     monkeypatch.setattr(Settings, "save", lambda self: None)
+    from reorder_film.gui.main_window import MainWindow as _MW  # noqa: N814
+    monkeypatch.setattr(_MW, "open_welcome", lambda self: False)  # niente finestra guidata
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     from reorder_film.gui.main_window import MainWindow
     win = MainWindow()

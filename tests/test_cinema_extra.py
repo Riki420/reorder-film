@@ -167,6 +167,8 @@ def window(monkeypatch, tmp_path):
     from reorder_film.config import Settings
     monkeypatch.setattr(Settings, "load", classmethod(lambda cls: cls(api_key="", last_folder="")))
     monkeypatch.setattr(Settings, "save", lambda self: None)
+    from reorder_film.gui.main_window import MainWindow as _MW  # noqa: N814
+    monkeypatch.setattr(_MW, "open_welcome", lambda self: False)  # niente finestra guidata
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     from reorder_film.gui.main_window import MainWindow
     win = MainWindow()
@@ -746,6 +748,8 @@ def test_configurazione_guidata(tmp_path, monkeypatch):
     from reorder_film.config import Settings
     from reorder_film.gui.welcome import WelcomeWizard
     monkeypatch.setattr(Settings, "save", lambda self: None)
+    from reorder_film.gui.main_window import MainWindow as _MW  # noqa: N814
+    monkeypatch.setattr(_MW, "open_welcome", lambda self: False)  # niente finestra guidata
     settings = Settings(api_key="", last_folder="")
     dlg = WelcomeWizard(settings)
     assert dlg.pages.currentIndex() == 0
@@ -1094,3 +1098,93 @@ def test_licenze_di_terze_parti():
     assert "FFmpeg" in licenses_text()                       # il file del progetto (e dell'exe)
     dlg = LicensesDialog()
     assert "LGPL" in dlg.text.toPlainText()
+
+
+# ----------------------------------- 4.12: ricerca dal telefono, salvaschermo, .srt
+def test_sottotitoli_srt_nel_lettore(tmp_path):
+    from PySide6.QtCore import QEvent, Qt
+    from PySide6.QtGui import QKeyEvent
+    from reorder_film.gui.player import PlayerWindow
+    from reorder_film.organizer import MovieFile
+    from reorder_film.parser import parse_filename
+    film = tmp_path / "Heat (1995).mkv"
+    film.write_bytes(b"non un video vero")
+    (tmp_path / "Heat (1995).ita.srt").write_text(
+        "1\n00:00:01,000 --> 00:00:04,000\nBuongiorno\n\n2\n00:00:05,000 --> 00:00:06,000\nArrivederci\n",
+        encoding="utf-8")
+    movie = MovieFile(film, parse_filename(film.name))
+    player = PlayerWindow(movie)
+    assert [s.lang for s in player.ext_subs] == ["it"]
+    player._set_external(0)
+    assert player.ext_track is not None
+    player._update_subtitle(2000)
+    assert player.overlay.text == "Buongiorno"
+    key = lambda k: player.keyPressEvent(QKeyEvent(QEvent.Type.KeyPress, k, Qt.KeyboardModifier.NoModifier))  # noqa: E731
+    key(Qt.Key.Key_H)                                         # ritarda di mezzo secondo
+    assert player.sub_offset == 500 and "dopo di 0,5 s" in player.banner_text.text()
+    player._update_subtitle(4200)
+    assert player.overlay.text == "Buongiorno"                # con il ritardo è ancora la prima battuta
+    key(Qt.Key.Key_G)
+    key(Qt.Key.Key_G)
+    assert player.sub_offset == -500
+    player._choose_embedded(-1)                               # un'altra traccia: il .srt si spegne
+    assert player.ext_track is None and player.overlay.text == ""
+    player.close()
+
+
+def test_ricerca_dal_telefono(window):
+    import urllib.request
+    from PySide6.QtTest import QTest
+    from reorder_film.gui.remote import RemoteServer, clean_query
+    assert clean_query("  Matrix\n\x00 Reloaded  ") == "Matrix Reloaded"
+    server = RemoteServer("segreto")
+    got = []
+    server.search.connect(got.append)
+    port = server.start(port=0, host="127.0.0.1")
+    try:
+        req = urllib.request.Request(f"http://127.0.0.1:{port}/r/segreto/s", data="Pulp".encode("utf-8"),
+                                     method="POST")
+        assert urllib.request.urlopen(req, timeout=5).status == 204
+        for _ in range(50):
+            if got:
+                break
+            QTest.qWait(20)
+    finally:
+        server.stop()
+    assert got == ["Pulp"]
+    window._remote_search("Pulp")                              # nella collezione
+    assert window.search_edit.text() == "Pulp" and window.proxy.rowCount() == 1
+    window.enter_tv()                                          # in modalità TV
+    window._remote_search("Inception")
+    tv = window.tv_view
+    assert tv.filters.text == "Inception" and tv.rows and not tv.in_bar
+    assert tv.rows[0].movies[0].display_title() == "Inception"
+    window._remote_search("zzz")
+    assert tv.rows == [] and tv.in_bar
+
+
+def test_salvaschermo_in_modalita_tv(window, monkeypatch):
+    from PySide6.QtCore import QEvent, Qt
+    from PySide6.QtGui import QKeyEvent, QPixmap
+    for i, m in enumerate(window.model.movies):
+        if m.match:
+            m.match.backdrop_path = f"/bd{i}.jpg"
+    window.enter_tv()
+    tv = window.tv_view
+    tv.resize(1600, 900)
+    for i in range(len(window.model.movies)):
+        tv._images[f"w780/bd{i}.jpg"] = QPixmap(780, 439)
+    monkeypatch.setattr(tv.window(), "isActiveWindow", lambda: True)
+    assert tv._idle.isActive() and not tv.saver
+    tv.start_saver()                                           # dopo 5 minuti senza toccare niente
+    assert tv.saver and tv._saver_movies
+    tv.grab()                                                  # le immagini si disegnano
+    tv._saver_start -= 20                                      # passa alla prossima
+    tv._saver_step()
+    assert tv._saver_index == 1
+    first = tv.current
+    tv.keyPressEvent(QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Right, Qt.KeyboardModifier.NoModifier))
+    assert not tv.saver and tv.current is first               # il tasto chiude il salvaschermo e basta
+    monkeypatch.setattr(tv.window(), "isActiveWindow", lambda: False)
+    tv.start_saver()                                           # lettore davanti: niente salvaschermo
+    assert not tv.saver
