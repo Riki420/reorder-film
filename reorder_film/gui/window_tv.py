@@ -85,7 +85,9 @@ class TvMixin:
         movies = self.model.movies
         key = self.library.list_key if self._lists_ready() else None
         if not f.narrowed():
-            return tv_rows(movies, build_sections(movies, f.content, self.lists, key))
+            return tv_rows(movies, build_sections(movies, f.content, self.lists, key,
+                                                  continue_rows=self.continue_rows(), watched_when=self.watched_when,
+                                                  file_watched=self._entry_watched))
         flt = self._tv_filter
         flt.set_lists(self.lists, key)
         flt.set_filters(text=f.text, content=f.content, genre=f.genre, period=f.period,

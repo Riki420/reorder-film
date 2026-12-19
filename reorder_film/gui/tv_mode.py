@@ -130,6 +130,15 @@ def backdrop_tint(pm: QPixmap) -> QColor:
     return _tints[key]
 
 
+SLIDE_RATE = 14.0   # quanto in fretta righe e locandine raggiungono il posto nuovo (circa 0,2 s)
+GROW_S = 0.18       # la locandina scelta si ingrandisce (e la precedente torna piccola) in 0,18 s
+
+
+def _ease(t: float) -> float:
+    t = max(0.0, min(1.0, t))
+    return 1 - (1 - t) ** 3
+
+
 SAGA_POSTER = "w342"
 FADE_S = 0.45   # le immagini di scena sfumano l'una nell'altra
 TV_TEXT = 1.12  # caratteri della modalità TV rispetto alla prima versione
@@ -192,6 +201,14 @@ class TvView(QWidget):
         self._fade_timer = QTimer(self, interval=16, timeout=self.update)
         self._clock = QTimer(self, interval=20_000, timeout=self.update)  # l'orologio in alto
         self._clock.start()
+        # righe e locandine che scivolano invece di saltare
+        self._hpos: dict[int, float] = {}   # per riga: la prima locandina mostrata (anche a metà)
+        self._vpos = 0.0                    # la prima riga mostrata (anche a metà)
+        self._focus_prev: tuple[int, int] | None = None
+        self._focus_now: tuple[int, int] | None = None
+        self._focus_t0 = 0.0
+        self._anim_last = time.monotonic()
+        self._anim = QTimer(self, interval=16, timeout=self._animate)
         # caratteri un po' più grandi di prima, per leggere dal divano; × la scelta nelle Impostazioni
         self.scale = TV_TEXT * text_scale
         self._from_random = False
@@ -236,6 +253,8 @@ class TvView(QWidget):
         self.rows = self._rows_for(self.filters)
         self.row = 0
         self.cols = [0] * len(self.rows)
+        self._hpos, self._vpos = {}, 0.0  # righe nuove: niente scivolate dai posti di prima
+        self._focus_prev = self._focus_now = None
         if not self.rows:
             self.in_bar = True  # niente titoli: resta solo la barra per cambiare i filtri
         self._want_backdrop()
@@ -353,7 +372,42 @@ class TvView(QWidget):
             n = len(self.rows[self.row].movies)
             self.cols[self.row] = max(0, min(n - 1, self.cols[self.row] + d_col))
         self._want_backdrop()
+        self._start_anim()
         self.update()
+
+    def _animate(self) -> None:
+        """Un passo dell'animazione: righe e colonne si avvicinano al loro posto."""
+        now = time.monotonic()
+        k = min(1.0, (now - self._anim_last) * SLIDE_RATE)
+        self._anim_last = now
+        moving = False
+        target_v = float(self.row)
+        if abs(self._vpos - target_v) > 0.002:
+            self._vpos += (target_v - self._vpos) * k
+            moving = True
+        else:
+            self._vpos = target_v
+        for r, pos in list(self._hpos.items()):
+            target = float(max(0, self.cols[r] - 1)) if r < len(self.cols) else 0.0
+            if abs(pos - target) > 0.002:
+                self._hpos[r] = pos + (target - pos) * k
+                moving = True
+            else:
+                self._hpos[r] = target
+        if now - self._focus_t0 < GROW_S:
+            moving = True
+        if not moving:
+            self._anim.stop()
+        self.update()
+
+    def _start_anim(self) -> None:
+        now = (self.row, self.cols[self.row]) if self.rows else None
+        if now != self._focus_now:
+            self._focus_prev, self._focus_now = self._focus_now, now
+            self._focus_t0 = time.monotonic()
+        if not self._anim.isActive():
+            self._anim_last = time.monotonic()
+            self._anim.start()
 
     def image_loaded(self, key: str, pixmap: QPixmap) -> None:
         self._images[key] = pixmap
@@ -710,6 +764,7 @@ class TvView(QWidget):
             self.in_bar = False
             self.row, self.cols[hit[0]] = hit
             self._want_backdrop()
+            self._start_anim()
             self.update()
 
     def mouseDoubleClickEvent(self, event) -> None:  # noqa: N802
@@ -1046,8 +1101,17 @@ class TvView(QWidget):
         gap = max(10, card_w // 9)
         title_h = self._fs(26, 28, h)
         x0 = int(w * 0.05)
-        y = int(h * 0.64)
-        for r in range(self.row, len(self.rows)):
+        top = int(h * 0.64)
+        row_h = title_h + 8 + card_h + title_h + 18
+        sliding = self._anim.isActive()
+        if not sliding or abs(self._vpos - self.row) > 1.5:  # salto lungo o senza frecce: subito al posto
+            self._vpos = float(self.row)
+        grow_t = _ease((time.monotonic() - self._focus_t0) / GROW_S)
+        p.save()
+        # le righe scivolano su e giù: quella che esce in alto sparisce dietro la parte alta
+        p.setClipRect(QRect(0, top - title_h // 2, w, h - top + title_h // 2))
+        for r in range(max(0, int(self._vpos)), len(self.rows)):
+            y = int(top + (r - self._vpos) * row_h)
             if y > h:
                 break
             row = self.rows[r]
@@ -1058,19 +1122,34 @@ class TvView(QWidget):
                        f"{row.title}   {len(row.movies)}")
             y += title_h + 8
             col = self.cols[r]
-            first = max(0, col - 1)  # la locandina scelta resta la seconda da sinistra
-            x = x0
+            target = float(max(0, col - 1))  # la locandina scelta resta la seconda da sinistra
+            pos = self._hpos.setdefault(r, target)
+            if not sliding or abs(pos - target) > 3:  # salto lungo: si arriva subito
+                pos = self._hpos[r] = target
             rank_w = int(card_w * 0.55) if row.ranked else 0  # spazio per il numero, che finisce sotto la locandina
+            step = rank_w + card_w + gap
+            first = max(0, int(pos) - 1)
             for i in range(first, len(row.movies)):
+                x = int(x0 + (i - pos) * step)
                 if x > w:
                     break
+                if x + step < 0:
+                    continue
+                here = (r, i)
+                if not self.in_bar and here == self._focus_now:
+                    amount = grow_t
+                elif not self.in_bar and here == self._focus_prev:
+                    amount = 1.0 - grow_t
+                else:
+                    amount = 1.0 if focused_row and i == col else 0.0
+                if self._focus_now is None and focused_row and i == col:
+                    amount = 1.0
                 if row.ranked:
                     self._paint_rank(p, i + 1, x, y, rank_w, card_w, card_h, focused_row and i == col)
                 rect = QRect(x + rank_w, y, card_w, card_h)
-                self._paint_card(p, row.movies[i], rect, focused_row and i == col)
+                self._paint_card(p, row.movies[i], rect, amount)
                 self._hits.append((rect, r, i))
-                x += rank_w + card_w + gap
-            y += card_h + title_h + 18
+        p.restore()
 
     def _paint_rank(self, p: QPainter, rank: int, x: int, y: int, rank_w: int, card_w: int, card_h: int,
                     focused: bool) -> None:
@@ -1089,9 +1168,12 @@ class TvView(QWidget):
         p.drawPath(path)
         p.restore()
 
-    def _paint_card(self, p: QPainter, movie: MovieFile, rect: QRect, focused: bool) -> None:
-        if focused:
-            grow = rect.width() // 14
+    def _paint_card(self, p: QPainter, movie: MovieFile, rect: QRect, focused: float) -> None:
+        """`focused` da 0 a 1: quanto la locandina è «scelta» (si ingrandisce piano piano)."""
+        amount = float(focused)
+        focused = amount > 0.5
+        grow = int(rect.width() / 14 * amount)
+        if grow:
             rect = rect.adjusted(-grow, -grow, grow, grow)
         radius = max(8, rect.width() // 18)
         clip = QPainterPath()
@@ -1107,8 +1189,8 @@ class TvView(QWidget):
             p.setFont(theme.display_font(max(14, rect.width() // 10)))
             p.drawText(rect.adjusted(10, 10, -10, -10), Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap,
                        movie.display_title())
-        if not focused:
-            p.fillRect(rect, c(theme.BG, 70))
+        if amount < 1.0:
+            p.fillRect(rect, c(theme.BG, int(70 * (1.0 - amount))))
         done = None if movie.series_rep else self.hooks.progress(movie)
         if done is not None and 0 < done < 1:  # a metà: la barretta rossa in basso
             bar_h = max(4, rect.height() // 60)
@@ -1124,8 +1206,8 @@ class TvView(QWidget):
         if self.hooks.is_watched(movie):  # visto: la spunta oro in alto a destra
             _check(p, rect, max(20, rect.width() // 7))
         p.restore()
-        if focused:
-            p.setPen(QPen(c(theme.GOLD), 4))
+        if amount > 0.02:  # la cornice oro compare (e sparisce) insieme all'ingrandimento
+            p.setPen(QPen(c(theme.GOLD, int(255 * amount)), 4))
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.drawRoundedRect(QRectF(rect).adjusted(-2, -2, 2, 2), radius + 2, radius + 2)
 

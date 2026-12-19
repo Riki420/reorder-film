@@ -51,9 +51,45 @@ def saga_ids(movies: list[MovieFile]) -> set[int]:
     return {cid for cid, ids in films.items() if len(ids) > 1}
 
 
+def unfinished_series(movies: list[MovieFile], films: list[int], file_watched, skip: set = frozenset()) -> list[int]:
+    """Le serie iniziate e non finite (alcuni episodi visti, altri no), dall'ultima guardata.
+    Quelle con un episodio a metà sono già in «Continua a guardare»."""
+    found = []
+    for i in films:
+        m = movies[i]
+        if not (m.series_rep and m.series_group) or (m.match and m.match.tmdb_id in skip):
+            continue
+        times = [file_watched(e) for e in m.series_group]
+        seen = [t for t in times if t]
+        if seen and len(seen) < len(times):
+            found.append((max(seen), i))
+    return [i for _t, i in sorted(found, reverse=True)]
+
+
+def unfinished_sagas(movies: list[MovieFile], films: list[int], watched_when) -> list[int]:
+    """Per ogni saga iniziata e non finita (fra i film che hai) il prossimo film da vedere,
+    in ordine di uscita; le saghe guardate più di recente per prime."""
+    sagas: dict[int, list[int]] = {}
+    for i in films:
+        m = movies[i]
+        if m.kind == "film" and m.match and m.match.collection_id:
+            sagas.setdefault(m.match.collection_id, []).append(i)
+    found = []
+    for rows in sagas.values():
+        if len(rows) < 2:
+            continue
+        times = {i: watched_when(movies[i]) for i in rows}
+        seen = [t for t in times.values() if t]
+        todo = sorted((i for i in rows if not times[i]),
+                      key=lambda i: (movies[i].display_year() or 9999, movies[i].display_title().lower()))
+        if seen and todo:
+            found.append((max(seen), todo[0]))
+    return [i for _t, i in sorted(found, reverse=True)]
+
+
 def build_sections(movies: list[MovieFile], content: str = "", lists: dict[str, list[str]] | None = None,
                    list_key=None, continue_rows: list[int] | None = None,
-                   watched_when=None) -> list[Section]:
+                   watched_when=None, file_watched=None) -> list[Section]:
     """Le righe della Home: «Aggiunti di recente», le liste personali (♥ Preferiti per
     prima, ognuna dal titolo aggiunto più di recente) e poi un decennio per riga.
     Una locandina per film: niente CD2 né doppioni ripetuti."""
@@ -82,6 +118,11 @@ def build_sections(movies: list[MovieFile], content: str = "", lists: dict[str, 
               or (content == "tv" and movies[i].kind == "episode") or not content]
     if resume:
         sections.append(Section("Continua a guardare", resume[:ROW_LIMIT], len(resume), {}))
+    if file_watched is not None:
+        in_resume = {by(i).match.tmdb_id for i in resume if by(i).kind == "episode" and by(i).match}
+        sections.append(section("Serie da finire", unfinished_series(movies, films, file_watched, in_resume), {}))
+    if watched_when is not None:
+        sections.append(section("Saghe da finire", unfinished_sagas(movies, films, watched_when), {}))
     recent = sorted(films, key=lambda i: -_added(by(i)))
     sections.append(section("Aggiunti di recente", recent, {"sort": "added"}))
 

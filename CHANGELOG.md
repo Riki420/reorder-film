@@ -7,6 +7,25 @@ Le versioni seguono lo schema `MAGGIORE.MINORE.CORREZIONE`:
 
 Ogni versione ha il suo exe nella pagina **Releases** del repository GitHub.
 
+## 4.20.0 — 19 dicembre 2026
+
+### 🎬 Lettore più bello e più comodo
+- **Indicatore al centro** del video per ogni comando: pausa e riprendi, ±10 secondi (con il punto raggiunto), volume con la barretta, muto, velocità, sincronia dei sottotitoli. Compare un attimo e sfuma.
+- **Schermata di pausa**: dopo 4 secondi di pausa, su una sfumatura scura a sinistra, titolo, anno e generi, la trama e «Arrivato a 45:12 di 1:59:00 · finisce alle 22:47». Muovendo il mouse o premendo un tasto sparisce.
+- **A che ora finisce**: accanto alla durata, «finisce alle 22:47» (tiene conto della velocità). Un clic sulla durata mostra invece quanto manca.
+- **Velocità** 0,5× – 2× con il pulsante «1×» o con i tasti **−** e **+**.
+- **Barra del tempo**: passando il mouse mostra il minuto sotto il puntatore, e un clic porta proprio lì; si ingrossa al passaggio.
+- **Tasti nuovi**: **0–9** saltano a quel punto del film (5 = a metà), **Maiusc + ← →** un minuto indietro o avanti.
+- **Il volume scelto viene ricordato** per la volta dopo.
+- Aspetto: pulsante ▶ grande e tondo, barre con una leggera sfumatura, barra del tempo rossa sfumata.
+
+### 📺 Modalità TV
+- Spostandosi con le frecce, le **locandine e le righe scivolano** al loro posto invece di saltare; la locandina scelta si ingrandisce piano e la cornice oro compare in dissolvenza.
+- In modalità TV ci sono ora anche **Continua a guardare** e **Già visti**, come nella Home.
+
+### 🏠 Home
+- Nuove righe **Serie da finire** (le serie iniziate e non finite) e **Saghe da finire** (per ogni saga iniziata, il prossimo film da vedere in ordine di uscita), anche in modalità TV.
+
 ## 4.19.0 — 19 dicembre 2026
 
 ### ✨ Schermata di avvio

@@ -6,12 +6,14 @@ successivo e, se un file non si legge, propone il lettore esterno."""
 
 from __future__ import annotations
 
+import time
+
 from PySide6.QtCore import QEvent, QLocale, QObject, QPoint, QRect, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QAction, QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPen
 from PySide6.QtMultimedia import QAudioOutput, QMediaMetaData, QMediaPlayer
 from PySide6.QtMultimediaWidgets import QVideoWidget
-from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel, QMenu, QPushButton, QSlider, QVBoxLayout,
-                               QWidget)
+from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel, QMenu, QPushButton, QSlider, QStyle,
+                               QToolTip, QVBoxLayout, QWidget)
 
 from ..organizer import MovieFile, split_part
 from ..subtitles import SubtitleFile, SubtitleTrack, find_subtitles, read_srt
@@ -19,6 +21,7 @@ from . import theme
 from .frost import glass_menu
 from .helpers import film_key
 from .icons import set_icon, spaced
+from .player_osd import PauseInfo, PlayerOsd
 from .power import keep_awake
 
 SEEK_MS = 10_000          # ← → avanti e indietro
@@ -28,6 +31,19 @@ RESUME_MIN_MS = 60_000    # si riprende solo dopo almeno un minuto…
 WATCHED = 0.93            # …e prima della fine (oltre il 93% è «visto»)
 NEXT_COUNTDOWN = 10       # secondi prima dell'episodio successivo
 CREDITS_MS = 45_000       # negli ultimi 45 s di un episodio (i titoli di coda) parte già il conto alla rovescia
+LONG_SEEK_MS = 60_000     # Maiusc + ← →: un minuto
+PAUSE_SCREEN_MS = 4000    # dopo 4 secondi di pausa: titolo e trama sopra il video
+SPEEDS = (0.5, 0.75, 1.0, 1.25, 1.5, 2.0)
+
+
+def speed_label(rate: float) -> str:
+    return f"{rate:g}×".replace(".", ",")
+
+
+def ends_at(position: int, duration: int, rate: float = 1.0, now: float | None = None) -> str:
+    """A che ora finisce il film, se lo lasci andare da qui."""
+    left = max(0, duration - position) / 1000 / (rate or 1.0)
+    return time.strftime("%H:%M", time.localtime((now if now is not None else time.time()) + left))
 
 
 def fmt_time(ms: int) -> str:
@@ -134,10 +150,11 @@ class SubtitleOverlay(QWidget):
 class PlayerWindow(QWidget):
     progress_changed = Signal(object, int, int, bool)  # film, posizione, durata, visto
     external_requested = Signal(object)                # film: apri con il lettore esterno
+    volume_changed = Signal(int)                       # il volume scelto, da ricordare per la prossima volta
     closed = Signal()
 
     def __init__(self, movie: MovieFile, resume_ms: int = 0, playlist: list[MovieFile] | None = None,
-                 resume_of=None, parent: QWidget | None = None):
+                 resume_of=None, parent: QWidget | None = None, volume: int = 90):
         super().__init__(parent, Qt.WindowType.Window)
         self.setObjectName("playerWindow")
         self.setWindowTitle("Reorder Film · Lettore")
@@ -151,12 +168,14 @@ class PlayerWindow(QWidget):
 
         self.player = QMediaPlayer(self)
         self.audio = QAudioOutput(self)
-        self.audio.setVolume(0.9)
+        self.audio.setVolume(max(0, min(100, volume)) / 100)
         self.player.setAudioOutput(self.audio)
         self.video = QVideoWidget(self)
         self.video.setStyleSheet("background: #000;")
         self.player.setVideoOutput(self.video)
         self.overlay = SubtitleOverlay(self)
+        self.osd = PlayerOsd(self)                # indicatore al centro e schermata di pausa
+        self._remaining = False                   # clic sulla durata: mostra il tempo che manca
         self.ext_subs: list[SubtitleFile] = []   # .srt accanto al film
         self.ext_track: SubtitleTrack | None = None
         self.ext_index = -1                       # quale .srt è acceso (-1 = nessuno)
@@ -206,13 +225,22 @@ class PlayerWindow(QWidget):
         self.slider.sliderMoved.connect(self.player.setPosition)
         self.slider.sliderPressed.connect(lambda: self.player.setPosition(self.slider.value()))
         self.total_label = QLabel("0:00", objectName="playerTime")
+        self.total_label.setToolTip("Clic: durata o tempo che manca")
+        self.total_label.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.ends_label = QLabel("", objectName="playerEnds")
+        self.ends_label.setToolTip("A che ora finisce, se lo lasci andare")
+        self.ends_label.setMinimumWidth(QFontMetrics(self.ends_label.font()).horizontalAdvance("finisce alle 00:00") + 16)
         seek_row.addWidget(self.time_label)
         seek_row.addWidget(self.slider, 1)
         seek_row.addWidget(self.total_label)
+        seek_row.addWidget(self.ends_label)
+        self.slider.setMouseTracking(True)
         outer.addLayout(seek_row)
         buttons = QHBoxLayout()
         buttons.setSpacing(6)
         self.play_btn = self._icon_btn("play", "Pausa / riprendi (Spazio)", self.toggle_play, size=24)
+        self.play_btn.setObjectName("playerPlay")  # il pulsante grande, tondo e chiaro (icona scura)
+        set_icon(self.play_btn, "play", theme.BG, size=24)
         self.back10 = self._icon_btn("undo", "Indietro di 10 secondi (←)", lambda: self.seek(-SEEK_MS))
         self.fwd10 = self._icon_btn("right", "Avanti di 10 secondi (→)", lambda: self.seek(SEEK_MS))
         for b in (self.play_btn, self.back10, self.fwd10):
@@ -222,9 +250,9 @@ class PlayerWindow(QWidget):
         buttons.addWidget(self.mute_btn)
         self.volume = QSlider(Qt.Orientation.Horizontal, objectName="playerSlider")
         self.volume.setRange(0, 100)
-        self.volume.setValue(90)
+        self.volume.setValue(max(0, min(100, volume)))
         self.volume.setFixedWidth(110)
-        self.volume.valueChanged.connect(lambda v: self.audio.setVolume(v / 100))
+        self.volume.valueChanged.connect(lambda v: (self.audio.setVolume(v / 100), self.volume_changed.emit(v)))
         buttons.addWidget(self.volume)
         buttons.addStretch(1)
         self.audio_btn = QPushButton("Audio", objectName="playerText")
@@ -233,6 +261,9 @@ class PlayerWindow(QWidget):
         self.subs_btn = QPushButton("Sottotitoli", objectName="playerText")
         set_icon(self.subs_btn, "subtitles", theme.TEXT)
         self.subs_btn.clicked.connect(lambda: self._tracks_menu(self.subs_btn, audio=False))
+        self.speed_btn = QPushButton(speed_label(1.0), objectName="playerText")
+        self.speed_btn.setToolTip("Velocità ( − e + )")
+        self.speed_btn.clicked.connect(self._speed_menu)
         self.next_btn = QPushButton("Prossimo episodio", objectName="playerText")
         set_icon(self.next_btn, "right", theme.TEXT)
         self.next_btn.setToolTip("Episodio successivo (N)")
@@ -242,7 +273,7 @@ class PlayerWindow(QWidget):
         self.ext_btn.setToolTip("Apri questo file con il lettore di Windows (per esempio VLC)")
         self.ext_btn.clicked.connect(self._external)
         self.full_btn = self._icon_btn("tv", "Schermo intero (F)", self.toggle_fullscreen)
-        for b in (self.audio_btn, self.subs_btn, self.next_btn, self.ext_btn, self.full_btn):
+        for b in (self.audio_btn, self.subs_btn, self.speed_btn, self.next_btn, self.ext_btn, self.full_btn):
             b.setCursor(Qt.CursorShape.PointingHandCursor)
             buttons.addWidget(b)
         # niente fuoco da tastiera sui pulsanti: lo spazio resta «pausa»; con ↑ si sceglie il
@@ -266,6 +297,7 @@ class PlayerWindow(QWidget):
         self._save_timer = QTimer(self, interval=SAVE_MS, timeout=self._save)
         self._banner_timer = QTimer(self, singleShot=True, timeout=self.banner.hide)
         self._next_timer = QTimer(self, interval=1000, timeout=self._tick_next)
+        self._pause_timer = QTimer(self, singleShot=True, interval=PAUSE_SCREEN_MS, timeout=self._show_pause)
         self.setMouseTracking(True)
         QApplication.instance().installEventFilter(self)
         self.load(movie, resume_ms)
@@ -320,20 +352,95 @@ class PlayerWindow(QWidget):
         self.load(nxt, self._resume_of(nxt))
 
     # ------------------------------------------------------------- comandi
+    def _flash(self, symbol: str, text: str = "", gauge: float | None = None) -> None:
+        self.osd.follow(self.video)
+        self.osd.flash(symbol, text, gauge)
+
     def toggle_play(self) -> None:
         if self.player.playbackState() == QMediaPlayer.PlaybackState.PlayingState:
             self.player.pause()
             self._save()
+            self._flash("❚❚", "Pausa")
         else:
             self.player.play()
+            self._flash("▶", fmt_time(self.player.position()))
 
     def seek(self, delta: int) -> None:
-        self.player.setPosition(max(0, min(self.player.duration() or 0, self.player.position() + delta)))
+        pos = max(0, min(self.player.duration() or 0, self.player.position() + delta))
+        self.player.setPosition(pos)
         self._show_controls()
+        step = f"{abs(delta) // 60_000} min" if abs(delta) >= 60_000 else f"{abs(delta) // 1000} s"
+        self._flash("«" if delta < 0 else "»", f"{'−' if delta < 0 else '+'}{step}   ·   {fmt_time(pos)}")
+
+    def jump_to(self, fraction: float) -> None:
+        """Tasti 0–9: a quel punto del film (5 = a metà)."""
+        duration = self.player.duration()
+        if duration:
+            self.player.setPosition(int(duration * max(0.0, min(0.99, fraction))))
+            self._flash("»", f"{int(fraction * 100)}%   ·   {fmt_time(self.player.position())}")
+
+    def change_volume(self, delta: int) -> None:
+        self.volume.setValue(self.volume.value() + delta)
+        self._flash("🔊" if self.volume.value() else "🔇", f"Volume {self.volume.value()}%", self.volume.value() / 100)
+
+    def set_speed(self, rate: float) -> None:
+        self.player.setPlaybackRate(rate)
+        spaced(self.speed_btn, speed_label(rate))
+        self._update_ends()
+        self._flash(speed_label(rate), "Velocità normale" if rate == 1.0 else "Velocità")
+
+    def step_speed(self, direction: int) -> None:
+        current = self.player.playbackRate() or 1.0
+        i = min(range(len(SPEEDS)), key=lambda n: abs(SPEEDS[n] - current))
+        self.set_speed(SPEEDS[max(0, min(len(SPEEDS) - 1, i + direction))])
+
+    def _speed_menu(self) -> None:
+        menu = glass_menu(QMenu(self))
+        for rate in SPEEDS:
+            act = QAction(speed_label(rate) + ("   normale" if rate == 1.0 else ""), menu, checkable=True,
+                          checked=abs(rate - (self.player.playbackRate() or 1.0)) < 0.01)
+            act.triggered.connect(lambda _c=False, r=rate: self.set_speed(r))
+            menu.addAction(act)
+        b = self.speed_btn
+        menu.exec(b.mapToGlobal(b.rect().topLeft()) - QPoint(0, menu.sizeHint().height()))
 
     def toggle_mute(self) -> None:
         self.audio.setMuted(not self.audio.isMuted())
         set_icon(self.mute_btn, "x" if self.audio.isMuted() else "audio", theme.TEXT)
+        self._flash("🔇" if self.audio.isMuted() else "🔊", "Muto" if self.audio.isMuted() else "Audio acceso")
+
+    # --------------------------------------------------- schermata di pausa
+    def pause_info(self) -> PauseInfo:
+        m = self.movie
+        kicker = "FILM"
+        if m.kind == "episode":
+            kicker = "SERIE TV" + (f"  ·  {m.episode.code}" if m.episode and m.episode.code else "")
+        meta = []
+        if m.display_year():
+            meta.append(str(m.display_year()))
+        genres = m.genres()
+        if genres:
+            meta.append(" · ".join(genres[:3]))
+        if m.kind == "episode" and m.episode_title:
+            meta.insert(0, m.episode_title)
+        pos, dur = self.player.position(), self.player.duration()
+        where = f"Arrivato a {fmt_time(pos)} di {fmt_time(dur)}" if dur else f"Arrivato a {fmt_time(pos)}"
+        if dur:
+            where += f"   ·   finisce alle {ends_at(pos, dur, self.player.playbackRate() or 1.0)}"
+        return PauseInfo(kicker, m.display_title(), "   ·   ".join(meta),
+                         (m.match.overview if m.match else "") or "", pos / dur if dur else 0.0, where)
+
+    def _show_pause(self) -> None:
+        if self.player.playbackState() == QMediaPlayer.PlaybackState.PausedState and not self._ended:
+            self.osd.follow(self.video)
+            self.osd.set_pause(self.pause_info())
+
+    def _hide_pause(self) -> None:
+        """Un movimento o un tasto: via la schermata di pausa (torna se resti fermo)."""
+        if self.osd.pause is not None:
+            self.osd.set_pause(None)
+        if self.player.playbackState() == QMediaPlayer.PlaybackState.PausedState:
+            self._pause_timer.start()
 
     def toggle_fullscreen(self) -> None:
         if self.isFullScreen():
@@ -425,7 +532,7 @@ class PlayerWindow(QWidget):
 
     def _offset_text(self) -> str:
         sec = self.sub_offset / 1000
-        if not self.sub_offset:
+        if not self.sub_offset:  # (testo per il menu e l'indicatore)
             return "in pari"
         return f"{'dopo' if sec > 0 else 'prima'} di {abs(sec):.1f} s".replace(".", ",")
 
@@ -435,7 +542,7 @@ class PlayerWindow(QWidget):
             return
         self.sub_offset += delta
         self._update_subtitle(self.player.position())
-        self._show_banner(f"Sottotitoli {self._offset_text()}", "", None, timeout=2500)
+        self._flash("💬", f"Sottotitoli {self._offset_text()}")
 
     def _update_subtitle(self, ms: int) -> None:
         if self.ext_track is not None:
@@ -447,6 +554,8 @@ class PlayerWindow(QWidget):
             self.slider.setValue(ms)
         self.time_label.setText(fmt_time(ms))
         self._update_subtitle(ms)
+        if self._remaining or not self.ends_label.text() or ms // 1000 % 15 == 0:
+            self._update_ends()
         self._maybe_credits(ms)
 
     def _maybe_credits(self, ms: int) -> None:
@@ -469,12 +578,27 @@ class PlayerWindow(QWidget):
 
     def _on_duration(self, ms: int) -> None:
         self.slider.setRange(0, ms)
-        self.total_label.setText(fmt_time(ms))
+        self._update_ends()
+
+    def _update_ends(self) -> None:
+        """La durata (o quanto manca) e a che ora finisce."""
+        pos, dur = self.player.position(), self.player.duration()
+        if not dur:
+            self.total_label.setText("0:00")
+            self.ends_label.setText("")
+            return
+        self.total_label.setText(f"−{fmt_time(dur - pos)}" if self._remaining else fmt_time(dur))
+        self.ends_label.setText(f"finisce alle {ends_at(pos, dur, self.player.playbackRate() or 1.0)}")
 
     def _on_state(self, state) -> None:
         playing = state == QMediaPlayer.PlaybackState.PlayingState
         keep_awake(playing)  # mentre il film va, lo schermo non si spegne
-        set_icon(self.play_btn, "pause" if playing else "play", theme.TEXT, size=24)
+        if playing:
+            self._pause_timer.stop()
+            self.osd.set_pause(None)
+        elif state == QMediaPlayer.PlaybackState.PausedState:
+            self._pause_timer.start()
+        set_icon(self.play_btn, "pause" if playing else "play", theme.BG, size=24)
 
     def _on_status(self, status) -> None:
         if status in (QMediaPlayer.MediaStatus.LoadedMedia, QMediaPlayer.MediaStatus.BufferedMedia) \
@@ -573,8 +697,28 @@ class PlayerWindow(QWidget):
             QTimer.singleShot(0, lambda: self.overlay.follow(self.video))
         if obj is self.video and event.type() == QEvent.Type.Resize and self.ext_track is not None:
             QTimer.singleShot(0, lambda: self.overlay.follow(self.video))
+        if (obj is self or obj is self.video) and event.type() in (QEvent.Type.Move, QEvent.Type.Resize) \
+                and self.osd.isVisible():
+            QTimer.singleShot(0, lambda: self.osd.follow(self.video))
+        if obj is self.slider and event.type() == QEvent.Type.MouseMove:
+            # il tempo sotto il mouse, sopra la barra
+            x = int(event.position().x())
+            value = QStyle.sliderValueFromPosition(self.slider.minimum(), self.slider.maximum(), x, self.slider.width())
+            QToolTip.showText(self.slider.mapToGlobal(QPoint(x - 20, -42)), fmt_time(value), self.slider)
+        if obj is self.slider and event.type() == QEvent.Type.MouseButtonPress \
+                and event.button() == Qt.MouseButton.LeftButton:
+            # un clic sulla barra porta proprio lì (non a scatti)
+            x = int(event.position().x())
+            value = QStyle.sliderValueFromPosition(self.slider.minimum(), self.slider.maximum(), x, self.slider.width())
+            self.slider.setValue(value)
+            self.player.setPosition(value)
+        if obj is self.total_label and event.type() == QEvent.Type.MouseButtonPress:
+            self._remaining = not self._remaining
+            self._update_ends()
+            return True
         if isinstance(obj, QWidget) and obj.window() is self and event.type() == QEvent.Type.MouseMove:
             self._show_controls()
+            self._hide_pause()
         if isinstance(obj, QWidget) and obj.window() is self and event.type() == QEvent.Type.MouseButtonDblClick \
                 and obj is not self.slider:
             self.toggle_fullscreen()
@@ -584,7 +728,7 @@ class PlayerWindow(QWidget):
     # ----------------------------------------------- pulsanti con le frecce
     def nav_buttons(self) -> list[QPushButton]:
         order = (self.back_btn, self.play_btn, self.back10, self.fwd10, self.mute_btn, self.audio_btn,
-                 self.subs_btn, self.next_btn, self.ext_btn, self.full_btn)
+                 self.subs_btn, self.speed_btn, self.next_btn, self.ext_btn, self.full_btn)
         return [b for b in order if not b.isHidden()]
 
     def _set_nav(self, index: int | None) -> None:
@@ -624,18 +768,26 @@ class PlayerWindow(QWidget):
 
     def keyPressEvent(self, event) -> None:  # noqa: N802
         key = event.key()
+        self._hide_pause()
         if self._nav_key(key):
             return
+        shift = bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier)
         if key in (Qt.Key.Key_Space, Qt.Key.Key_K, Qt.Key.Key_MediaPlay, Qt.Key.Key_MediaTogglePlayPause):
             self.toggle_play()
         elif key == Qt.Key.Key_Left:
-            self.seek(-SEEK_MS)
+            self.seek(-(LONG_SEEK_MS if shift else SEEK_MS))
         elif key == Qt.Key.Key_Right:
-            self.seek(SEEK_MS)
+            self.seek(LONG_SEEK_MS if shift else SEEK_MS)
         elif key == Qt.Key.Key_Up:
-            self.volume.setValue(self.volume.value() + 10)
+            self.change_volume(10)
         elif key == Qt.Key.Key_Down:
-            self.volume.setValue(self.volume.value() - 10)
+            self.change_volume(-10)
+        elif Qt.Key.Key_0 <= key <= Qt.Key.Key_9:
+            self.jump_to((key - Qt.Key.Key_0) / 10)
+        elif key in (Qt.Key.Key_Minus, Qt.Key.Key_BracketLeft):
+            self.step_speed(-1)
+        elif key in (Qt.Key.Key_Plus, Qt.Key.Key_BracketRight):
+            self.step_speed(1)
         elif key == Qt.Key.Key_M:
             self.toggle_mute()
         elif key in (Qt.Key.Key_F, Qt.Key.Key_F11):
@@ -658,7 +810,9 @@ class PlayerWindow(QWidget):
         self._save_timer.stop()
         self._next_timer.stop()
         self.player.stop()
+        self._pause_timer.stop()
         self.overlay.close()
+        self.osd.close()
         keep_awake(False)
         QApplication.instance().removeEventFilter(self)
         super().closeEvent(event)

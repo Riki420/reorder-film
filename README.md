@@ -149,7 +149,9 @@ Al centro dell'intestazione due schede separano le due anime dell'app (a destra 
   - **riprende da dove eri rimasto** (dopo almeno un minuto; il pulsante della scheda diventa «Riprendi da 50:00», e nel lettore «Ricomincia dall'inizio» riparte da zero);
   - sceglie da solo l'**audio italiano** se c'è, altrimenti i **sottotitoli italiani**; dai pulsanti **Audio** e **Sottotitoli** si cambia traccia (quelli dentro il file e quelli in file .srt, vedi sotto);
   - per le serie, già durante i **titoli di coda** (ultimi 45 secondi) compare «Prossimo episodio … tra 10 s»: allo zero salta i titoli e parte il successivo; «Guarda ora» o «Annulla», oppure **Prossimo episodio** in qualsiasi momento;
-  - i comandi spariscono quando il mouse è fermo; tasti: **Spazio** pausa, **← →** 10 secondi indietro/avanti, **M** muto, **F** schermo intero, **N** episodio successivo, **Esc** torna alla collezione;
+  - i comandi spariscono quando il mouse è fermo; tasti: **Spazio** pausa, **← →** 10 secondi indietro/avanti (**Maiusc + ← →** un minuto), **0–9** salta a quel punto del film (5 = a metà), **−** e **+** velocità, **M** muto, **F** schermo intero, **N** episodio successivo, **Esc** torna alla collezione;
+  - ogni comando mostra un **indicatore al centro** del video (pausa, ±10 s, volume, velocità…) che sfuma da solo; dopo 4 secondi di **pausa** compare una schermata con titolo, trama e «Arrivato a 45:12 di 1:59:00 · finisce alle 22:47»;
+  - accanto alla durata c'è **a che ora finisce** il film; un clic sulla durata mostra quanto manca. Il pulsante **1×** cambia la **velocità** (da 0,5× a 2×). Sulla barra del tempo il mouse mostra il minuto sotto il puntatore e un clic porta proprio lì. Il **volume** scelto resta per la volta dopo;
   - **↑** porta ai pulsanti in basso (evidenziati in oro): **← →** per sceglierne uno, **Invio** per premerlo, **↓** o **Esc** per tornare al video. Così audio, sottotitoli e prossimo episodio si scelgono anche senza mouse;
   - un film diviso in **CD1, CD2…** continua da solo con la parte successiva;
   - finché il film va, **lo schermo non si spegne** e il PC non va in sospensione;
@@ -306,6 +308,7 @@ Struttura del codice:
   - `window_detail.py`, `detail_widgets.py` e `detail_popup.py`: scheda a pop-up del titolo, sfondo di scena, saga e film simili;
   - `saga_page.py`: la pagina della saga (tutti i film, visti e mancanti);
   - `splash.py`: la schermata di avvio (logo, poi dissolvenza nella finestra);
+  - `player_osd.py`: le scritte del lettore sopra il video (indicatore al centro e schermata di pausa);
   - `icons.py`: le icone a linea dei pulsanti e dei menu;
   - `hero.py`: la vetrina in cima alla Home;
   - `frost.py` e `animated.py`: l'effetto vetro e le icone animate; il carattere dei titoli (Bebas Neue, SIL OFL) è in `assets/fonts`;

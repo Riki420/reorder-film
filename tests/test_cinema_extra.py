@@ -1123,7 +1123,7 @@ def test_sottotitoli_srt_nel_lettore(tmp_path):
     assert player.overlay.text == "Buongiorno"
     key = lambda k: player.keyPressEvent(QKeyEvent(QEvent.Type.KeyPress, k, Qt.KeyboardModifier.NoModifier))  # noqa: E731
     key(Qt.Key.Key_H)                                         # ritarda di mezzo secondo
-    assert player.sub_offset == 500 and "dopo di 0,5 s" in player.banner_text.text()
+    assert player.sub_offset == 500 and "dopo di 0,5 s" in player.osd.flash_text
     player._update_subtitle(4200)
     assert player.overlay.text == "Buongiorno"                # con il ritardo è ancora la prima battuta
     key(Qt.Key.Key_G)
@@ -1551,3 +1551,90 @@ def test_avvio_non_aspetta_senza_collezione(qt_app):
         qt_app.processEvents()
     assert splash.done                                          # un errore non blocca l'avvio
     window.deleteLater()
+
+
+# ------------------------------------------------ 4.20: scivolate in TV, saghe e serie da finire
+def test_tv_locandine_che_scivolano(window, qt_app):
+    import time
+    window.enter_tv()
+    tv = window.tv_view
+    tv.resize(1600, 900)
+    tv.grab()
+    tv.move(d_col=1)
+    tv.move(d_col=1)
+    assert tv._anim.isActive()
+    tv.grab()                                                    # a metà strada si disegna lo stesso
+    assert tv._hpos.get(tv.row, 0) < max(0, tv.cols[tv.row] - 1) or tv.cols[tv.row] <= 1
+    end = time.monotonic() + 1.5
+    while tv._anim.isActive() and time.monotonic() < end:
+        qt_app.processEvents()
+        tv._animate()
+    assert not tv._anim.isActive()
+    assert tv._hpos[tv.row] == float(max(0, tv.cols[tv.row] - 1))   # arrivata al suo posto
+    window.exit_tv()
+
+
+def test_saghe_e_serie_da_finire(tmp_path):
+    from reorder_film.gui.home import build_sections
+    make_files(tmp_path, ["Rocky (1976).mkv", "Rocky II (1979).mkv", "Rocky III (1982).mkv", "Alien (1979).mkv",
+                          "Dark S01E01.mkv", "Dark S01E02.mkv"])
+    movies = scan_folder(tmp_path)
+    by = {m.path.name: m for m in movies}
+    for n, (name, year) in enumerate([("Rocky", 1976), ("Rocky II", 1979), ("Rocky III", 1982)]):
+        m = by[f"{name} ({year}).mkv"]
+        m.match = match(10 + n, name, year, ["Dramma"])
+        m.match.collection_id = 1575
+    by["Alien (1979).mkv"].match = match(20, "Alien", 1979, ["Horror"])
+    ep1, ep2 = by["Dark S01E01.mkv"], by["Dark S01E02.mkv"]
+    rep = ep1
+    rep.series_rep, rep.series_group = True, [ep1, ep2]
+    for e in (ep1, ep2):
+        e.match = match(70, "Dark", 2017, ["Mistero"], media="tv") if "media" in match.__code__.co_varnames \
+            else match(70, "Dark", 2017, ["Mistero"])
+    watched = {id(by["Rocky (1976).mkv"]): 100.0, id(ep1): 200.0}
+    when = lambda m: watched.get(id(m))                       # noqa: E731
+    sections = build_sections(movies, watched_when=when, file_watched=when)
+    titles = {s.title: s for s in sections}
+    assert "Saghe da finire" in titles
+    assert movies[titles["Saghe da finire"].rows[0]] is by["Rocky II (1979).mkv"]   # il prossimo della saga
+    if any(m.kind == "episode" for m in movies):
+        assert movies[titles["Serie da finire"].rows[0]] is rep
+
+
+# ------------------------------------------------ 4.20: lettore più bello e più comodo
+def test_lettore_indicatore_velocita_e_fine(window, monkeypatch):
+    from PySide6.QtCore import QEvent, Qt
+    from PySide6.QtGui import QKeyEvent
+    from reorder_film.gui.player import PlayerWindow, ends_at, speed_label
+    assert speed_label(1.25) == "1,25×" and speed_label(1.0) == "1×"
+    assert ends_at(0, 3_600_000, 1.0, now=0) == ends_at(0, 1_800_000, 0.5, now=0)   # a metà velocità dura il doppio
+    film = next(m for m in window.model.movies if m.kind == "film")
+    volumes = []
+    player = PlayerWindow(film, 0, [film], volume=40)
+    player.volume_changed.connect(volumes.append)
+    assert player.volume.value() == 40                            # il volume ricordato
+    monkeypatch.setattr(player.player, "duration", lambda: 6_000_000)
+    monkeypatch.setattr(player.player, "position", lambda: 1_000_000)
+
+    def press(key, mod=Qt.KeyboardModifier.NoModifier):
+        player.keyPressEvent(QKeyEvent(QEvent.Type.KeyPress, key, mod))
+    player.change_volume(10)                                      # (↑ nel lettore porta ai pulsanti)
+    assert volumes == [50] and player.osd.flashing and "Volume 50%" in player.osd.flash_text
+    press(Qt.Key.Key_Plus)
+    assert player.player.playbackRate() == 1.25 and "1,25" in player.speed_btn.text()
+    press(Qt.Key.Key_Minus)
+    press(Qt.Key.Key_Minus)
+    assert player.player.playbackRate() == 0.75
+    press(Qt.Key.Key_Right, Qt.KeyboardModifier.ShiftModifier)
+    assert "+1 min" in player.osd.flash_text
+    player._update_ends()
+    assert player.ends_label.text().startswith("finisce alle ")
+    player._remaining = True
+    player._update_ends()
+    assert player.total_label.text().startswith("−")             # quanto manca
+    info = player.pause_info()
+    assert info.title == film.display_title() and "finisce alle" in info.where and 0 < info.position < 1
+    player.osd.set_pause(info)
+    player.osd.resize(1280, 720)
+    player.osd.grab()                                             # la schermata di pausa si disegna
+    player.close()

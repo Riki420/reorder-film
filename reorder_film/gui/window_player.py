@@ -132,7 +132,9 @@ class PlayerMixin:
         if self._player is not None:
             self._player.close()
         playlist = episode_playlist(movie, self.model.movies)
-        player = PlayerWindow(movie, self._resume_for(movie), playlist, resume_of=self._resume_for)
+        player = PlayerWindow(movie, self._resume_for(movie), playlist, resume_of=self._resume_for,
+                              volume=int(self.settings.extra.get("volume_lettore", 90)))
+        player.volume_changed.connect(lambda v: self.settings.extra.__setitem__("volume_lettore", int(v)))
         player.setWindowIcon(self.windowIcon())
         player.progress_changed.connect(self._save_progress)
         player.external_requested.connect(self._play_external)
@@ -144,6 +146,10 @@ class PlayerMixin:
 
     def _on_player_closed(self) -> None:
         self._player = None
+        try:
+            self.settings.save()  # il volume scelto vale anche la prossima volta
+        except OSError:
+            pass
         self._home_dirty = True
         if self._in_home():
             self._refresh_home()

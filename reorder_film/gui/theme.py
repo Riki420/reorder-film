@@ -251,9 +251,14 @@ QLabel#toast {{
     background: transparent; color: {TEXT}; border: 1px solid rgba(255, 255, 255, 34); border-radius: 10px;
     padding: 12px 16px; font-size: 13px;
 }}
-QFrame#playerTop, QFrame#playerBar {{ background: #0b0b10; }}
-QFrame#playerTop {{ border-bottom: 1px solid #1c1c26; }}
-QFrame#playerBar {{ border-top: 1px solid #1c1c26; }}
+QFrame#playerTop {{ background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #121219, stop:1 #08080c);
+    border-bottom: 1px solid #1c1c26; }}
+QFrame#playerBar {{ background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #08080c, stop:1 #121219);
+    border-top: 1px solid #1c1c26; }}
+QLabel#playerEnds {{ color: {GOLD}; font-size: 12px; padding-left: 6px; }}
+QPushButton#playerPlay {{ background: #f3efe6; border: none; border-radius: 22px; padding: 10px; margin-right: 4px; }}
+QPushButton#playerPlay:hover {{ background: #ffffff; }}
+QPushButton#playerPlay[navFocus="true"] {{ border: 3px solid {GOLD}; }}
 QFrame#playerBanner {{ background: #16161e; border-top: 1px solid {BTN_BORDER}; }}
 QLabel#playerTime {{ color: {MUTED}; font-size: 12px; min-width: 52px; }}
 QPushButton#playerIcon {{ background: transparent; border: none; border-radius: 8px; padding: 8px; }}
@@ -261,8 +266,10 @@ QPushButton#playerIcon:hover {{ background: rgba(255, 255, 255, 14); }}
 QPushButton#playerText {{ background: transparent; border: none; border-radius: 8px; padding: 8px 12px;
     font-weight: 500; }}
 QPushButton#playerText:hover {{ background: rgba(255, 255, 255, 14); }}
-QSlider#playerSlider::groove:horizontal {{ height: 4px; background: #2d2d3a; border-radius: 2px; }}
-QSlider#playerSlider::sub-page:horizontal {{ background: {RED}; border-radius: 2px; }}
+QSlider#playerSlider::groove:horizontal {{ height: 5px; background: #2d2d3a; border-radius: 2px; }}
+QSlider#playerSlider::groove:horizontal:hover {{ height: 8px; border-radius: 4px; }}
+QSlider#playerSlider::sub-page:horizontal {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #b3122a, stop:1 {RED});
+    border-radius: 2px; }}
 QSlider#playerSlider::handle:horizontal {{ background: #ffffff; width: 14px; height: 14px; margin: -5px 0;
     border-radius: 7px; }}
 QPushButton#playerIcon[navFocus="true"], QPushButton#playerText[navFocus="true"] {{
