@@ -105,10 +105,10 @@ class FakeTMDb:
         self.films = {_norm(k): v for k, v in films.items()}
         self.queries: list[str] = []
 
-    def best_match(self, title: str, year: int | None):
+    def best_match(self, title: str, year: int | None, hint: str | None = None):
         self.queries.append(title)
         return self.films.get(_norm(title))
 
-    def cached_match(self, title: str, year: int | None):
+    def cached_match(self, title: str, year: int | None, hint: str | None = None):
         found = self.films.get(_norm(title))
         return (found is not None), found

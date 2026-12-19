@@ -14,7 +14,7 @@ from PySide6.QtGui import QImage
 from .. import organizer
 from ..library import Library
 from ..organizer import OFFLINE_STATUS, MovieFile
-from ..parser import deleet_variants, title_has_part
+from ..parser import deleet_variants, folder_hint, title_fallbacks, title_has_part
 from ..videoinfo import VideoInfo, read_video_info
 from ..tmdb import InvalidKeyError, OfflineError, TMDbClient
 
@@ -70,24 +70,29 @@ def lookup_movie(client: TMDbClient, movie: MovieFile, offline: bool = False):
             found, match = True, client.best_match(p.title_with_part, p.year)
         if found and match and (title_has_part(match.title, p.part) or title_has_part(match.original_title, p.part)):
             return (True, match) if offline else match
-    # Ultimi tentativi: lettere camuffate ("G4rf1eld") e il titolo scritto a mano
-    # dall'utente (così, per esempio, si scopre l'anno che nel nome del file manca)
+    # Ultimi tentativi: lettere camuffate ("G4rf1eld"), il titolo letto in altri modi
+    # (senza numero d'ordine o parole in testa, le metà intorno a « - »…) e il titolo
+    # scritto a mano dall'utente (così si scopre anche l'anno che nel nome manca)
+    hint = folder_hint(movie.path)
     fallbacks = [(alt, p.year) for alt in deleet_variants(p.title)]
+    fallbacks += [(alt, p.year) for alt in title_fallbacks(p.title)]
     if movie.manual_title and movie.manual_title.strip().lower() != p.title.lower():
         fallbacks.append((movie.manual_title.strip(), movie.manual_year))
+    # la cartella conta subito per i file numerati di una raccolta («dragonball movies\05 …»)
+    first_hint = hint if p.indexed else None
     if offline:
-        found, match = client.cached_match(p.title, p.year)
+        found, match = client.cached_match(p.title, p.year, hint=first_hint)
         if match is None:
             for title, year in fallbacks:
-                alt_found, alt_match = client.cached_match(title, year)
+                alt_found, alt_match = client.cached_match(title, year, hint=hint)
                 if alt_match:
                     return alt_found, alt_match
         return found, match
-    match = client.best_match(p.title, p.year)
+    match = client.best_match(p.title, p.year, hint=first_hint)
     for title, year in fallbacks:
         if match is not None:
             break
-        match = client.best_match(title, year)
+        match = client.best_match(title, year, hint=hint)
     return match
 
 

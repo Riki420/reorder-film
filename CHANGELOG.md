@@ -7,6 +7,16 @@ Le versioni seguono lo schema `MAGGIORE.MINORE.CORREZIONE`:
 
 Ogni versione ha il suo exe nella pagina **Releases** del repository GitHub.
 
+## 4.21.0 — 19 dicembre 2026
+
+### 🔎 Più film riconosciuti dai nomi difficili
+- **Numeri d'ordine** in testa: «01_Poltergeist…», «03_L.Armata.Delle.Tenebre», «04 La vendetta divina» (i titoli che cominciano davvero con un numero, come «21 Jump Street» o «300», restano come sono).
+- **Parentesi e parole in testa**: «(DivX-ITA) Tel chi el telun», «( Horror) Saw IV», «mm The Shining», «thecollector@THE SHINING».
+- **La cartella aiuta**: i file numerati dentro «dragonball movies» diventano i film di Dragon Ball Z giusti, anche quando lo stesso titolo («Il più forte del mondo») esiste per altri film.
+- Se il titolo non si trova, si provano anche le due metà intorno a « - » («Tel chi el telun - Aldo, Giovanni e Giacomo») e il nome senza doppie («Lillo e Stitch 2» → *Lilo & Stitch 2*).
+- «Film (2).mkv», la copia fatta da Windows, non diventa più «Film 2».
+- Prova sui file veri: 16 su 17 riconosciuti; quello rimasto resta «da verificare» invece di finire su un film sbagliato.
+
 ## 4.20.1 — 19 dicembre 2026
 
 ### Correzioni

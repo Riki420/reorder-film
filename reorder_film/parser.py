@@ -45,6 +45,7 @@ LEADING_JUNK = re.compile(
     r"^\s*(?:"
     r"\[[^\]]*\]"                                  # [qualunque cosa]
     r"|\{[^}]*\}"
+    r"|\((?!\s*\d+\s*\))[^)]*\)"                    # (DivX-ITA), ( Horror) — ma non «(500) giorni insieme»
     r"|(?:www\.)?[a-z0-9\-]+\.(?:com|org|net|info|me|tv|to|it|cc|ws|biz|xyz|link|club|io|co|ch|eu|la|lt|ru|site|online)\b"
     r")\s*[-_.:]*\s*",
     re.IGNORECASE,
@@ -138,6 +139,9 @@ class ParsedName:
     # Per "Parte/Part/Pt N": il titolo con la parte inclusa. Se TMDb conosce un film con
     # quel titolo, è un film a sé e non un pezzo di file (vedi resolve_part).
     title_with_part: str | None = None
+    # Il nome cominciava con un numero d'ordine ("01_Poltergeist…", "04 La vendetta divina"):
+    # il file fa parte di una raccolta, e la cartella aiuta a capire quale
+    indexed: bool = False
 
     @property
     def ambiguous_part(self) -> bool:
@@ -215,6 +219,8 @@ def parse_filename(stem: str) -> ParsedName:
 
 
 def _parse(raw: str, part: int | None) -> ParsedName:
+    # «Film (2).mkv»: la copia fatta da Windows, non un secondo film
+    raw = re.sub(r"\s+\(\d\)\s*$", "", raw)
     stem = raw
 
     # Tag iniziali tipo "[www.sito.com] - " o "sito.org - "
@@ -257,11 +263,71 @@ def _parse(raw: str, part: int | None) -> ParsedName:
         # Fallback: niente di riconoscibile, usiamo il nome normalizzato
         title = _tidy_title(_normalize_separators(stem))
 
-    return ParsedName(title=title, year=year, part=part)
+    # Numero d'ordine in testa: "01 La casa", "02_Che pasticcio…" (con lo zero davanti:
+    # «21 Jump Street» o «300» restano come sono)
+    indexed = False
+    numbered = re.match(r"^0\d\s+(?=\S)", title)
+    if numbered and len(title) > numbered.end() + 1:
+        title = title[numbered.end():]
+        indexed = True
+
+    return ParsedName(title=title, year=year, part=part, indexed=indexed)
+
+
+def title_fallbacks(title: str) -> list[str]:
+    """Altri modi di leggere un titolo che TMDb non trova, dal più probabile:
+    senza il numero d'ordine, senza la prima parola («mm The Shining», «Horror Saw IV»),
+    le due metà intorno a « - » e senza le doppie («Lillo e Stitch» → «Lilo e Stitch»)."""
+    out: list[str] = []
+
+    def add(text: str) -> None:
+        text = re.sub(r"\s+", " ", text).strip(" -,.")
+        if len(text) >= 3 and text.lower() != title.lower() and text.lower() not in (o.lower() for o in out):
+            out.append(text)
+
+    base = re.sub(r"^\d{1,3}\s+(?=[^\d\s])", "", title)
+    add(base)
+    if "@" in base:  # «thecollector@THE SHINING»: il nome di chi l'ha caricato, poi il titolo
+        add(base.rsplit("@", 1)[1])
+    if " - " in base:
+        left, right = base.split(" - ", 1)
+        add(left)
+        add(right)
+    words = base.split()
+    first = words[0].lower() if words else ""
+    # la prima parola si toglie solo se ha l'aria di un'aggiunta: corta («mm»), con cifre
+    # o un genere («Horror Saw IV»); «Vendetta del mostro…» resta com'è
+    droppable = len(first) <= 3 or any(ch.isdigit() for ch in first) or first in GENERIC_FOLDERS \
+        or first in JUNK_WORDS
+    if droppable and (len(words) >= 3 or (len(words) == 2 and len(words[1]) >= 4)):
+        add(" ".join(words[1:]))
+    add(re.sub(r"([a-zà-ù])\1", r"\1", base, flags=re.IGNORECASE))
+    return out
+
+
+_HINT_WORDS = {"movies", "movie", "film", "films", "collection", "collezione", "trilogia", "trilogy", "saga",
+               "completa", "complete", "serie", "cartoni", "the", "i", "gli", "le", "il", "la", "lo", "e", "di"}
+
+
+def folder_hint(path) -> str | None:
+    """Il nome della cartella che contiene il file, se dice qualcosa sul film («dragonball
+    movies» → «dragonball», «Poltergeist (trilogia)» → «poltergeist»); None per le
+    cartelle generiche (generi, «Film», «Da verificare»…)."""
+    try:
+        name = path.parent.name
+    except AttributeError:
+        return None
+    clean = _normalize_separators(re.sub(r"[(\[{].*?[)\]}]", " ", name)).lower()
+    if not clean or clean.strip() in GENERIC_FOLDERS:
+        return None
+    words = [w for w in re.split(r"[\s\-]+", clean) if w and w not in _HINT_WORDS and not re.fullmatch(r"[\d\-]+", w)]
+    hint = "".join(words)
+    return hint if len(hint) >= 4 else None
 
 
 def _is_junk_phrase(text: str) -> bool:
-    words = _normalize_separators(text).lower().split()
+    words = re.split(r"[\s\-]+", _normalize_separators(text).lower())
+    words = [w for w in words if w]
     return bool(words) and any(w in JUNK_WORDS or RESOLUTION_RE.fullmatch(w) for w in words)
 
 

@@ -1662,3 +1662,38 @@ def test_chiusura_del_lettore_in_pausa(window):
     player.osd.flash("❚❚", "Pausa")
     player.close()
     assert not player.osd.isVisible() and not player.osd._tick.isActive() and player.osd.pause is None
+
+
+# ------------------------------------------------ 4.21: nomi difficili
+def test_nomi_con_numeri_e_parole_in_testa():
+    from reorder_film.parser import parse_filename, title_fallbacks
+    p = parse_filename("01_Poltergeist Demoniache presenze 1982 mp4 476737")
+    assert (p.title, p.year, p.indexed) == ("Poltergeist Demoniache presenze", 1982, True)
+    assert parse_filename("( Horror) Saw IV 2008 ( B. Russell - S. Patterson) DVX ITA").title == "Saw IV"
+    assert parse_filename("(DivX-ITA) Tel chi el telun - Aldo, Giovanni e Giacomo").title.startswith("Tel chi el telun")
+    assert parse_filename("@imiglioricartoni -Dumbo - L'Elefante Volante (2)").title == "Dumbo - L'Elefante Volante"
+    assert parse_filename("21 Jump Street (2012)").title == "21 Jump Street"           # i titoli con numeri restano
+    assert parse_filename("300 (2006)").title == "300"
+    assert "500" in parse_filename("(500) giorni insieme (2009)").title
+    assert "The Shining" in title_fallbacks("mm The Shining")
+    assert "SHINING" in " ".join(title_fallbacks("thecollector@THE SHINING"))
+    assert "Tel chi el telun" in title_fallbacks("Tel chi el telun - Aldo, Giovanni e Giacomo")
+    assert "Lilo e Stitch 2" in title_fallbacks("Lillo e Stitch 2")
+    assert "del Mostro della Palude" not in title_fallbacks("Vendetta del Mostro della Palude")  # niente tagli a caso
+
+
+def test_la_cartella_sceglie_fra_titoli_uguali(monkeypatch, tmp_path):
+    from pathlib import Path
+    from reorder_film.parser import folder_hint
+    from reorder_film.tmdb import MovieMatch, TMDbClient
+    assert folder_hint(Path("D:/Film/Cartoni/dragonball movies/05.mkv")) == "dragonball"
+    assert folder_hint(Path("D:/Film/Horror/x.avi")) is None                           # cartella generica
+    c = TMDbClient("chiave-finta")
+    films = [MovieMatch(1, "Il più forte del mondo", "Il più forte del mondo", 2016, None, [], None, "", 6.0),
+             MovieMatch(2, "Dragon Ball Z - Il più forte del mondo", "ドラゴンボールZ", 1990, None, [], None, "", 6.7)]
+    monkeypatch.setattr(c, "search", lambda title, year=None: list(films))
+    assert c.best_match("Il più forte del mondo", None).tmdb_id == 1
+    assert c.best_match("Il più forte del mondo", None, hint="dragonball").tmdb_id == 2
+    films2 = [MovieMatch(3, "Dragon Ball Z - La vendetta divina", "x", 1989, None, [], None, "", 6.0)]
+    monkeypatch.setattr(c, "search", lambda title, year=None: list(films2))
+    assert c.best_match("La vendetta divina", None).tmdb_id == 3                      # il titolo è contenuto

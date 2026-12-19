@@ -526,9 +526,10 @@ class TMDbClient:
         key = f"{_norm(title)}|{year or ''}"
         return f"tv|{key}" if media == "tv" else key
 
-    def cached_match(self, title: str, year: int | None, media: str = "movie") -> tuple[bool, MovieMatch | None]:
+    def cached_match(self, title: str, year: int | None, media: str = "movie",
+                     hint: str | None = None) -> tuple[bool, MovieMatch | None]:
         """Solo dalla cache su disco, senza internet: (trovato in cache, film)."""
-        key = self._key(title, year, media)
+        key = self._key(title, year, media) + (f"|in:{hint}" if hint else "")
         with self._cache_lock:
             entry = self._cache.get(key)
             if entry is None or time.time() - entry["t"] >= CACHE_MAX_AGE:
@@ -552,8 +553,12 @@ class TMDbClient:
             if entry is not None and new_key not in self._cache:
                 self._cache[new_key] = dict(entry)
 
-    def best_match(self, title: str, year: int | None, media: str = "movie") -> MovieMatch | None:
-        key = self._key(title, year, media)
+    def best_match(self, title: str, year: int | None, media: str = "movie",
+                   hint: str | None = None) -> MovieMatch | None:
+        """Il titolo più probabile. `hint` (il nome della cartella, senza spazi) premia i
+        risultati che lo contengono: «dragonball» sceglie «Dragon Ball Z - Il più forte del
+        mondo» fra i tanti «Il più forte del mondo»."""
+        key = self._key(title, year, media) + (f"|in:{hint}" if hint else "")
         with self._cache_lock:
             entry = self._cache.get(key)
             if entry is not None and time.time() - entry["t"] < CACHE_MAX_AGE:
@@ -564,14 +569,14 @@ class TMDbClient:
                 match.fetched = entry["t"]
                 return match
 
-        result = self._find(title, year, self.search_tv if media == "tv" else self.search)
+        result = self._find(title, year, self.search_tv if media == "tv" else self.search, hint)
         if result:
             result.fetched = time.time()
         with self._cache_lock:
             self._cache[key] = {"t": time.time(), "v": result.to_dict() if result else None}
         return result
 
-    def _find(self, title: str, year: int | None, search=None) -> MovieMatch | None:
+    def _find(self, title: str, year: int | None, search=None, hint: str | None = None) -> MovieMatch | None:
         search = search or self.search
         candidates: list[MovieMatch] = []
         if year:
@@ -590,16 +595,31 @@ class TMDbClient:
         if not candidates:
             return None
 
-        def score(m: MovieMatch) -> float:
+        query = _norm(title)
+
+        def likeness(m: MovieMatch) -> float:
             sim = max(_similarity(title, m.title), _similarity(title, m.original_title))
-            s = sim * 3
+            # «La vendetta divina» dentro «Dragon Ball Z - La vendetta divina»: è lui
+            if len(query) >= 10 and (query in _norm(m.title) or query in _norm(m.original_title)):
+                sim = max(sim, 0.75)
+            return sim
+
+        def in_folder(m: MovieMatch) -> bool:
+            return bool(hint) and any(hint in _norm(t).replace(" ", "") for t in (m.title, m.original_title))
+
+        def score(m: MovieMatch) -> float:
+            s = likeness(m) * 3
             if year and m.year:
                 s += 1.5 if m.year == year else (0.8 if abs(m.year - year) == 1 else -1)
+            if in_folder(m):
+                s += 1.5
             return s
 
         ranked = sorted(candidates[:10], key=score, reverse=True)
         best = ranked[0]
-        sim = max(_similarity(title, best.title), _similarity(title, best.original_title))
+        sim = likeness(best)
+        if in_folder(best):
+            sim = max(sim, 0.6)
         # Se non c'è anno e la somiglianza è bassa, meglio "da verificare" che sbagliare
         if sim < 0.45 and not (year and best.year == year):
             return None
