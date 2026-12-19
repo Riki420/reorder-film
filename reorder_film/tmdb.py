@@ -92,6 +92,22 @@ def _similarity(a: str, b: str) -> float:
     return SequenceMatcher(None, _norm(a), _norm(b)).ratio()
 
 
+def title_likeness(query: str, match) -> float:
+    """Quanto il titolo trovato somiglia a quello cercato (0–1), contando anche i titoli
+    che lo contengono («La vendetta divina» → «Dragon Ball Z - La vendetta divina»)."""
+    q = _norm(query)
+    best = 0.0
+    for t in (match.title, match.original_title):
+        if not t:
+            continue
+        nt = _norm(t)
+        sim = SequenceMatcher(None, q, nt).ratio()
+        if len(q) >= 6 and (q in nt or nt.startswith(q + " ")):
+            sim = max(sim, 0.75)
+        best = max(best, sim)
+    return best
+
+
 # Generi delle serie: TMDb ne lascia alcuni in inglese
 TV_GENRE_NAMES = {
     "Action & Adventure": "Azione e avventura", "Sci-Fi & Fantasy": "Fantascienza e fantasy",
@@ -604,6 +620,9 @@ class TMDbClient:
             # «La vendetta divina» dentro «Dragon Ball Z - La vendetta divina»: è lui
             if len(query) >= 10 and (query in _norm(m.title) or query in _norm(m.original_title)):
                 sim = max(sim, 0.75)
+            # «Greystoke» → «Greystoke - La leggenda di Tarzan…»: il titolo comincia così
+            elif len(query) >= 6 and any(_norm(t).startswith(query + " ") for t in (m.title, m.original_title)):
+                sim = max(sim, 0.7)
             return sim
 
         def in_folder(m: MovieMatch) -> bool:

@@ -14,8 +14,8 @@ from typing import Callable, Iterable
 
 from .config import app_data_dir, undo_dir
 from .parser import (
-    SIDECAR_EXTENSIONS, VIDEO_EXTENSIONS, EpisodeInfo, ParsedName, is_extra, is_tv_episode, parse_episode,
-    parse_filename, parse_path,
+    SHORTS_SERIES, SIDECAR_EXTENSIONS, VIDEO_EXTENSIONS, EpisodeInfo, ParsedName, is_extra, is_tv_episode,
+    parse_episode, parse_filename, parse_path, parse_short,
     safe_filename, title_has_part,
 )
 from .tmdb import MovieMatch
@@ -67,6 +67,9 @@ class MovieFile:
     added: float = 0.0
     mtime: float = 0.0
     video: VideoInfo | None = None
+    # Un corto di una raccolta riconosciuta dal nome (Looney Tunes): niente TMDb, resta dov'è
+    local: bool = False
+    short_date: tuple | None = None   # (anno, mese, giorno) di uscita
     # calcolati dal piano
     target: Path | None = None
 
@@ -97,6 +100,8 @@ class MovieFile:
         """Genere principale: decide la cartella sull'hard disk."""
         if self.manual_genre:
             return self.manual_genre
+        if self.local and not self.match:
+            return "Animazione"
         return self.match.genre if self.match else None
 
     def genres(self) -> list[str]:
@@ -104,7 +109,7 @@ class MovieFile:
 
         Il file sta solo nella cartella del principale: niente doppioni sul disco.
         """
-        found = list(self.match.genres) if self.match else []
+        found = list(self.match.genres) if self.match else (["Animazione"] if self.local else [])
         if self.manual_genre:
             found = [self.manual_genre] + [g for g in found if g != self.manual_genre]
         return found[:2]
@@ -115,8 +120,8 @@ class MovieFile:
 
     @property
     def identified(self) -> bool:
-        """Sappiamo cos'è: riconosciuto da TMDb o indicato a mano."""
-        return self.match is not None or bool(self.manual_title)
+        """Sappiamo cos'è: riconosciuto da TMDb, indicato a mano o un corto riconosciuto dal nome."""
+        return self.match is not None or bool(self.manual_title) or self.local
 
     @property
     def needs_review(self) -> bool:
@@ -184,8 +189,16 @@ def scan_folder(root: Path, recursive: bool = True, should_stop: Callable[[], bo
             path = directory / fname
             if _is_sample(path):
                 continue
-            info = parse_episode(path, root)
-            if info is not None:
+            short = parse_short(path.stem)
+            info = None if short else parse_episode(path, root)
+            if short is not None:
+                # corto Looney Tunes / Merrie Melodies: una «serie» locale, un anno per stagione
+                movie = MovieFile(path=path, parsed=ParsedName(title=SHORTS_SERIES, year=None, part=None),
+                                  kind="episode", episode=EpisodeInfo(SHORTS_SERIES, None, short.year, [0]),
+                                  local=True, status="Cortometraggio",
+                                  short_date=(short.year, short.month, short.day))
+                movie.episode_title = f"{short.title}" + (f"  ({short.label})" if short.label else "")
+            elif info is not None:
                 if episodes is not None:
                     episodes.append(path)
                 movie = MovieFile(path=path, parsed=ParsedName(title=info.series, year=info.year, part=None),
@@ -225,7 +238,20 @@ def scan_folder(root: Path, recursive: bool = True, should_stop: Callable[[], bo
                 orphans.append(directory / fname)  # nessun video con lo stesso nome qui
     movies.sort(key=lambda m: m.path.name.lower())
     restore_manual(movies)
+    number_shorts(movies)
     return movies
+
+
+def number_shorts(movies: list[MovieFile]) -> None:
+    """I corti di ogni anno, in ordine di uscita, diventano gli «episodi» 1, 2, 3…"""
+    by_year: dict[int, list[MovieFile]] = {}
+    for m in movies:
+        if m.local and m.short_date and m.episode:
+            by_year.setdefault(m.short_date[0], []).append(m)
+    for shorts in by_year.values():
+        shorts.sort(key=lambda m: (m.short_date, (m.episode_title or "").lower()))
+        for n, m in enumerate(shorts, 1):
+            m.episode.episodes = [n]
 
 
 # ------------------------------------------------------------ Scelte manuali
@@ -441,7 +467,7 @@ _GENERIC_EPISODE_TITLE = re.compile(r"^(?:episodio|episode|puntata)\s*\d+$", re.
 
 
 def season_folder_name(season: int) -> str:
-    return "Speciali" if season == 0 else f"Stagione {season:02d}"
+    return "Speciali" if season == 0 else (str(season) if season >= 1900 else f"Stagione {season:02d}")
 
 
 def episode_base_name(movie: MovieFile) -> str | None:
@@ -508,6 +534,8 @@ def plan(
         movie.target = None
         if not movie.selected or (movie.status == OFFLINE_STATUS and not movie.is_manual):
             continue
+        if movie.local:
+            continue  # i corti riconosciuti dal nome (Looney Tunes) restano dove sono, con il loro nome
         if movie.kind == "episode" or is_tv_episode(movie.path, root):
             planned = _plan_episode(movie, root, rename, organize)
             if planned is None:

@@ -38,6 +38,7 @@ JUNK_WORDS = {
     "rip", "mux", "upscale", "upscaled", "dl", "fullhd",
     # estensioni finite dentro il nome («Film.mkv.mp4»), programmi di conversione
     "mkv", "mp4", "avi", "m4v", "converter",
+    "despecialized", "integrale", "redux", "completo",
     # streaming
     "streaming", "stream", "streamingita", "gratis",
 }
@@ -176,7 +177,7 @@ def _normalize_separators(text: str) -> str:
 
 # Parole tecniche che a volte stanno PRIMA del titolo («DivX ITA - Full metal jacket»)
 LEADING_TECH = {"divx", "xvid", "ita", "italian", "dvdrip", "bdrip", "brrip", "webrip", "hdtv", "x264", "h264",
-                "ac3", "dvd", "film", "video", "download", "down", "load"}
+                "ac3", "dvd", "film", "video", "download", "down", "load", "watch"}
 
 
 def _cut_at_junk(words: list[str]) -> list[str]:
@@ -219,8 +220,16 @@ def _tidy_title(title: str) -> str:
     return title
 
 
+ORDINAL_PART_RE = re.compile(r"[\s._\-(\[]*\b([1-9])\s*[ª°º]\s*parte\b[\s._\-)\]]*", re.IGNORECASE)
+
+
 def parse_filename(stem: str) -> ParsedName:
     """Analizza il nome (senza estensione) e ricava titolo, anno e parte."""
+    # «Io sto con gli ippopotami (1ª Parte)»: una metà del film
+    ordinal = ORDINAL_PART_RE.search(stem)
+    if ordinal and not PART_RE.search(stem):
+        parsed = _parse(stem[: ordinal.start()] + " " + stem[ordinal.end():], int(ordinal.group(1)))
+        return parsed
     m = PART_RE.search(stem)
     if not m:
         return _parse(stem, None)
@@ -267,6 +276,13 @@ def _parse(raw: str, part: int | None) -> ParsedName:
     cleaned = re.sub(r"(?:^|(?<=[\s._\-]))@[A-Za-z][A-Za-z0-9]*", " ", cleaned)
     cleaned = re.sub(r"^[\s._\-]*(?:film[\s._]+)?down[\s._]*load(?:[\s._]+film)?\b", " ", cleaned, flags=re.IGNORECASE)
     cleaned = re.sub(r"^[\s._\-]*parte[\s._\-]*\d[\s._\-]*", " ", cleaned, flags=re.IGNORECASE)
+    # «Lilo amp Stitch», «Tom_amp_Jerry»: la «&» scritta come nelle pagine web
+    cleaned = re.sub(r"&amp;|(?<=[\s._])amp(?=[\s._])", " & ", cleaned, flags=re.IGNORECASE)
+    # «Sadame no Fansub»: il nome di chi ha fatto i sottotitoli
+    cleaned = re.sub(r"^.{0,30}?(?<![a-z])fansub(?![a-z])", " ", cleaned, flags=re.IGNORECASE)
+    # «… - Versione Integrale», «redux versione integrale»: la versione, non il titolo
+    cleaned = re.sub(r"(?<![a-z])versione[\s._-]+(?:integrale|estesa|completa)(?![a-z])", " ", cleaned,
+                     flags=re.IGNORECASE)
     text = _normalize_separators(cleaned)
 
     if year is None:
@@ -303,17 +319,31 @@ def _parse(raw: str, part: int | None) -> ParsedName:
     return ParsedName(title=title, year=year, part=part, indexed=indexed)
 
 
-ALIASES = {"guerre stellari": "Star Wars"}  # vecchi titoli italiani che TMDb non conosce
+# titoli che TMDb conosce con un altro nome italiano
+ALIASES = {"guerre stellari": "Star Wars", "star wars episodio iv una nuova speranza": "Guerre stellari",
+           "star wars episodio iv": "Guerre stellari"}
 
 
 def parse_path(path) -> ParsedName:
     """Il nome del file; se dal nome non si ricava nessun titolo («CD1.avi»), quello
     della cartella («Gran Torino\\CD1.avi» → Gran Torino, parte 1)."""
     parsed = parse_filename(path.stem)
+    parent = path.parent
+    disc = re.fullmatch(r"(?:cd|dvd|disc|disk)\s*([1-9])", parent.name.strip(), re.IGNORECASE)
+    if disc:
+        # «Film (2005)\CD1\twhmem1-hvid.avi»: il titolo sta nella cartella sopra
+        folder = parse_filename(parent.parent.name)
+        coded = " " not in parsed.title.strip() and bool(re.search(r"\d", parsed.title))
+        if folder.title.strip() and (coded or not parsed.title.strip()):
+            parsed.title = folder.title
+            parsed.year = parsed.year or folder.year
+        if parsed.part is None:
+            parsed.part = int(disc.group(1))
+        return parsed
     if parsed.title.strip():
         return parsed
-    folder = parse_filename(path.parent.name)
-    if folder.title.strip() and path.parent.name.strip().lower() not in GENERIC_FOLDERS:
+    folder = parse_filename(parent.name)
+    if folder.title.strip() and parent.name.strip().lower() not in GENERIC_FOLDERS:
         parsed.title = folder.title
         parsed.year = parsed.year or folder.year
     return parsed
@@ -352,9 +382,23 @@ def title_fallbacks(title: str, year: int | None = None, folder: str | None = No
         if len(bwords) > len(fwords) and [w.lower() for w in bwords[:len(fwords)]] == fwords:
             add(" ".join(bwords[len(fwords):]))
     # errori di battitura con le doppie: «Lillo e Stitch 2» → «Lilo e Stitch 2»
-    add(re.sub(r"([a-zà-ù])\1", r"\1", base, flags=re.IGNORECASE))
+    add(re.sub(r"[A-Za-zà-ù]{4,}", lambda w: re.sub(r"([a-zà-ù])\1", r"\1", w.group(0), flags=re.IGNORECASE), base))
     # numero in fondo: «American Pie 1», «Gr4v1ty 72»
     add(re.sub(r"\s+\d{1,3}$", "", base))
+    # parole attaccate: «Ristorante CineseBruno Bozzetto» → «Ristorante Cinese Bruno Bozzetto»
+    split = re.sub(r"(?<=[a-zà-ù]{3})(?=[A-Z][a-zà-ù]{2})", " ", base)
+    if split != base:
+        add(split)
+        base_words = split.split()
+    else:
+        base_words = base.split()
+    # prima della virgola: «… Bozzetto, Bernard Blier»
+    if "," in base:
+        add(base.split(",", 1)[0])
+    # quello che segue un numero in mezzo: «Special TV 02 La storia di Trunks»
+    middle = re.search(r"\s\d{1,2}\s+(?=\D)", base)
+    if middle and middle.start() > 0 and len(base[middle.end():].split()) >= 2:
+        add(base[middle.end():])
     if "@" in base:  # «thecollector@THE SHINING»: il nome di chi l'ha caricato, poi il titolo
         add(base.rsplit("@", 1)[1])
     if " - " in base:
@@ -368,11 +412,18 @@ def title_fallbacks(title: str, year: int | None = None, folder: str | None = No
         for half in sorted(halves, key=lambda h: -len(h.split())):
             if len(half.split()) >= 2:
                 add(half)
-    # titoli lunghi con un anno: gli ultimi 3-4 parole («Bud Spencer & Terence Hill Porgi l'altra guancia»)
-    words_all = [w for w in base.split() if w not in ("-", "–", "&")]
-    if year and len(words_all) >= 5:
-        add(" ".join(words_all[-4:]))
-        add(" ".join(words_all[-3:]))
+    # con un anno (che evita gli sbagli): l'inizio o la fine del titolo, quando il resto
+    # sono nomi di attori o del regista («Gallo cedrone Carlo Verdone», «Sopauvissuto The
+    # martian», «Bud Spencer & Terence Hill Porgi l'altra guancia», «Tarantola town»)
+    words_all = [w.strip(",") for w in base_words if w not in ("-", "–", "&")]
+    if year and len(words_all) >= 2:
+        n = len(words_all)
+        for k in (4, 3, 2):
+            if n > k:
+                add(" ".join(words_all[-k:]))
+                add(" ".join(words_all[:k]))
+        if n >= 2 and len(words_all[0]) >= 6:
+            add(words_all[0])
     words = base.split()
     first = words[0].lower() if words else ""
     # la prima parola si toglie solo se ha l'aria di un'aggiunta: corta («mm»), con cifre
@@ -381,7 +432,7 @@ def title_fallbacks(title: str, year: int | None = None, folder: str | None = No
         or first in JUNK_WORDS
     if droppable and (len(words) >= 3 or (len(words) == 2 and len(words[1]) >= 4)):
         add(" ".join(words[1:]))
-    add(re.sub(r"([a-zà-ù])\1", r"\1", base, flags=re.IGNORECASE))
+    add(re.sub(r"[A-Za-zà-ù]{4,}", lambda w: re.sub(r"([a-zà-ù])\1", r"\1", w.group(0), flags=re.IGNORECASE), base))
     return out
 
 
@@ -469,6 +520,59 @@ def is_tv_episode(path, root=None) -> bool:
     return False
 
 
+# ------------------------------------------------------------- cortometraggi
+SHORTS_SERIES = "Looney Tunes e Merrie Melodies"
+SHORT_LABELS = {"lt": "Looney Tunes", "mm": "Merrie Melodies"}
+SHORT_RE = re.compile(r"^(LT|MM)[\s._-]+(\d{1,2})[\s._-]+(\d{1,2})[\s._-]+((?:19|20)\d\d)[\s._-]+(.+)$", re.IGNORECASE)
+
+
+@dataclass
+class ShortInfo:
+    label: str          # «Looney Tunes» / «Merrie Melodies»
+    year: int
+    month: int
+    day: int
+    title: str          # il titolo italiano
+    original: str       # l'inizio del titolo inglese, se c'è
+
+
+def parse_short(stem: str) -> ShortInfo | None:
+    """I corti Looney Tunes / Merrie Melodies: «LT_02_11_1946_La_minaccia_del_topo_Mouse»,
+    «LT_02-04-1955_Orme.nella.sabbia_Sandy.claws_@CartoonAnimeITA»."""
+    m = SHORT_RE.match(stem.strip())
+    if not m:
+        return None
+    day, month, year = int(m.group(2)), int(m.group(3)), int(m.group(4))
+    if not (1 <= day <= 31 and 1 <= month <= 12):
+        return None
+    rest = re.sub(r"[\s._-]*@\w+$", "", m.group(5))
+    rest = re.sub(r"[_.]reencoded(?:[_.]by[_.][^_]+)?", "", rest, flags=re.IGNORECASE).strip("_. ")
+    original = ""
+    if "." in rest:
+        # titolo italiano e inglese separati da «_», parole separate da «.»
+        segments = [s for s in rest.split("_") if s]
+        italian = segments[0].replace(".", " ")
+        original = segments[1].replace(".", " ") if len(segments) > 1 else ""
+    else:
+        words = [w for w in rest.split("_") if w]
+        # in fondo l'inizio del titolo inglese, con la maiuscola («…_del_topo_Mouse»)
+        if len(words) > 1 and words[-1][:1].isupper():
+            original = words.pop()
+        italian = " ".join(words)
+    italian = re.sub(r"\s+", " ", italian).strip()
+    if not italian:
+        return None
+    italian = italian[:1].upper() + italian[1:]
+    return ShortInfo(SHORT_LABELS[m.group(1).lower()], year, month, day, italian, original)
+
+
+def season_name(season: int) -> str:
+    """«Stagione 2», «Speciali»; per le raccolte divise per anno solo l'anno («1946»)."""
+    if season == 0:
+        return "Speciali"
+    return str(season) if season >= 1900 else f"Stagione {season}"
+
+
 @dataclass
 class EpisodeInfo:
     series: str              # nome della serie ripulito ("" se non si ricava)
@@ -481,6 +585,8 @@ class EpisodeInfo:
         """"S01E02", "S01E01-E02"."""
         if self.season is None or not self.episodes:
             return ""
+        if self.season >= 1900:  # raccolte divise per anno (i corti): «1946 · 03»
+            return f"{self.season} · {self.episodes[0]:02d}"
         code = f"S{self.season:02d}E{self.episodes[0]:02d}"
         if len(self.episodes) > 1:
             code += f"-E{self.episodes[-1]:02d}"

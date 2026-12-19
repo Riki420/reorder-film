@@ -1743,3 +1743,76 @@ def test_scansione_salta_i_contenuti_speciali(tmp_path):
     make_files(tmp_path, ["Animal House (1978).avi", "bonus 1.avi", "bonus 2.avi"])
     names = [m.path.name for m in scan_folder(tmp_path)]
     assert names == ["Animal House (1978).avi"]
+
+
+# ------------------------------------------------ 4.23: corti Looney Tunes e altri nomi
+def test_corti_looney_tunes(tmp_path):
+    from reorder_film.organizer import mark_series, scan_folder
+    from reorder_film.parser import SHORTS_SERIES, parse_short, season_name
+    s = parse_short("LT_02_11_1946_La_minaccia_del_topo_Mouse")
+    assert (s.label, s.year, s.month, s.day, s.title, s.original) == ("Looney Tunes", 1946, 11, 2,
+                                                                       "La minaccia del topo", "Mouse")
+    s = parse_short("LT_02-04-1955_Orme.nella.sabbia_Sandy.claws_@CartoonAnimeITA")
+    assert (s.title, s.original) == ("Orme nella sabbia", "Sandy claws")
+    assert parse_short("MM_03_05_1952_Silvestro_e_cappuccetto").label == "Merrie Melodies"
+    assert parse_short("Mamma mia (2008)") is None and season_name(1946) == "1946" and season_name(2) == "Stagione 2"
+    folder = tmp_path / "LOONEY TUNES e MERRIE MELODIES completo"
+    make_files(folder, ["LT_02_11_1946_La_minaccia_del_topo_Mouse.avi", "LT_02_02_1946_L'imbattibile_coniglio_Baseball.avi",
+                        "MM_03_05_1952_Silvestro_e_cappuccetto.avi"])
+    movies = scan_folder(tmp_path)
+    assert all(m.local and m.identified and m.kind == "episode" and m.genre() == "Animazione" for m in movies)
+    groups = mark_series(movies)
+    assert len(groups) == 1                                       # una scheda sola
+    rep = next(m for m in movies if m.series_rep)
+    assert rep.display_title() == SHORTS_SERIES
+    by = {m.episode_title.split("  (")[0]: m for m in movies}
+    assert by["L'imbattibile coniglio"].episode.code == "1946 · 01"   # in ordine di uscita nell'anno
+    assert by["La minaccia del topo"].episode.code == "1946 · 02"
+    assert by["Silvestro e cappuccetto"].episode.season == 1952
+
+
+def test_i_corti_non_si_cercano_ne_si_spostano(tmp_path):
+    from reorder_film.organizer import plan, scan_folder
+    make_files(tmp_path / "Corti", ["LT_02_11_1946_La_minaccia_del_topo_Mouse.avi"])
+    movies = scan_folder(tmp_path)
+    plan(movies, tmp_path, rename=True, organize=True, unmatched_folder=True)   # nemmeno in «Da verificare»
+    assert movies[0].target is None or movies[0].target == movies[0].path     # resta dov'è
+
+
+@pytest.mark.parametrize("stem, title, part", [
+    ("Watch Garfield 2006 mp4 473661", "Garfield", None),
+    ("Watch Lilo amp Stitch 2002 mp4 475851", "Lilo & Stitch", None),
+    ("Io Sto Con Gli Ippopotami (1ª Parte)", "Io Sto Con Gli Ippopotami", 1),
+    ("Star_Wars_Episodio_V_L'impero_Colpisce_Ancora_Despecialized_Edition", "Star Wars Episodio V L'impero Colpisce Ancora", None),
+    ("Sadame_no_Fansub_Lupin_III_Lupin", "Lupin III Lupin", None),
+    ("Apocalypse Now-redux versione integrale 1979_@Cinefilandia", "Apocalypse Now-redux", None),
+    ("La versione di Barney (2010)", "La versione di Barney", None),
+    ("Quel movimento che mi piace tanto (Renzo Montagnani, Carlo Giuffré - Film completo)", "Quel movimento che mi piace tanto", None),
+])
+def test_nomi_dello_screenshot(stem, title, part):
+    from reorder_film.parser import parse_filename
+    p = parse_filename(stem)
+    assert (p.title, p.part) == (title, part)
+
+
+def test_cd_dentro_la_cartella_del_film():
+    from pathlib import Path
+    from reorder_film.parser import parse_path
+    p = parse_path(Path("D:/Film/Comici/The.Worst.Horror.Movie.Ever.Made.2005.DVDrip.XViD-HViD/CD2/twhmem2-hvid.avi"))
+    assert (p.title, p.year, p.part) == ("The Worst Horror Movie Ever Made", 2005, 2)
+
+
+def test_riserve_con_anno_e_somiglianza():
+    from reorder_film.gui.workers import _plausible, _same_year
+    from reorder_film.parser import title_fallbacks
+    from reorder_film.tmdb import MovieMatch
+    old = MovieMatch(1, "Grano rosso sangue", "Children of the Corn", 1984, None, [], None, "", 6.0)
+    assert _same_year(old, 2018) is None and _same_year(old, 1985) is old       # l'anno deve tornare
+    escher = MovieMatch(2, "The Fantastic World of M.C. Escher", "x", 1980, None, [], None, "", 6.0)
+    assert _plausible(escher, "m The") is None                                 # titolo che non c'entra
+    assert "The martian" in title_fallbacks("Sopauvissuto The martian", 2015)
+    assert "Gallo Cedrone" in title_fallbacks("Gallo Cedrone Carlo Verdone", 1998)
+    assert "Sotto Il Ristorante Cinese" in title_fallbacks("Sotto Il Ristorante CineseBruno Bozzetto", 1986)
+    assert "La storia di Trunks" in title_fallbacks("Special TV 02 La storia di Trunks")
+    assert "Guerre stellari" in title_fallbacks("Star Wars Episodio Iv Una Nuova Speranza")
+    assert "m The Shining" not in title_fallbacks("mm The Shining", 1980)       # «mm» non diventa «m»

@@ -5,6 +5,8 @@ tastiera e con il telefono come telecomando."""
 
 from __future__ import annotations
 
+from ..parser import season_name
+
 from typing import Callable
 
 from PySide6.QtCore import QSize, Qt, Signal
@@ -92,7 +94,7 @@ class EpisodesPanel(QWidget):
         for i, season in enumerate(self.seasons):
             rows = episode_rows(self.group, season)
             have = sum(1 for r in rows if r["file"])
-            name = "Speciali" if season == 0 else f"Stagione {season}"
+            name = season_name(season)
             b = QPushButton(f"{name}  ·  {have}/{sum(1 for r in rows if r['aired']) or have}",
                             objectName="seasonChip", checkable=True)
             b.setCursor(Qt.CursorShape.PointingHandCursor)

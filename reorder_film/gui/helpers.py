@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from ..parser import season_name
+
 import os
 import shutil
 import urllib.parse
@@ -55,7 +57,7 @@ def series_html(movie: MovieFile, cards: bool) -> str:
     if summary:
         lines.append(f"<span style='color:{theme.MUTED}'>📺 SERIE TV · {len(group)} episodi sul disco</span>")
     for row in summary:
-        name = "Speciali" if row["season"] == 0 else f"Stagione {row['season']}"
+        name = season_name(row["season"])
         have, total, missing = len(row["present"]), row["total"], row["missing"]
         if not have:
             lines.append(f"<span style='color:{theme.MUTED}'>{name}: nessun episodio (ne esistono {total})</span>")

@@ -16,7 +16,7 @@ from ..library import Library
 from ..organizer import OFFLINE_STATUS, MovieFile
 from ..parser import deleet_variants, folder_hint, parse_filename, title_fallbacks, title_has_part
 from ..videoinfo import VideoInfo, read_video_info
-from ..tmdb import InvalidKeyError, OfflineError, TMDbClient
+from ..tmdb import InvalidKeyError, OfflineError, TMDbClient, title_likeness
 
 # Riferimenti a tutti i thread avviati. Un QThread distrutto mentre gira ancora fa
 # chiudere di colpo l'intera applicazione (qFatal), quindi li teniamo vivi qui finché
@@ -91,6 +91,7 @@ def lookup_movie(client: TMDbClient, movie: MovieFile, offline: bool = False):
         if match is None:
             for title, year in fallbacks:
                 alt_found, alt_match = client.cached_match(title, year, hint=hint)
+                alt_match = _plausible(_same_year(alt_match, p.year), title)
                 if alt_match:
                     return alt_found, alt_match
         return found, match
@@ -98,7 +99,23 @@ def lookup_movie(client: TMDbClient, movie: MovieFile, offline: bool = False):
     for title, year in fallbacks:
         if match is not None:
             break
-        match = client.best_match(title, year, hint=hint)
+        match = _plausible(_same_year(client.best_match(title, year, hint=hint), p.year), title)
+    return match
+
+
+def _plausible(match, query: str):
+    """Trovato con un tentativo di riserva: il titolo deve somigliare davvero a quello
+    cercato (l'anno uguale da solo non basta: «mm The» non è «M.C. Escher»)."""
+    if match is not None and title_likeness(query, match) < 0.5:
+        return None
+    return match
+
+
+def _same_year(match, year: int | None):
+    """Trovato con un tentativo di riserva: se il file dice l'anno, deve tornare (±1).
+    «Grano rosso sangue Runaway (2018)» non è «Grano rosso sangue» del 1984."""
+    if match is not None and year and match.year and abs(match.year - year) > 1:
+        return None
     return match
 
 
@@ -383,7 +400,7 @@ class AnalyzeWorker(QThread):
     def _run_offline(self, movies: list[MovieFile], known: set[int] = frozenset()) -> None:
         """Senza internet: solo i riconoscimenti già salvati; gli altri film non si toccano."""
         for idx, movie in enumerate(movies):
-            if idx in known:
+            if idx in known or movie.local:
                 continue
             found, match = lookup_movie(self.client, movie, offline=True)
             if found:
@@ -395,8 +412,8 @@ class AnalyzeWorker(QThread):
         self.offline.emit(sum(1 for m in movies if m.status == OFFLINE_STATUS))
 
     def _lookup(self, movie: MovieFile) -> None:
-        if self._stop.is_set():
-            return
+        if self._stop.is_set() or movie.local:
+            return  # (i corti riconosciuti dal nome non si cercano su TMDb)
         match = lookup_movie(self.client, movie)
         movie.match = match
         movie.status = "Riconosciuto" if match else "Non trovato"

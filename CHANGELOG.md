@@ -7,6 +7,21 @@ Le versioni seguono lo schema `MAGGIORE.MINORE.CORREZIONE`:
 
 Ogni versione ha il suo exe nella pagina **Releases** del repository GitHub.
 
+## 4.23.0 — 19 dicembre 2026
+
+### 🐰 Corti Looney Tunes e Merrie Melodies
+- I file come `LT_02_11_1946_La_minaccia_del_topo_Mouse.avi` o `MM_03_05_1952_Silvestro_e_cappuccetto.avi` sono riconosciuti dal nome: **una sola scheda «Looney Tunes e Merrie Melodies»**, come una serie, con gli **anni** al posto delle stagioni e i corti di ogni anno in ordine di uscita, con il titolo italiano.
+- Non vengono cercati su TMDb (i titoli inglesi nei nomi sono troncati) e **restano dove sono**, con il loro nome.
+
+### 🔎 Altri nomi riconosciuti
+- «Watch Garfield 2006 mp4 473661», «Lilo amp Stitch» (la & scritta come nelle pagine web), «Io sto con gli ippopotami (1ª Parte)», «…Despecialized Edition», «Sadame no Fansub», «… versione integrale» (ma «La versione di Barney» resta com'è).
+- CD1/CD2 dentro una cartella «CD1»: il titolo è quello della cartella sopra («The.Worst.Horror.Movie.Ever.Made.2005\CD1\twhmem1-hvid.avi»).
+- Altri tentativi: parole attaccate («CineseBruno Bozzetto»), il testo dopo un numero («Special TV 02 La storia di Trunks»), prima della virgola, l'inizio o la fine dei titoli quando il resto sono attori o il regista («Gallo cedrone Carlo Verdone», «Sopauvissuto The martian»), i titoli che cominciano così («Greystoke» → *Greystoke - La leggenda di Tarzan…*), «Star Wars Episodio IV» → *Guerre stellari*.
+- Prova sui nomi veri: 72 su 76 riconosciuti, nessuno sbagliato.
+
+### Più prudenza
+- Con un tentativo di riserva, se il nome del file ha l'anno il film trovato deve avere lo stesso anno (±1): «Grano rosso sangue Runaway (2018)» non diventa più il film del 1984. E il titolo trovato deve somigliare a quello cercato, non basta l'anno.
+
 ## 4.22.0 — 19 dicembre 2026
 
 ### 🔎 Ancora più film riconosciuti

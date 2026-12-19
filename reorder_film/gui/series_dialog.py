@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from ..parser import season_name
+
 import subprocess
 import time
 from typing import Callable
@@ -205,7 +207,7 @@ class SeriesDialog(QDialog):
             rows = episode_rows(self.group, season)
             have = sum(1 for r in rows if r["file"])
             aired = sum(1 for r in rows if r["aired"])
-            name = "Speciali" if season == 0 else f"Stagione {season}"
+            name = season_name(season)
             mark = "  ✓" if aired and have >= aired else ""
             self.season_combo.addItem(f"{name}   ·   {have}/{aired or have} episodi{mark}", season)
         i = self.season_combo.findData(current)

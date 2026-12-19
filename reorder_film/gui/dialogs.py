@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from ..parser import season_name
+
 from PySide6.QtCore import QSize, Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices, QIcon, QImage, QPixmap
 from PySide6.QtWidgets import (
@@ -485,7 +487,7 @@ class ManualSearchDialog(QDialog):
         self.season_combo.blockSignals(True)
         self.season_combo.clear()
         for s in seasons:
-            self.season_combo.addItem("Speciali" if s == 0 else f"Stagione {s}", s)
+            self.season_combo.addItem(season_name(s), s)
         index = seasons.index(current) if current in seasons else (seasons.index(1) if 1 in seasons else 0)
         self.season_combo.setCurrentIndex(index)
         self.season_combo.blockSignals(False)
