@@ -73,9 +73,41 @@ def _svg(name: str, color: str) -> bytes:
             f'stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">{body}</svg>').encode()
 
 
+_cleanups: list = []
+
+
+def on_cleanup(fn) -> None:
+    """Altre immagini tenute in memoria da svuotare insieme alle icone (stessa ragione)."""
+    _cleanups.append(fn)
+
+
+def clear_cache() -> None:
+    """Le icone in memoria vanno via prima dell'applicazione Qt: distrutte dopo, la fanno
+    andare in crash all'uscita."""
+    pixmap.cache_clear()
+    for fn in _cleanups:
+        fn()
+
+
+def _on_first_use() -> None:
+    import atexit
+    from PySide6.QtCore import QCoreApplication
+    atexit.register(clear_cache)                 # prima che Python distrugga l'applicazione
+    app = QCoreApplication.instance()
+    if app is not None:
+        app.aboutToQuit.connect(clear_cache)     # e alla chiusura normale dell'app
+
+
+_registered = False
+
+
 @lru_cache(maxsize=512)
 def pixmap(name: str, color: str, size: int = 18, ratio: float = 2.0) -> QPixmap:
     """L'icona come immagine nitida (disegnata al doppio della dimensione)."""
+    global _registered
+    if not _registered:
+        _registered = True
+        _on_first_use()
     px = max(1, round(size * ratio))
     pm = QPixmap(px, px)
     pm.fill(Qt.GlobalColor.transparent)

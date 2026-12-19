@@ -7,6 +7,12 @@ Le versioni seguono lo schema `MAGGIORE.MINORE.CORREZIONE`:
 
 Ogni versione ha il suo exe nella pagina **Releases** del repository GitHub.
 
+## 4.11.1 — 19 dicembre 2026
+
+### Correzioni
+- Alla chiusura l'app poteva andare in crash dopo aver già salvato tutto: le icone tenute in memoria venivano distrutte dopo Qt. Ora si svuotano prima.
+- I test automatici si chiudevano a volte con un crash dopo essere passati tutti (stessa causa, più finestre di prova rimaste aperte): ora escono sempre puliti.
+
 ## 4.11.0 — 19 dicembre 2026
 
 ### ⬇ Controlla aggiornamenti

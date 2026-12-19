@@ -12,6 +12,7 @@ from PySide6.QtWidgets import QLabel, QLayout, QPushButton, QSizePolicy, QToolBu
 from ..organizer import MovieFile
 from . import theme
 from .helpers import rounded
+from .icons import on_cleanup
 
 THUMB_W, THUMB_H = 66, 99
 
@@ -173,4 +174,10 @@ def _blank() -> QPixmap:
         p.drawText(pm.rect(), Qt.AlignmentFlag.AlignCenter, "🎬")
         p.end()
         _BLANK = pm
+        on_cleanup(_forget_blank)
     return _BLANK
+
+
+def _forget_blank() -> None:
+    global _BLANK
+    _BLANK = None

@@ -14,6 +14,37 @@ from reorder_film.parser import parse_filename  # noqa: E402
 from reorder_film.tmdb import MovieMatch, _norm  # noqa: E402
 
 
+_QT_APP = None  # l'applicazione Qt della sessione: deve vivere fino alla fine dei test
+
+
+@pytest.fixture(autouse=True, scope="session")
+def qt_app():
+    """Una sola QApplication per tutti i test, tenuta da parte: se la si crea e la si butta
+    via mentre esistono ancora finestre, Qt va in crash all'uscita di Python."""
+    global _QT_APP
+    import os
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    try:
+        from PySide6.QtWidgets import QApplication
+    except ImportError:  # senza PySide6 i test della finestra si saltano da soli
+        yield None
+        return
+    _QT_APP = QApplication.instance() or QApplication([])
+    yield _QT_APP
+    # fine dei test: finestre e immagini via finché l'applicazione c'è ancora (le finestre
+    # di prova senza «genitore» altrimenti verrebbero distrutte dopo, e Qt andrebbe in crash)
+    import gc
+    from reorder_film.gui import icons
+    from PySide6.QtCore import QEvent
+    gc.collect()               # le finestre di prova rimaste solo per riferimenti circolari
+    for widget in QApplication.topLevelWidgets():
+        widget.deleteLater()   # senza chiuderle: niente codice di chiusura da far girare
+    QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    QApplication.processEvents()
+    gc.collect()
+    icons.clear_cache()
+
+
 @pytest.fixture(autouse=True)
 def appdata_isolata(tmp_path_factory, monkeypatch):
     """Impostazioni, cache e registri per annullare in una cartella temporanea,
