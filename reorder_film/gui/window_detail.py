@@ -14,7 +14,9 @@ from .animated import check_pixmap, draw_check, pulse
 from .icons import set_icon, spaced
 from .helpers import BACKDROP_SIZE, breakable, human_size, rounded, series_html, similar_link
 from .model import MOVIE_ROLE, SIZE
+from .saga_page import SagaDialog, saga_entries
 from .title_art import LOGO_SIZE
+from .workers import CallWorker, start_thread
 from .player import fmt_time, resume_point
 
 
@@ -79,15 +81,53 @@ class DetailMixin:
             films = [m for m in self._owned_cards(False).values() if m.match.collection_id == cid]
             films.sort(key=lambda m: (m.display_year() or 9999, m.display_title().lower()))
         show = len(films) > 1
-        self.d_saga_title.setVisible(show)
+        has_saga = bool(cid) and movie.kind == "film"
+        self.d_saga_title.setVisible(has_saga)
         self.d_saga.setVisible(show)
-        if show:
+        self.d_saga_open.setVisible(has_saga)  # anche con un film solo: la pagina mostra quelli che mancano
+        if has_saga:
             name = organizer.saga_folder_name(movie.match.collection) if movie.match.collection else "La saga"
-            self.d_saga_title.setText(f"LA SAGA  ·  {name.upper()}  ·  {len(films)} FILM")
+            self.d_saga_title.setText(f"LA SAGA  ·  {name.upper()}  ·  "
+                                      + (f"{len(films)} FILM" if len(films) != 1 else "1 FILM NELLA COLLEZIONE"))
+        if show:
             current = next((m for m in films if m.match.tmdb_id == movie.match.tmdb_id), None)
             self.d_saga.set_movies(films, self._poster_for_strip, self._go_to_movie, current=current)
         else:
             self.d_saga.clear()
+
+    def open_saga(self, movie: MovieFile | None) -> None:
+        """La pagina della saga: dalla cache subito, altrimenti si scarica da TMDb (una chiamata)."""
+        cid = movie.match.collection_id if movie is not None and movie.match else None
+        if not cid or not self.client:
+            return
+        info = self.client.collection_info(cid, offline=True)
+        if info is not None:
+            self._show_saga_page(info)
+            return
+        if getattr(self, "_saga_worker", None) is not None:
+            return
+        self.d_saga_open.setEnabled(False)
+        self.d_saga_open.setText("Carico la saga…")
+        worker = CallWorker(lambda: self.client.collection_info(cid))
+
+        def finished(result) -> None:
+            self._saga_worker = None
+            self.d_saga_open.setEnabled(True)
+            self.d_saga_open.setText("Tutta la saga  ›")
+            if result:
+                self.client.save_cache()
+                self._show_saga_page(result)
+            else:
+                self.toast.show_message("La saga non si riesce a scaricare da TMDb: controlla la connessione.")
+
+        worker.result.connect(finished)
+        worker.error.connect(lambda _msg: finished(None))
+        self._saga_worker = worker
+        start_thread(worker)
+
+    def _show_saga_page(self, info: dict) -> None:
+        entries = saga_entries(info, self._owned_cards(False), self.is_watched)
+        SagaDialog(info, entries, self.loader, self._go_to_movie, self.play, self).exec()
 
     def _filter_collection(self, spec: dict) -> None:
         """Clic su un genere o sul regista: la collezione filtrata."""

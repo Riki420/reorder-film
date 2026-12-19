@@ -7,6 +7,17 @@ Le versioni seguono lo schema `MAGGIORE.MINORE.CORREZIONE`:
 
 Ogni versione ha il suo exe nella pagina **Releases** del repository GitHub.
 
+## 4.17.0 — 19 dicembre 2026
+
+### ⏭ Prossimo episodio durante i titoli di coda
+- Negli ultimi 45 secondi di un episodio (i titoli di coda) parte già «Prossimo episodio: S01E03 · Titolo tra 10 s»: allo zero salta il resto dei titoli e parte l'episodio dopo. «Guarda ora» lo fa subito, «Annulla» lo ferma fino alla fine del file.
+
+### 🎞 Pagina della saga
+- Nella scheda di un film che fa parte di una saga c'è **Tutta la saga ›** (anche se ne hai un film solo): tutti i film della saga secondo TMDb in ordine di uscita, con l'immagine della saga, la trama e «Ne hai 4 su 6 · 2 già visti · ne mancano 2».
+- I film visti hanno la spunta oro, quelli che non hai sono scuriti con «Non ce l'hai» (un clic apre la loro pagina su TMDb); un clic su uno dei tuoi apre la sua scheda.
+- **Inizia / Continua la saga** fa partire il primo film della saga che hai e non hai ancora visto.
+- La saga si scarica da TMDb la prima volta che la apri, poi resta salvata (6 mesi, come gli altri dati).
+
 ## 4.16.0 — 19 dicembre 2026
 
 ### 🏆 Classifica anche in modalità TV

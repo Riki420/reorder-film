@@ -590,6 +590,14 @@ class UiMixin:
         self.d_saga_title = section("LA SAGA")
         self.d_saga = PosterStrip()
         lay.addWidget(self.d_saga)
+        self.d_saga_open = QPushButton("Tutta la saga  ›", objectName="ghostButton")
+        self.d_saga_open.setToolTip("Tutti i film della saga in ordine di uscita: quelli che hai, quelli visti e quelli che mancano")
+        self.d_saga_open.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.d_saga_open.clicked.connect(lambda: self.open_saga(self._detail_movie))
+        saga_row = QHBoxLayout()
+        saga_row.addWidget(self.d_saga_open)
+        saga_row.addStretch(1)
+        lay.addLayout(saga_row)
 
         # Film simili (consigliati da TMDb): prima quelli che hai, poi gli altri
         self.d_similar_title = section("FILM SIMILI")

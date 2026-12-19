@@ -1349,3 +1349,85 @@ def test_classifica_in_modalita_tv(tmp_path):
     tv.grab()                                                   # numeri e locandine si disegnano
     cards = [rect for rect, r, _i in tv._hits if r == tv.row]
     assert len(cards) >= 2 and cards[1].left() - cards[0].right() > 60   # c'è spazio per il numero
+
+
+# ------------------------------------------------ 4.17: prossimo episodio ai titoli di coda
+def test_prossimo_episodio_durante_i_titoli_di_coda(window, monkeypatch):
+    from reorder_film.gui.player import PlayerWindow
+    eps = [m for m in window.model.movies if m.kind == "episode"]
+    player = PlayerWindow(eps[0], 0, eps)
+    monkeypatch.setattr(player.player, "duration", lambda: 2_400_000)
+    player._on_position(1_200_000)
+    assert not player._next_timer.isActive()                     # a metà: niente
+    player._on_position(2_370_000)                               # ultimi 30 s: titoli di coda
+    assert player._next_timer.isActive() and "Prossimo episodio" in player.banner_text.text()
+    player._cancel_next()                                        # «Annulla»
+    player._on_position(2_380_000)
+    assert not player._next_timer.isActive() and player.banner.isHidden()
+    player._countdown = 0
+    player._next_cancelled = False
+    player._on_position(2_390_000)
+    player._countdown = 0
+    player._tick_next()                                          # allo zero parte il successivo
+    assert player.movie is eps[1]
+    player.close()
+
+
+# ------------------------------------------------ 4.17: pagina della saga
+def test_saga_completa_da_tmdb(monkeypatch):
+    from reorder_film.tmdb import TMDbClient
+    c = TMDbClient("chiave-finta")
+    calls = []
+
+    def fake_get(path, _attempts=5, **params):
+        calls.append(path)
+        return {"name": "Rocky - Collezione", "overview": "Il pugile di Filadelfia.", "backdrop_path": "/bd.jpg",
+                "parts": [{"id": 3, "title": "Rocky III", "release_date": "1982-05-28", "poster_path": "/r3.jpg"},
+                          {"id": 1, "title": "Rocky", "release_date": "1976-11-21", "poster_path": "/r1.jpg"},
+                          {"id": 9, "title": "Rocky VII", "release_date": ""},
+                          {"id": 2, "title": "Rocky II", "release_date": "1979-06-15"}]}
+    monkeypatch.setattr(c, "_get", fake_get)
+    assert c.collection_info(1575, offline=True) is None          # senza internet e senza cache: niente
+    info = c.collection_info(1575)
+    assert [p["title"] for p in info["parts"]] == ["Rocky", "Rocky II", "Rocky III", "Rocky VII"]
+    assert info["parts"][0]["year"] == 1976 and info["parts"][-1]["year"] is None
+    assert c.collection_info(1575) is info and calls == ["/collection/1575"]   # la seconda volta dalla cache
+
+
+def test_pagina_della_saga(tmp_path):
+    from reorder_film.gui.saga_page import SagaDialog, next_to_watch, saga_entries
+    make_files(tmp_path, ["Rocky (1976).mkv", "Rocky III (1982).mkv"])
+    movies = scan_folder(tmp_path)
+    movies[0].match = match(1, "Rocky", 1976, ["Dramma"])
+    movies[1].match = match(3, "Rocky III", 1982, ["Dramma"])
+    info = {"name": "Rocky - Collezione", "overview": "", "bd": "",
+            "parts": [{"id": 1, "title": "Rocky", "year": 1976, "poster": "/r1.jpg"},
+                      {"id": 2, "title": "Rocky II", "year": 1979, "poster": ""},
+                      {"id": 3, "title": "Rocky III", "year": 1982, "poster": ""}]}
+    owned = {1: movies[0], 3: movies[1]}
+    entries = saga_entries(info, owned, lambda m: m is movies[0])
+    assert [e.movie is not None for e in entries] == [True, False, True]
+    assert entries[0].watched and not entries[2].watched
+    assert next_to_watch(entries).title == "Rocky III"           # il primo che hai e non hai visto
+    played, shown = [], []
+    dlg = SagaDialog(info, entries, None, shown.append, played.append)
+    assert "Ne hai 2 su 3" in dlg.stats.text() and "1 già visto" in dlg.stats.text() and "ne manca 1" in dlg.stats.text()
+    assert "Continua la saga" in dlg.play_btn.text()
+    dlg.play_btn.click()
+    assert played == [movies[1]]
+
+
+def test_pulsante_tutta_la_saga(window, monkeypatch):
+    film = next(m for m in window.model.movies if m.kind == "film" and m.match)
+    film.match.collection_id, film.match.collection = 1575, "Rocky - Collezione"
+    window._show_saga(film)
+    assert not window.d_saga_open.isHidden()                    # anche con un film solo della saga
+
+    class FakeClient:
+        def collection_info(self, cid, offline=False):
+            return {"name": "Rocky", "parts": [{"id": film.match.tmdb_id, "title": "Rocky", "year": 1976}]}
+    opened = []
+    monkeypatch.setattr(window, "client", FakeClient())
+    monkeypatch.setattr(window, "_show_saga_page", opened.append)
+    window.open_saga(film)
+    assert opened and opened[0]["name"] == "Rocky"

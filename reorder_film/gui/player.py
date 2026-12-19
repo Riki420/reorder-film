@@ -26,7 +26,8 @@ HIDE_MS = 2800            # i comandi spariscono dopo un po' che il mouse è fer
 SAVE_MS = 10_000          # ogni quanto si salva il punto raggiunto
 RESUME_MIN_MS = 60_000    # si riprende solo dopo almeno un minuto…
 WATCHED = 0.93            # …e prima della fine (oltre il 93% è «visto»)
-NEXT_COUNTDOWN = 8        # secondi prima dell'episodio successivo
+NEXT_COUNTDOWN = 10       # secondi prima dell'episodio successivo
+CREDITS_MS = 45_000       # negli ultimi 45 s di un episodio (i titoli di coda) parte già il conto alla rovescia
 
 
 def fmt_time(ms: int) -> str:
@@ -282,6 +283,7 @@ class PlayerWindow(QWidget):
         self.movie = movie
         self._resume_ms = resume_ms
         self._ended = False
+        self._next_cancelled = False   # «Annulla»: niente episodio successivo automatico per questo file
         self._tracks_chosen = False
         self.ext_subs = find_subtitles(movie.path)
         self._set_external(-1)
@@ -445,6 +447,25 @@ class PlayerWindow(QWidget):
             self.slider.setValue(ms)
         self.time_label.setText(fmt_time(ms))
         self._update_subtitle(ms)
+        self._maybe_credits(ms)
+
+    def _maybe_credits(self, ms: int) -> None:
+        """Ai titoli di coda di un episodio parte il conto alla rovescia per il successivo."""
+        duration = self.player.duration()
+        if (self.movie.kind != "episode" or self._next_cancelled or self._next_timer.isActive()
+                or duration < 5 * 60_000 or duration - ms > CREDITS_MS or ms < duration * 0.8):
+            return
+        nxt = self.next_movie()
+        if nxt is None or nxt.kind != "episode":
+            return
+        self._countdown = NEXT_COUNTDOWN
+        self._tick_next()
+        self._next_timer.start()
+
+    def _cancel_next(self) -> None:
+        self._next_cancelled = True
+        self._next_timer.stop()
+        self.banner.hide()
 
     def _on_duration(self, ms: int) -> None:
         self.slider.setRange(0, ms)
@@ -466,7 +487,9 @@ class PlayerWindow(QWidget):
             self._ended = True
             self._save()
             nxt = self.next_movie()
-            if nxt is not None:
+            if self._next_timer.isActive():
+                pass  # il conto alla rovescia è già partito durante i titoli di coda
+            elif nxt is not None and not self._next_cancelled:
                 # la parte dopo di un film parte quasi subito; il prossimo episodio dopo un po'
                 self._countdown = NEXT_COUNTDOWN if nxt.kind == "episode" else 3
                 self._tick_next()
@@ -484,11 +507,13 @@ class PlayerWindow(QWidget):
             return
         if nxt.kind == "episode":
             code = nxt.episode.code if nxt.episode and nxt.episode.code else nxt.display_title()
+            if nxt.episode_title:
+                code += f" · {nxt.episode_title}"
             text = f"Prossimo episodio: {code} tra {self._countdown} s"
         else:
             text = f"Il film continua: parte {split_part(nxt)} tra {self._countdown} s"
         self._show_banner(text, "Guarda ora", self.play_next,
-                          "Annulla", lambda: (self._next_timer.stop(), self.banner.hide()))
+                          "Annulla", self._cancel_next)
         self._countdown -= 1
 
     def _on_error(self, _error, message: str) -> None:

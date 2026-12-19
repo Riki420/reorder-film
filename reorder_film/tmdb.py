@@ -325,6 +325,34 @@ class TMDbClient:
         self._apply_extra(match, info)
         return True
 
+    def collection_info(self, collection_id: int, offline: bool = False) -> dict | None:
+        """Tutta la saga secondo TMDb: nome, trama, immagine di scena e i film in ordine
+        di uscita (anche quelli che non hai). Dalla cache se c'è (scade dopo 6 mesi)."""
+        key = f"saga{int(collection_id)}"
+        with self._cache_lock:
+            info = self._collections.get(key)
+        if info is not None or offline:
+            return info
+        try:
+            item = self._get(f"/collection/{int(collection_id)}", _attempts=3, language=LANGUAGE)
+        except InvalidKeyError:
+            raise
+        except TMDbError:
+            return None
+        parts = []
+        for part in item.get("parts", []):
+            date = part.get("release_date") or ""
+            parts.append({"id": part.get("id"), "title": part.get("title") or part.get("original_title") or "",
+                          "year": int(date[:4]) if date[:4].isdigit() else None, "date": date,
+                          "poster": part.get("poster_path") or "", "vote": float(part.get("vote_average") or 0)})
+        # in ordine di uscita; quelli senza data (annunciati) in fondo
+        parts.sort(key=lambda p: (not p["date"], p["date"], p["title"].lower()))
+        info = {"t": time.time(), "name": item.get("name") or "", "overview": item.get("overview") or "",
+                "bd": item.get("backdrop_path") or "", "poster": item.get("poster_path") or "", "parts": parts}
+        with self._cache_lock:
+            self._collections[key] = info
+        return info
+
     # ---------------------------------------------------------------- Serie TV
     def tv_genres(self, attempts: int = 5) -> dict[int, str]:
         if self._tv_genres is None:
