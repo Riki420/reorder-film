@@ -7,6 +7,16 @@ Le versioni seguono lo schema `MAGGIORE.MINORE.CORREZIONE`:
 
 Ogni versione ha il suo exe nella pagina **Releases** del repository GitHub.
 
+## 4.18.0 — 19 dicembre 2026
+
+### 📺 Modalità TV più completa
+- **Scheda grande**: oltre a Guarda e Trailer ci sono **♡ Preferiti**, **Segna come visto** e **La saga**; se il film era iniziato, il pulsante diventa **▶ Riprendi da 45:12**. Con tanti pulsanti il testo si stringe per stare in una riga.
+- **La saga a tutto schermo**, da comandare con frecce o telefono: immagine di scena, quanti film hai e quanti ne hai visti, **▶ Continua la saga** e tutte le locandine in ordine di uscita (anche quelle che non hai, scurite).
+- **Punto raggiunto**: sotto i dati «Arrivato a 45:12» con la barretta, oppure «✓ Già visto»; sulle locandine la barretta rossa dei titoli iniziati e la spunta oro di quelli visti.
+- **Colore del film**: dietro al testo un alone del colore che domina l'immagine di scena (rosso, blu, verde…), che cambia da un titolo all'altro.
+- **Dissolvenza**: cambiando titolo l'immagine di scena sfuma nella nuova invece di cambiare di colpo.
+- **Orologio** in alto a destra, anche nel salvaschermo.
+
 ## 4.17.0 — 19 dicembre 2026
 
 ### ⏭ Prossimo episodio durante i titoli di coda

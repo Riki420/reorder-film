@@ -96,13 +96,17 @@ class DetailMixin:
             self.d_saga.clear()
 
     def open_saga(self, movie: MovieFile | None) -> None:
-        """La pagina della saga: dalla cache subito, altrimenti si scarica da TMDb (una chiamata)."""
+        """La pagina della saga."""
+        self._fetch_saga(movie, self._show_saga_page)
+
+    def _fetch_saga(self, movie: MovieFile | None, done) -> None:
+        """La saga dalla cache subito, altrimenti si scarica da TMDb (una chiamata)."""
         cid = movie.match.collection_id if movie is not None and movie.match else None
         if not cid or not self.client:
             return
         info = self.client.collection_info(cid, offline=True)
         if info is not None:
-            self._show_saga_page(info)
+            done(info)
             return
         if getattr(self, "_saga_worker", None) is not None:
             return
@@ -116,7 +120,7 @@ class DetailMixin:
             self.d_saga_open.setText("Tutta la saga  ›")
             if result:
                 self.client.save_cache()
-                self._show_saga_page(result)
+                done(result)
             else:
                 self.toast.show_message("La saga non si riesce a scaricare da TMDb: controlla la connessione.")
 

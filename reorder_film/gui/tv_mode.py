@@ -14,10 +14,11 @@ from dataclasses import dataclass, field
 from typing import Callable
 
 from PySide6.QtCore import QEvent, QObject, QPointF, QRect, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtGui import (QColor, QFont, QFontMetrics, QLinearGradient, QPainter, QPainterPath, QPen,
+                           QPixmap, QRadialGradient)
 from PySide6.QtWidgets import QWidget
 
-from ..organizer import MovieFile, split_part
+from ..organizer import MovieFile, saga_folder_name, split_part
 from . import theme
 from .helpers import BACKDROP_SIZE, film_key
 from .theme import c
@@ -89,6 +90,48 @@ def _choice_label(choices: list[tuple[str, str]], value: str, default: str) -> s
     return default
 
 
+@dataclass
+class TvHooks:
+    """Quello che la modalità TV chiede alla finestra: Preferiti, visti, punto raggiunto, saga."""
+    is_favorite: Callable[[MovieFile], bool] = lambda _m: False
+    toggle_favorite: Callable[[MovieFile], None] = lambda _m: None
+    is_watched: Callable[[MovieFile], bool] = lambda _m: False
+    toggle_watched: Callable[[MovieFile], None] = lambda _m: None
+    progress: Callable[[MovieFile], float | None] = lambda _m: None
+    resume_ms: Callable[[MovieFile], int] = lambda _m: 0
+    open_saga: Callable[[MovieFile], None] = lambda _m: None
+
+
+def _hms(ms: int) -> str:
+    s = max(0, ms // 1000)
+    return f"{s // 3600}:{s // 60 % 60:02d}:{s % 60:02d}" if s >= 3600 else f"{s // 60}:{s % 60:02d}"
+
+
+_tints: dict[int, QColor] = {}
+
+
+def backdrop_tint(pm: QPixmap) -> QColor:
+    """Il colore che domina l'immagine di scena (i pixel più vivi contano di più), scurito
+    quanto basta per fare da sfondo al testo."""
+    key = pm.cacheKey()
+    if key not in _tints:
+        small = pm.toImage().scaled(24, 14, Qt.AspectRatioMode.IgnoreAspectRatio,
+                                    Qt.TransformationMode.SmoothTransformation)
+        r = g = b = total = 0.0
+        for y in range(small.height()):
+            for x in range(small.width()):
+                col = small.pixelColor(x, y)
+                weight = 0.05 + col.saturationF() * col.valueF()
+                r, g, b = r + col.redF() * weight, g + col.greenF() * weight, b + col.blueF() * weight
+                total += weight
+        col = QColor.fromRgbF(r / total, g / total, b / total) if total else QColor(theme.BG)
+        hue = col.hsvHueF() if col.hsvHueF() >= 0 else 0.0
+        _tints[key] = QColor.fromHsvF(hue, min(0.8, col.hsvSaturationF() * 1.4), 0.42)
+    return _tints[key]
+
+
+SAGA_POSTER = "w342"
+FADE_S = 0.45   # le immagini di scena sfumano l'una nell'altra
 TV_TEXT = 1.12  # caratteri della modalità TV rispetto alla prima versione
 SAVER_IDLE_MS = 5 * 60 * 1000   # salvaschermo dopo 5 minuti senza toccare niente
 SAVER_SLIDE_S = 12.0            # ogni immagine resta 12 secondi…
@@ -132,8 +175,23 @@ class TvView(QWidget):
     def __init__(self, rows: list[TvRow] | Callable[[TvFilters], list[TvRow]],
                  poster: Callable[[MovieFile], QPixmap | None],
                  request_image: Callable[[str, str], None], parent: QWidget,
-                 filters: TvFilters | None = None, choices: TvChoices | None = None, text_scale: float = 1.0):
+                 filters: TvFilters | None = None, choices: TvChoices | None = None, text_scale: float = 1.0,
+                 hooks: TvHooks | None = None):
         super().__init__(parent)
+        self.hooks = hooks or TvHooks()
+        # la saga a tutto schermo (dal pulsante «La saga» della scheda)
+        self.saga: dict | None = None
+        self.saga_entries: list = []
+        self.saga_idx = 0
+        self._saga_hits: list[tuple[QRect, int]] = []
+        self.wanted: set[str] = set()  # immagini chieste dalla TV oltre a sfondi e loghi (locandine della saga)
+        # dissolvenza fra un'immagine di scena e l'altra
+        self._shown_key: str | None = None
+        self._prev_key: str | None = None
+        self._fade_t0 = 0.0
+        self._fade_timer = QTimer(self, interval=16, timeout=self.update)
+        self._clock = QTimer(self, interval=20_000, timeout=self.update)  # l'orologio in alto
+        self._clock.start()
         # caratteri un po' più grandi di prima, per leggere dal divano; × la scelta nelle Impostazioni
         self.scale = TV_TEXT * text_scale
         self._from_random = False
@@ -350,10 +408,15 @@ class TvView(QWidget):
         m = self.detail
         if m is None:
             return []
-        play = "Stagioni ed episodi" if m.series_rep else "▶  Guarda"
+        resume = 0 if m.series_rep else self.hooks.resume_ms(m)
+        play = "Stagioni ed episodi" if m.series_rep else (f"▶  Riprendi da {_hms(resume)}" if resume else "▶  Guarda")
         out = [("play", play)]
         if self._from_random:
             out.append(("random", "🎲  Un altro"))
+        out.append(("fav", "♥  Nei Preferiti" if self.hooks.is_favorite(m) else "♡  Preferiti"))
+        out.append(("seen", "✓  Visto" if self.hooks.is_watched(m) else "Segna come visto"))
+        if m.kind == "film" and m.match and m.match.collection_id:
+            out.append(("saga", "La saga"))
         if m.match or m.manual_title:
             out.append(("trailer", "Trailer"))
         out.append(("back", "Indietro"))
@@ -370,8 +433,54 @@ class TvView(QWidget):
             self.detail_btn = index  # resta su «Un altro»: Invio di nuovo, un altro ancora
         elif key == "trailer":
             self.trailer.emit(movie)
+        elif key == "fav":
+            self.hooks.toggle_favorite(movie)
+            self.update()
+        elif key == "seen":
+            self.hooks.toggle_watched(movie)
+            self.update()
+        elif key == "saga":
+            self.hooks.open_saga(movie)
         else:
             self.activated.emit(movie)
+
+    # ------------------------------------------------------------ la saga
+    def show_saga(self, info: dict, entries: list) -> None:
+        """La saga a tutto schermo: ← → per scegliere, Invio apre la scheda, Esc torna."""
+        self.saga, self.saga_entries = info, entries
+        self.saga_idx = 0
+        if info.get("bd") and f"{BACKDROP_SIZE}{info['bd']}" not in self._images:
+            self._request(info["bd"], BACKDROP_SIZE)
+        for e in entries:
+            if e.movie is None and e.poster and f"{SAGA_POSTER}{e.poster}" not in self._images:
+                self.wanted.add(f"{SAGA_POSTER}{e.poster}")
+                self._request(e.poster, SAGA_POSTER)
+        self.update()
+
+    def close_saga(self) -> None:
+        self.saga = None
+        self.update()
+
+    def _saga_next(self):
+        return next((e for e in self.saga_entries if e.movie is not None and not e.watched), None)
+
+    def saga_items(self) -> list:
+        """Le voci da scegliere: prima «Continua la saga» (se c'è un film da vedere), poi i film."""
+        nxt = self._saga_next()
+        return ([("play", nxt)] if nxt is not None else []) + [("film", e) for e in self.saga_entries]
+
+    def _saga_activate(self) -> None:
+        items = self.saga_items()
+        if not items:
+            return
+        kind, entry = items[min(self.saga_idx, len(items) - 1)]
+        if entry.movie is None:
+            return  # non ce l'hai: niente da aprire
+        if kind == "play":
+            self.activated.emit(entry.movie)
+            return
+        self.saga = None
+        self.open_detail(entry.movie)
 
     # ------------------------------------------------------- salvaschermo
     def _woke(self) -> bool:
@@ -481,12 +590,26 @@ class TvView(QWidget):
         year = shown.display_year()
         _shadow_text(p, QRect(x, int(h * 0.82) + h // 11, w - 2 * x, h // 26), Qt.AlignmentFlag.AlignLeft,
                      (f"{year}   ·   " if year else "") + "un tasto qualsiasi per tornare", "#bdb8cc")
+        self._paint_clock(p, w, h)
 
     def keyPressEvent(self, event) -> None:  # noqa: N802
         if self._woke():
             return
         key = event.key()
         enter = key in (Qt.Key.Key_Return, Qt.Key.Key_Enter)
+        if self.saga is not None:  # la saga a tutto schermo
+            n = len(self.saga_items())
+            if key in (Qt.Key.Key_Left, Qt.Key.Key_Right, Qt.Key.Key_Up, Qt.Key.Key_Down):
+                step = 1 if key in (Qt.Key.Key_Right, Qt.Key.Key_Down) else -1
+                self.saga_idx = max(0, min(n - 1, self.saga_idx + step))
+                self.update()
+            elif enter or key == Qt.Key.Key_Space:
+                self._saga_activate()
+            elif key in (Qt.Key.Key_Escape, Qt.Key.Key_Backspace):
+                self.close_saga()
+            elif key == Qt.Key.Key_F11:
+                self.closed.emit()
+            return
         if self.detail is not None:  # scheda grande aperta
             n = len(self.detail_buttons())
             if key in (Qt.Key.Key_Left, Qt.Key.Key_Right):
@@ -553,6 +676,13 @@ class TvView(QWidget):
         if self._woke():
             return
         pos = event.position().toPoint()
+        if self.saga is not None:
+            for rect, i in self._saga_hits:
+                if rect.contains(pos):
+                    self.saga_idx = i
+                    self._saga_activate()
+                    return
+            return
         if self.detail is not None:
             for rect, i in self._detail_hits:
                 if rect.contains(pos):
@@ -588,6 +718,10 @@ class TvView(QWidget):
 
     def wheelEvent(self, event) -> None:  # noqa: N802
         if self._woke() or self.detail is not None:
+            if self.saga is not None and event.angleDelta().y():
+                n = len(self.saga_items())
+                self.saga_idx = max(0, min(n - 1, self.saga_idx + (-1 if event.angleDelta().y() > 0 else 1)))
+                self.update()
             return
         delta = event.angleDelta()
         if self.picker is not None:
@@ -611,6 +745,9 @@ class TvView(QWidget):
             return
         p.fillRect(self.rect(), c(theme.BG))
         self._hits = []
+        if self.saga is not None:
+            self._paint_saga(p, w, h)
+            return
         if self.detail is not None:
             self._paint_detail(p, self.detail, w, h)
             return
@@ -625,6 +762,7 @@ class TvView(QWidget):
             self._paint_hero(p, movie, w, h)
             self._paint_rows(p, w, h)
         self._paint_bar(p, w, h)
+        self._paint_clock(p, w, h)
         if self.picker is not None:
             self._paint_picker(p, w, h)
 
@@ -679,6 +817,7 @@ class TvView(QWidget):
         y += meta_h + h // 80
         tags_h = self._paint_tags(p, movie, tx, y, h)
         y += (tags_h + h // 50) if tags_h else h // 60
+        y += self._paint_progress(p, movie, tx, y, tw, h)
         plot = (movie.match.overview if movie.match else "") or ""
         if plot:
             body = QFont("Segoe UI")
@@ -695,10 +834,20 @@ class TvView(QWidget):
         self._detail_hits = []
         bx, by = tx, prect.bottom() - max(48, h // 16)
         bh = max(48, h // 16)
-        font = theme.display_font(self._fs(16, 48, h))
-        p.setFont(font)
-        for i, (key, label) in enumerate(self.detail_buttons()):
-            bw = p.fontMetrics().horizontalAdvance(label) + bh
+        buttons = self.detail_buttons()
+        size = self._fs(16, 48, h)
+        avail = w - bx - int(w * 0.03)
+        while True:  # tanti pulsanti: il testo si stringe finché stanno in una riga
+            p.setFont(theme.display_font(size))
+            gap = max(8, bh // 4)
+            pad = max(20, bh * 2 // 3)
+            total = sum(p.fontMetrics().horizontalAdvance(lb) + pad + gap for _k, lb in buttons)
+            if total <= avail or size <= 12:
+                break
+            size -= 1
+        active = {"fav": self.hooks.is_favorite(movie), "seen": self.hooks.is_watched(movie)}
+        for i, (key, label) in enumerate(buttons):
+            bw = p.fontMetrics().horizontalAdvance(label) + pad
             rect = QRect(bx, by, bw, bh)
             path_btn = QPainterPath()
             path_btn.addRoundedRect(QRectF(rect), 10, 10)
@@ -710,10 +859,13 @@ class TvView(QWidget):
             if focused:
                 p.setPen(QPen(c(theme.TEXT), 3))
                 p.drawPath(path_btn)
-            p.setPen(c(theme.TEXT if focused or key == "play" else theme.MUTED))
+            if active.get(key):
+                p.setPen(c("#ff5470" if key == "fav" else theme.GOLD))
+            else:
+                p.setPen(c(theme.TEXT if focused or key == "play" else theme.MUTED))
             p.drawText(rect, Qt.AlignmentFlag.AlignCenter, label)
             self._detail_hits.append((rect, i))
-            bx += bw + 14
+            bx += bw + gap
         hint = QFont(theme.display_font(self._fs(13, 60, h), bold=False))
         p.setFont(hint)
         p.setPen(c(theme.MUTED))
@@ -753,6 +905,13 @@ class TvView(QWidget):
             if key in ("search", "content:tv"):
                 x += chip_h // 2  # un po' di stacco fra i gruppi
 
+    def _paint_clock(self, p: QPainter, w: int, h: int) -> None:
+        """L'ora in alto a destra, come sui televisori."""
+        p.setFont(theme.display_font(self._fs(18, 40, h), bold=False))
+        rect = QRect(int(w * 0.80), max(12, h // 45), int(w * 0.15), self._fs(30, 26, h))
+        _shadow_text(p, rect, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
+                     time.strftime("%H:%M"), QColor("#f3efe6"))
+
     def _paint_picker(self, p: QPainter, w: int, h: int) -> None:
         """Il menu a tendina aperto, al centro, con la voce scelta in oro."""
         self._picker_hits = []
@@ -790,14 +949,50 @@ class TvView(QWidget):
             self._picker_hits.append((rect, i))
             y += line
 
+    def _fade(self, key: str | None) -> float:
+        """Quanto è entrata la nuova immagine di scena (0 → 1); avvia la dissolvenza al cambio."""
+        if key is not None and key != self._shown_key:
+            self._prev_key, self._shown_key = self._shown_key, key
+            self._fade_t0 = time.monotonic()
+            self._fade_timer.start()
+        t = min(1.0, (time.monotonic() - self._fade_t0) / FADE_S)
+        if t >= 1.0:
+            self._fade_timer.stop()
+            self._prev_key = None
+        return t
+
+    def _paint_tint(self, p: QPainter, image: QPixmap | None, opacity: float, w: int, h: int) -> None:
+        """Un alone del colore del film dietro al testo, in alto a sinistra."""
+        if image is None or opacity <= 0:
+            return
+        tint = backdrop_tint(image)
+        glow = QRadialGradient(QPointF(w * 0.16, h * 0.2), h * 0.72)
+        glow.setColorAt(0.0, QColor(tint.red(), tint.green(), tint.blue(), 120))
+        glow.setColorAt(0.6, QColor(tint.red(), tint.green(), tint.blue(), 45))
+        glow.setColorAt(1.0, QColor(tint.red(), tint.green(), tint.blue(), 0))
+        p.setOpacity(opacity)
+        p.fillRect(self.rect(), glow)
+        p.setOpacity(1.0)
+
     def _paint_hero(self, p: QPainter, movie: MovieFile, w: int, h: int) -> None:
         hero = QRect(0, 0, w, int(h * 0.62))
         path = movie.match.backdrop_path if movie.match else None
-        image = self._images.get(f"{BACKDROP_SIZE}{path}") if path else None
-        if image is not None:
-            # l'immagine occupa i due terzi di destra e sfuma a sinistra e in basso
-            area = QRect(int(w * 0.30), 0, w - int(w * 0.30), hero.height())
-            paint_cover(p, area, image, anchor_y=0.25)
+        key = f"{BACKDROP_SIZE}{path}" if path else None
+        image = self._images.get(key) if key else None
+        t = self._fade(key if image is not None else None)
+        prev = self._images.get(self._prev_key) if self._prev_key else None
+        new_alpha = t if prev is not None else 1.0
+        area = QRect(int(w * 0.30), 0, w - int(w * 0.30), hero.height())
+        if prev is not None and t < 1.0:
+            p.setOpacity(1.0 - t)
+            paint_cover(p, area, prev, anchor_y=0.25)
+            p.setOpacity(1.0)
+        if image is not None or prev is not None:
+            if image is not None:
+                # l'immagine occupa i due terzi di destra e sfuma a sinistra e in basso
+                p.setOpacity(new_alpha)
+                paint_cover(p, area, image, anchor_y=0.25)
+                p.setOpacity(1.0)
             left = QLinearGradient(area.left(), 0, area.left() + area.width() * 0.62, 0)
             left.setColorAt(0.0, c(theme.BG, 255))
             left.setColorAt(0.45, c(theme.BG, 205))
@@ -807,6 +1002,9 @@ class TvView(QWidget):
             bottom.setColorAt(0.0, c(theme.BG, 0))
             bottom.setColorAt(1.0, c(theme.BG, 255))
             p.fillRect(hero, bottom)
+        # l'alone del colore del film, sopra tutto e senza bordi (sfuma da solo)
+        self._paint_tint(p, prev, 1.0 - t, w, h)
+        self._paint_tint(p, image, new_alpha, w, h)
         x = int(w * 0.05)
         text_w = int(w * 0.42)
         y = int(h * 0.11)  # sopra c'è la barra dei filtri
@@ -824,6 +1022,7 @@ class TvView(QWidget):
         y += meta_h + h // 90
         tags_h = self._paint_tags(p, movie, x, y, h)
         y += (tags_h + h // 60) if tags_h else h // 80
+        y += self._paint_progress(p, movie, x, y, text_w, h)
         plot = (movie.match.overview if movie.match else "") or ""
         if plot:
             body = QFont("Segoe UI")
@@ -910,17 +1109,171 @@ class TvView(QWidget):
                        movie.display_title())
         if not focused:
             p.fillRect(rect, c(theme.BG, 70))
+        done = None if movie.series_rep else self.hooks.progress(movie)
+        if done is not None and 0 < done < 1:  # a metà: la barretta rossa in basso
+            bar_h = max(4, rect.height() // 60)
+            bar = QRect(rect.left(), rect.bottom() - bar_h + 1, rect.width(), bar_h)
+            p.fillRect(bar, QColor(0, 0, 0, 170))
+            p.fillRect(QRect(bar.left(), bar.top(), int(bar.width() * done), bar_h), c(theme.RED))
         if movie.kind == "episode":
             badge = QRect(rect.left() + 8, rect.top() + 8, rect.width() // 2, max(18, rect.height() // 14))
             p.fillRect(badge, c("#2f6fd6", 230))
             p.setPen(c("#ffffff"))
             p.setFont(theme.display_font(max(10, badge.height() * 2 // 3)))
             p.drawText(badge, Qt.AlignmentFlag.AlignCenter, "SERIE")
+        if self.hooks.is_watched(movie):  # visto: la spunta oro in alto a destra
+            _check(p, rect, max(20, rect.width() // 7))
         p.restore()
         if focused:
             p.setPen(QPen(c(theme.GOLD), 4))
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.drawRoundedRect(QRectF(rect).adjusted(-2, -2, 2, 2), radius + 2, radius + 2)
+
+    def _paint_progress(self, p: QPainter, movie: MovieFile, x: int, y: int, width: int, h: int) -> int:
+        """«Arrivato a 45:12» con la barretta, oppure «Già visto»; ritorna l'altezza usata."""
+        done = None if movie.series_rep else self.hooks.progress(movie)
+        watched = self.hooks.is_watched(movie)
+        if not watched and not (done is not None and 0 < done < 1):
+            return 0
+        p.setFont(theme.display_font(self._fs(13, 58, h), bold=False))
+        line_h = p.fontMetrics().height()
+        if watched:
+            _shadow_text(p, QRect(x, y, width, line_h), Qt.AlignmentFlag.AlignLeft, "✓  GIÀ VISTO", c(theme.GOLD))
+            return line_h + h // 70
+        bar_w, bar_h = int(width * 0.4), max(5, h // 160)
+        by = y + (line_h - bar_h) // 2
+        p.fillRect(QRect(x, by, bar_w, bar_h), QColor(255, 255, 255, 50))
+        p.fillRect(QRect(x, by, int(bar_w * done), bar_h), c(theme.RED))
+        resume = self.hooks.resume_ms(movie)
+        label = f"Arrivato a {_hms(resume)}" if resume else f"Visto al {int(done * 100)}%"
+        _shadow_text(p, QRect(x + bar_w + 14, y, width - bar_w - 14, line_h), Qt.AlignmentFlag.AlignLeft,
+                     label, "#d8d3e2")
+        return line_h + h // 70
+
+    def _paint_saga(self, p: QPainter, w: int, h: int) -> None:
+        """La saga: immagine di scena, nome, quanti ne hai, «Continua la saga» e tutte le locandine."""
+        info = self.saga or {}
+        image = self._images.get(f"{BACKDROP_SIZE}{info['bd']}") if info.get("bd") else None
+        if image is not None:
+            paint_cover(p, self.rect(), image, anchor_y=0.3)
+        shade = QLinearGradient(0, 0, 0, h)
+        shade.setColorAt(0.0, c(theme.BG, 110))
+        shade.setColorAt(0.45, c(theme.BG, 215))
+        shade.setColorAt(1.0, c(theme.BG, 252))
+        p.fillRect(self.rect(), shade)
+        self._paint_tint(p, image, 0.8, w, h)
+        x = int(w * 0.05)
+        y = int(h * 0.08)
+        p.setPen(c(theme.GOLD))
+        p.setFont(theme.display_font(self._fs(15, 52, h), bold=False))
+        p.drawText(QRect(x, y, w, h // 28), Qt.AlignmentFlag.AlignLeft, "LA SAGA")
+        y += h // 24
+        name = saga_folder_name(info["name"]) if info.get("name") else "La saga"
+        y += paint_title(p, QRect(x, y, int(w * 0.6), h // 7), name.upper(), None,
+                         self._fs(34, 12, h), self._fs(22, 26, h))
+        entries = self.saga_entries
+        owned = [e for e in entries if e.movie is not None]
+        seen = [e for e in owned if e.watched]
+        missing = len(entries) - len(owned)
+        stats = f"Ne hai {len(owned)} su {len(entries)}"
+        if seen:
+            stats += f"   ·   {len(seen)} già vist{'o' if len(seen) == 1 else 'i'}"
+        if missing:
+            stats += f"   ·   ne mancano {missing}" if missing > 1 else "   ·   ne manca 1"
+        p.setFont(theme.display_font(self._fs(16, 44, h), bold=False))
+        line_h = p.fontMetrics().height() + 4
+        y += h // 80
+        _shadow_text(p, QRect(x, y, w - 2 * x, line_h), Qt.AlignmentFlag.AlignLeft, stats, "#d8d3e2")
+        y += line_h + h // 40
+        items = self.saga_items()
+        self.saga_idx = max(0, min(self.saga_idx, len(items) - 1))
+        self._saga_hits = []
+        index = 0
+        if items and items[0][0] == "play":
+            nxt = items[0][1]
+            label = ("▶  Continua la saga:  " if seen else "▶  Inizia la saga:  ") + nxt.title
+            p.setFont(theme.display_font(self._fs(16, 46, h)))
+            bh = max(48, h // 16)
+            rect = QRect(x, y, p.fontMetrics().horizontalAdvance(label) + bh, bh)
+            path = QPainterPath()
+            path.addRoundedRect(QRectF(rect), 10, 10)
+            focused = self.saga_idx == 0
+            p.fillPath(path, c(theme.RED if focused else "#8e1b2b"))
+            if focused:
+                p.setPen(QPen(c(theme.TEXT), 3))
+                p.drawPath(path)
+            p.setPen(c(theme.TEXT))
+            p.drawText(rect, Qt.AlignmentFlag.AlignCenter, label)
+            self._saga_hits.append((rect, 0))
+            index = 1
+        # le locandine in ordine di uscita: quella scelta resta visibile (seconda da sinistra)
+        card_h = int(h * 0.36)
+        card_w = int(card_h * 2 / 3)
+        gap = max(14, card_w // 7)
+        top = int(h * 0.50)
+        chosen = self.saga_idx - index
+        first = max(0, chosen - 1) if chosen >= 0 else 0
+        cx = x
+        for i in range(first, len(entries)):
+            if cx > w:
+                break
+            e = entries[i]
+            focused = self.saga_idx == i + index
+            rect = QRect(cx, top, card_w, card_h)
+            if focused:
+                grow = card_w // 14
+                rect = rect.adjusted(-grow, -grow, grow, grow)
+            clip = QPainterPath()
+            clip.addRoundedRect(QRectF(rect), 12, 12)
+            p.save()
+            p.setClipPath(clip)
+            pm = self._poster(e.movie) if e.movie is not None else self._images.get(f"{SAGA_POSTER}{e.poster}")
+            if pm is not None and not pm.isNull():
+                paint_cover(p, rect, pm, anchor_y=0.5)
+            else:
+                p.fillRect(rect, c(theme.SURFACE_2))
+                p.setPen(c(theme.TEXT))
+                p.setFont(theme.display_font(max(14, rect.width() // 9)))
+                p.drawText(rect.adjusted(10, 10, -10, -10), Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap,
+                           e.title)
+            if e.movie is None:
+                p.fillRect(rect, QColor(10, 10, 16, 165))
+                band = QRect(rect.left(), rect.bottom() - rect.height() // 7, rect.width(), rect.height() // 7 + 1)
+                p.fillRect(band, QColor(0, 0, 0, 200))
+                p.setPen(c(theme.MUTED))
+                p.setFont(theme.display_font(max(12, band.height() // 2), bold=False))
+                p.drawText(band, Qt.AlignmentFlag.AlignCenter, "NON CE L'HAI")
+            elif e.watched:
+                _check(p, rect, max(22, rect.width() // 7))
+            p.restore()
+            if focused:
+                p.setPen(QPen(c(theme.GOLD), 4))
+                p.setBrush(Qt.BrushStyle.NoBrush)
+                p.drawRoundedRect(QRectF(rect).adjusted(-2, -2, 2, 2), 14, 14)
+            p.setFont(theme.display_font(self._fs(13, 62, h), bold=False))
+            p.setPen(c(theme.TEXT if focused else theme.MUTED))
+            caption = QRect(cx - gap // 2, top + card_h + h // 40, card_w + gap, h // 16)
+            p.drawText(caption, Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop | Qt.TextFlag.TextWordWrap,
+                       e.title + (f"  ·  {e.year}" if e.year else "  ·  prossimamente"))
+            self._saga_hits.append((rect, i + index))
+            cx += card_w + gap
+        p.setFont(theme.display_font(self._fs(13, 60, h), bold=False))
+        p.setPen(c(theme.MUTED))
+        p.drawText(QRect(x, h - h // 14, w - 2 * x, h // 30), Qt.AlignmentFlag.AlignLeft,
+                   "←  →  scegli     Invio  apri la scheda     Esc  torna al film")
+        self._paint_clock(p, w, h)
+
+
+def _check(p: QPainter, rect: QRect, d: int) -> None:
+    """La spunta oro dei titoli visti, in alto a destra della locandina."""
+    r = QRect(rect.right() - d - 8, rect.top() + 8, d, d)
+    p.setBrush(c(theme.GOLD))
+    p.setPen(Qt.PenStyle.NoPen)
+    p.drawEllipse(r)
+    p.setPen(QPen(QColor("#15120a"), max(2.0, d / 9), Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+    p.drawPolyline([QPointF(r.left() + d * 0.27, r.top() + d * 0.53), QPointF(r.left() + d * 0.44, r.top() + d * 0.70),
+                    QPointF(r.left() + d * 0.74, r.top() + d * 0.33)])
+    p.setBrush(Qt.BrushStyle.NoBrush)
 
 
 def _clip(text: str, metrics, width: int, lines: int) -> str:

@@ -571,19 +571,20 @@ def test_modalita_tv_scheda_prima_di_guarda(window):
     tv.trailer.disconnect()
     tv.trailer.connect(trailers.append)
 
-    def key(k):
-        tv.keyPressEvent(QKeyEvent(QEvent.Type.KeyPress, k, Qt.KeyboardModifier.NoModifier))
+    def key(k, times=1):
+        for _ in range(times):
+            tv.keyPressEvent(QKeyEvent(QEvent.Type.KeyPress, k, Qt.KeyboardModifier.NoModifier))
 
     movie = tv.current
     key(Qt.Key.Key_Return)                       # Invio: la scheda, non il film
     assert tv.detail is movie and played == []
     tv.grab()
     labels = [k for k, _l in tv.detail_buttons()]
-    assert labels == ["play", "trailer", "back"]
-    key(Qt.Key.Key_Right)
+    assert labels[0] == "play" and labels[-2:] == ["trailer", "back"] and "fav" in labels and "seen" in labels
+    key(Qt.Key.Key_Right, labels.index("trailer"))
     key(Qt.Key.Key_Return)                       # Trailer
     assert trailers == [movie]
-    key(Qt.Key.Key_Left)
+    key(Qt.Key.Key_Left, labels.index("trailer"))
     key(Qt.Key.Key_Return)                       # Guarda
     assert played == [movie]
     key(Qt.Key.Key_Escape)                       # Esc: torna alla collezione, non esce
@@ -1431,3 +1432,79 @@ def test_pulsante_tutta_la_saga(window, monkeypatch):
     monkeypatch.setattr(window, "_show_saga_page", opened.append)
     window.open_saga(film)
     assert opened and opened[0]["name"] == "Rocky"
+
+
+# ------------------------------------------------ 4.18: modalità TV più completa
+def test_tv_preferiti_visti_e_riprendi(window, monkeypatch):
+    from PySide6.QtCore import QEvent, Qt
+    from PySide6.QtGui import QKeyEvent
+    window.enter_tv()
+    tv = window.tv_view
+    tv.resize(1600, 900)
+    film = next(m for m in window.model.movies if m.kind == "film" and m.match)
+    monkeypatch.setattr(window, "_resume_for", lambda m: 2_712_000 if m is film else 0)
+    monkeypatch.setattr(window, "progress_fraction", lambda m: 0.4 if m is film else None)
+    tv.open_detail(film)
+    keys = [k for k, _l in tv.detail_buttons()]
+    assert keys[:3] == ["play", "fav", "seen"]
+    assert "Riprendi da 45:12" in tv.detail_buttons()[0][1]
+    tv.grab()
+
+    def press(key):
+        tv.keyPressEvent(QKeyEvent(QEvent.Type.KeyPress, key, Qt.KeyboardModifier.NoModifier))
+    if window._lists_ready():
+        press(Qt.Key.Key_Right)
+        press(Qt.Key.Key_Return)                                    # ♡ → ♥
+        assert window.in_list("Preferiti", film) or "Nei Preferiti" in tv.detail_buttons()[1][1]
+    tv.detail_btn = keys.index("seen")
+    press(Qt.Key.Key_Return)
+    assert window.is_watched(film) and "✓" in tv.detail_buttons()[keys.index("seen")][1]
+    tv.close_detail()
+    tv.grab()                                                       # spunta e barretta sulle locandine
+    window.exit_tv()
+
+
+def test_tv_saga_a_tutto_schermo(window, monkeypatch):
+    from PySide6.QtCore import QEvent, Qt
+    from PySide6.QtGui import QKeyEvent
+    film = next(m for m in window.model.movies if m.kind == "film" and m.match)
+    film.match.collection_id, film.match.collection = 1575, "Rocky - Collezione"
+    info = {"name": "Rocky - Collezione", "bd": "", "parts": [
+        {"id": film.match.tmdb_id, "title": film.display_title(), "year": 1976, "poster": ""},
+        {"id": 999999, "title": "Rocky II", "year": 1979, "poster": "/r2.jpg"}]}
+    monkeypatch.setattr(window, "_fetch_saga", lambda movie, done: done(info))
+    asked = []
+    monkeypatch.setattr(window.loader, "request", lambda path, size: asked.append((path, size)))
+    window.enter_tv()
+    tv = window.tv_view
+    tv.resize(1600, 900)
+    tv.open_detail(film)
+    tv.detail_btn = [k for k, _l in tv.detail_buttons()].index("saga")
+    played = []
+    tv.activated.disconnect()
+    tv.activated.connect(played.append)
+
+    def press(key):
+        tv.keyPressEvent(QKeyEvent(QEvent.Type.KeyPress, key, Qt.KeyboardModifier.NoModifier))
+    press(Qt.Key.Key_Return)
+    assert tv.saga is not None and ("/r2.jpg", "w342") in asked   # la locandina di quello che manca
+    assert tv.saga_items()[0][0] == "play"                          # «Inizia la saga»
+    tv.grab()
+    press(Qt.Key.Key_Return)
+    assert played == [film]
+    press(Qt.Key.Key_Right)
+    press(Qt.Key.Key_Right)                                         # Rocky II: non ce l'hai
+    press(Qt.Key.Key_Return)
+    assert tv.saga is not None
+    press(Qt.Key.Key_Escape)                                        # torna alla scheda
+    assert tv.saga is None and tv.detail is film
+    window.exit_tv()
+
+
+def test_colore_del_film_e_dissolvenza():
+    from PySide6.QtGui import QColor, QPixmap
+    from reorder_film.gui.tv_mode import backdrop_tint
+    red = QPixmap(200, 100)
+    red.fill(QColor("#c0201a"))
+    tint = backdrop_tint(red)
+    assert tint.red() > tint.blue() and tint.valueF() < 0.5        # rosso, ma scuro quanto basta

@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections import Counter
 
 from PySide6.QtCore import QModelIndex
+from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import QMessageBox
 
 from .. import APP_NAME
@@ -12,7 +13,8 @@ from ..organizer import MovieFile
 from .helpers import film_key
 from .home import build_sections
 from .model import MovieFilter
-from .tv_mode import TvChoices, TvFilters, TvRow, TvView, result_rows, tv_rows
+from .saga_page import saga_entries
+from .tv_mode import TvChoices, TvFilters, TvHooks, TvRow, TvView, result_rows, tv_rows
 from .window_lists import FAVORITES, list_label
 
 
@@ -38,7 +40,15 @@ class TvMixin:
         self._was_maximized = self.isMaximized()
         self.tv_view = TvView(self._tv_rows, self.model.poster_pixmap, self.loader.request, self.centralWidget(),
                               filters, self._tv_choices(),
-                              text_scale=float(self.settings.extra.get("scala_testo", 1.0)))
+                              text_scale=float(self.settings.extra.get("scala_testo", 1.0)),
+                              hooks=TvHooks(
+                                  is_favorite=lambda m: self._lists_ready() and self.in_list(FAVORITES, m),
+                                  toggle_favorite=lambda m: self.toggle_favorite([m]),
+                                  is_watched=lambda m: self.is_watched(m),
+                                  toggle_watched=lambda m: self.set_watched([m], not self.is_watched(m)),
+                                  progress=lambda m: self.progress_fraction(m),
+                                  resume_ms=lambda m: self._resume_for(m),
+                                  open_saga=self._tv_open_saga))
         self.tv_view.activated.connect(self._tv_activate)
         self.tv_view.trailer.connect(self.open_trailer)
         self.tv_view.closed.connect(self.exit_tv)
@@ -112,6 +122,19 @@ class TvMixin:
         if self.tv_view is not None:
             self.tv_view.setFocus()
 
-    def _tv_poster_loaded(self, key: str, _image) -> None:
-        if self.tv_view is not None and not key.startswith("w92"):
-            self.tv_view.update()
+    def _tv_poster_loaded(self, key: str, image) -> None:
+        tv = self.tv_view
+        if tv is None or key.startswith("w92"):
+            return
+        if key in tv.wanted and not image.isNull():  # le locandine della saga che non hai
+            tv.wanted.discard(key)
+            tv.image_loaded(key, QPixmap.fromImage(image))
+            return
+        tv.update()
+
+    def _tv_open_saga(self, movie: MovieFile) -> None:
+        """«La saga» nella scheda grande: la saga a tutto schermo (scaricata la prima volta)."""
+        def show(info: dict) -> None:
+            if self.tv_view is not None:
+                self.tv_view.show_saga(info, saga_entries(info, self._owned_cards(False), self.is_watched))
+        self._fetch_saga(movie, show)
