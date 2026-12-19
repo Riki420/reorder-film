@@ -7,6 +7,11 @@ Le versioni seguono lo schema `MAGGIORE.MINORE.CORREZIONE`:
 
 Ogni versione ha il suo exe nella pagina **Releases** del repository GitHub.
 
+## 4.16.0 — 19 dicembre 2026
+
+### 🏆 Classifica anche in modalità TV
+- Nella riga **I più votati** della modalità TV ci sono i grandi numeri della classifica (contorno oro, la locandina appoggiata sopra), come nella Home; quello del titolo scelto è più acceso.
+
 ## 4.15.0 — 19 dicembre 2026
 
 ### 🎬 Logo del titolo

@@ -175,7 +175,7 @@ Rispetta i filtri: scegli prima *Commedia* e *Anni 1990*, oppure solo *Serie TV*
 ## Modalità TV
 **Modalità TV** (in alto, oppure **F11**) mostra la collezione **a schermo intero**, da usare da lontano, per esempio con il PC collegato alla TV con un cavo HDMI:
 - in alto l'immagine di scena del titolo scelto, con il **logo del titolo** (la scritta del film, da TMDb, in italiano se c'è; altrimenti il titolo scritto, che si rimpicciolisce finché ci sta tutto), dati, le etichette della **qualità** (1080p/4K, HDR, audio, sottotitoli ITA) e la trama; testi con un'ombra e una sfumatura scura, che si leggono anche sopra immagini molto chiare;
-- sotto, le stesse righe della Home (recenti, Preferiti, liste, decenni), con locandine grandi;
+- sotto, le stesse righe della Home (recenti, Preferiti, liste, decenni), con locandine grandi; nella riga **I più votati** ci sono i grandi numeri della classifica accanto alle locandine;
 - **← →** scorrono la riga, **↑ ↓** cambiano riga, **Esc** esce. Funzionano anche il mouse e la rotella.
 - **Invio** (o doppio clic) apre la **scheda grande** del titolo, a tutto schermo: immagine di scena, locandina, dati, trama e i pulsanti **▶ Guarda** (per una serie **Stagioni ed episodi**), **Trailer** e **Indietro**, da scegliere con **← →** e confermare con **Invio**. **Esc** torna alla collezione.
 - **🎲 A caso** nella barra in alto apre la scheda di un titolo pescato fra quelli mostrati (con i filtri scelti); nella scheda **Un altro** ne pesca un altro.

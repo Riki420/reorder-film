@@ -1327,3 +1327,25 @@ def test_logo_nella_modalita_tv(window, monkeypatch):
     window._on_image_loaded(f"w500{tv.current.match.logo_path}", logo.toImage())
     assert tv._logo(tv.current) is not None
     tv.grab()                                                  # disegnato al posto del titolo
+
+
+def test_classifica_in_modalita_tv(tmp_path):
+    from PySide6.QtWidgets import QWidget
+    from reorder_film.gui.home import build_sections
+    from reorder_film.gui.tv_mode import TvView, tv_rows
+    make_files(tmp_path, [f"Film {i} ({2000 + i}).mkv" for i in range(12)])
+    movies = scan_folder(tmp_path)
+    for i, m in enumerate(movies):
+        m.match = match(100 + i, f"Film {i}", 2000 + i, ["Dramma"])
+        m.match.vote = 5.0 + i * 0.3
+    rows = tv_rows(movies, build_sections(movies))
+    top = next(r for r in rows if r.title == "I più votati")
+    assert top.ranked and not rows[0].ranked
+    host = QWidget()
+    host.resize(1600, 900)
+    tv = TvView(rows, lambda _m: None, lambda *a: None, host)
+    tv.resize(1600, 900)
+    tv.row = rows.index(top)
+    tv.grab()                                                   # numeri e locandine si disegnano
+    cards = [rect for rect, r, _i in tv._hits if r == tv.row]
+    assert len(cards) >= 2 and cards[1].left() - cards[0].right() > 60   # c'è spazio per il numero

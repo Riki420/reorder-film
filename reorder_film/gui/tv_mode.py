@@ -13,8 +13,8 @@ from collections import Counter
 from dataclasses import dataclass, field
 from typing import Callable
 
-from PySide6.QtCore import QEvent, QObject, QRect, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtCore import QEvent, QObject, QPointF, QRect, QRectF, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import QWidget
 
 from ..organizer import MovieFile, split_part
@@ -30,11 +30,12 @@ from .widgets import paint_cover
 class TvRow:
     title: str
     movies: list[MovieFile]
+    ranked: bool = False   # «I più votati»: i grandi numeri della classifica accanto alle locandine
 
 
 def tv_rows(movies: list[MovieFile], sections) -> list[TvRow]:
     """Le righe della Home (build_sections) con i titoli al posto degli indici."""
-    return [TvRow(s.title, [movies[i] for i in s.rows]) for s in sections if s.rows]
+    return [TvRow(s.title, [movies[i] for i in s.rows], getattr(s, "ranked", False)) for s in sections if s.rows]
 
 
 @dataclass
@@ -860,14 +861,34 @@ class TvView(QWidget):
             col = self.cols[r]
             first = max(0, col - 1)  # la locandina scelta resta la seconda da sinistra
             x = x0
+            rank_w = int(card_w * 0.55) if row.ranked else 0  # spazio per il numero, che finisce sotto la locandina
             for i in range(first, len(row.movies)):
                 if x > w:
                     break
-                rect = QRect(x, y, card_w, card_h)
+                if row.ranked:
+                    self._paint_rank(p, i + 1, x, y, rank_w, card_w, card_h, focused_row and i == col)
+                rect = QRect(x + rank_w, y, card_w, card_h)
                 self._paint_card(p, row.movies[i], rect, focused_row and i == col)
                 self._hits.append((rect, r, i))
-                x += card_w + gap
+                x += rank_w + card_w + gap
             y += card_h + title_h + 18
+
+    def _paint_rank(self, p: QPainter, rank: int, x: int, y: int, rank_w: int, card_w: int, card_h: int,
+                    focused: bool) -> None:
+        """Il grande numero della classifica: contorno oro, la locandina gli si appoggia sopra."""
+        font = theme.display_font(int(card_h * 0.82))
+        text = str(rank)
+        width = QFontMetrics(font).horizontalAdvance(text)
+        # il numero si allinea a destra nello spazio e si infila un po' sotto la locandina
+        base_x = x + rank_w + int(card_w * 0.12) - width
+        path = QPainterPath()
+        path.addText(QPointF(base_x, y + card_h - card_h * 0.04), font, text)
+        p.save()
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(QPen(c(theme.GOLD, 235 if focused else 170), max(2.0, card_h / 110)))
+        p.setBrush(c(theme.BG, 235))
+        p.drawPath(path)
+        p.restore()
 
     def _paint_card(self, p: QPainter, movie: MovieFile, rect: QRect, focused: bool) -> None:
         if focused:
