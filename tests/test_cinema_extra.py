@@ -1816,3 +1816,29 @@ def test_riserve_con_anno_e_somiglianza():
     assert "La storia di Trunks" in title_fallbacks("Special TV 02 La storia di Trunks")
     assert "Guerre stellari" in title_fallbacks("Star Wars Episodio Iv Una Nuova Speranza")
     assert "m The Shining" not in title_fallbacks("mm The Shining", 1980)       # «mm» non diventa «m»
+
+
+def test_i_corti_ignorano_gli_abbinamenti_vecchi(tmp_path):
+    """Con le versioni di prima «LT_01-01-1966…» era stato abbinato a «PRS 01»: l'archivio
+    non deve rimetterlo, e salvando la voce sbagliata va via."""
+    import sqlite3
+    from reorder_film.library import Library
+    from reorder_film.organizer import mark_series, scan_folder
+    make_files(tmp_path / "Corti", ["LT_01-01-1966_Gli.astrologi_The.astro-duck_@CartoonAnimeITA.avi",
+                                    "LT_02_11_1946_La_minaccia_del_topo_Mouse.avi"])
+    movies = scan_folder(tmp_path)
+    lib = Library(tmp_path)
+    lib.open()
+    wrong = match(1642467, "PRS 01", None, ["Azione"])
+    for m in movies:                       # come le versioni vecchie: abbinamento sbagliato salvato
+        m.local, m.match = False, wrong
+    lib.save(movies)
+    movies = scan_folder(tmp_path)         # di nuovo, con la versione nuova
+    loaded, _stale = lib.load_into(movies)
+    assert loaded == [] and all(m.match is None and m.local for m in movies)
+    groups = mark_series(movies)
+    assert len(groups) == 1                # tutti nella scheda unica
+    lib.save(movies)
+    rows = sqlite3.connect(tmp_path / ".reorderfilm" / "collezione.db").execute("SELECT count(*) FROM film").fetchone()[0]
+    lib.close()
+    assert rows == 0                       # le voci sbagliate sono sparite

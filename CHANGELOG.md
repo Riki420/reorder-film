@@ -7,6 +7,11 @@ Le versioni seguono lo schema `MAGGIORE.MINORE.CORREZIONE`:
 
 Ogni versione ha il suo exe nella pagina **Releases** del repository GitHub.
 
+## 4.23.1 — 19 dicembre 2026
+
+### Correzioni
+- Alcuni corti Looney Tunes comparivano con la locandina e i dati di serie e film sbagliati («PRS 01», «18H02», «29 10 88», «M3GAN 2.0»…): erano abbinamenti fatti dalle versioni precedenti, quando la data del nome veniva letta come titolo, e rimasti nell'archivio. Ora i corti ignorano quegli abbinamenti e tornano tutti nella scheda «Looney Tunes e Merrie Melodies»; alla prossima analisi le voci sbagliate (320) vengono tolte dall'archivio.
+
 ## 4.23.0 — 19 dicembre 2026
 
 ### 🐰 Corti Looney Tunes e Merrie Melodies

@@ -482,7 +482,9 @@ class Library:
         stale: dict[int, int] = {}
         for i, movie in enumerate(movies):
             key = keys.get(i)
-            if key is None:
+            if key is None or getattr(movie, "local", False):
+                # i corti riconosciuti dal nome non prendono abbinamenti salvati prima (spesso
+                # sbagliati: «Mm 03 05» era diventato «M3GAN 2.0»)
                 continue
             row = films.get(key)
             if row is None:
@@ -517,12 +519,15 @@ class Library:
         che non esistono più (cancellati o portati altrove).
         """
         now = time.time()
-        rows, tmdb_rows, current = [], [], set()
+        rows, tmdb_rows, current, dropped = [], [], set(), []
         for m in movies:
             rel = self._rel(m.path)
             if rel is None:
                 continue
             current.add(rel.lower())
+            if getattr(m, "local", False):
+                dropped.append((rel.lower(),))  # i corti: via le voci vecchie (abbinamenti sbagliati)
+                continue
             kind = manual_kind_code(m)
             if not (m.match or m.is_manual or kind):
                 continue
@@ -541,6 +546,7 @@ class Library:
                 stale = [k for k, p in c.execute("SELECT key, path FROM film")
                          if k not in current and not (self.root / p).exists()]
             c.executemany("DELETE FROM film WHERE key = ?", [(k,) for k in stale])
+            c.executemany("DELETE FROM film WHERE key = ?", dropped)
             c.executemany(
                 "INSERT OR REPLACE INTO film (key, path, size, tmdb_id, manual_title, manual_year, "
                 "manual_genre, updated, manual_kind) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", rows)
