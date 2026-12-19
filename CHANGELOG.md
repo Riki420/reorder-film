@@ -7,6 +7,14 @@ Le versioni seguono lo schema `MAGGIORE.MINORE.CORREZIONE`:
 
 Ogni versione ha il suo exe nella pagina **Releases** del repository GitHub.
 
+## 4.13.0 — 19 dicembre 2026
+
+### 🎨 Ritocchi estetici
+- **Titoli da cinema**: i titoli grandi usano Bebas Neue (incluso nell'app, licenza SIL OFL); i testi Segoe UI Variable su Windows 11.
+- **Vetro smerigliato**: dietro la scheda la collezione si vede sfocata; pannello dei filtri e messaggi a comparsa a vetro; menu semitrasparenti con gli angoli arrotondati.
+- **Etichetta delle serie** scura con il televisore e il numero di episodi, al posto di quella blu.
+- **Icone animate**: il cuore dei Preferiti fa un battito; nuovo pulsante **✓ Visto** nella scheda, con la spunta che si disegna.
+
 ## 4.12.0 — 19 dicembre 2026
 
 ### 📱 Ricerca dal telefono

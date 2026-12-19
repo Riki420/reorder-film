@@ -34,6 +34,7 @@ from . import theme
 from .attribution import TmdbBadge
 from .home import HomeView
 from .detail_popup import DetailPopup
+from .frost import FrostedFrame
 from .icons import icon, set_icon
 from .toast import StatusLabel, Toast
 from .detail_widgets import PosterStrip
@@ -449,7 +450,7 @@ class UiMixin:
 
     def _build_filters_panel(self, parent: QWidget) -> None:
         """Il pannello dei filtri, sopra la collezione, sotto il pulsante «Filtri»."""
-        panel = self.filters_panel = QFrame(parent, objectName="filtersPanel")
+        panel = self.filters_panel = FrostedFrame(parent, objectName="filtersPanel")
         shadow = QGraphicsDropShadowEffect(panel)
         shadow.setBlurRadius(40)
         shadow.setOffset(0, 10)
@@ -519,12 +520,14 @@ class UiMixin:
         set_icon(self.d_trailer, "play-circle", theme.TEXT)
         self.d_trailer.clicked.connect(lambda: self.open_trailer(self._detail_movie))
         self.d_fav = QPushButton("", objectName="squareButton")
-        self.d_fav.clicked.connect(lambda: self.toggle_favorite([self._detail_movie]))
+        self.d_fav.clicked.connect(self._detail_toggle_favorite)
+        self.d_seen = QPushButton("", objectName="squareButton")
+        self.d_seen.clicked.connect(self._detail_toggle_seen)
         self.d_lists = QPushButton("", objectName="squareButton")
         set_icon(self.d_lists, "list", theme.TEXT)
         self.d_lists.clicked.connect(lambda: self._lists_menu_at(self.d_lists, [self._detail_movie]))
         acts = self.d_header.actions
-        for b in (self.d_play, self.d_trailer, self.d_fav, self.d_lists):
+        for b in (self.d_play, self.d_trailer, self.d_fav, self.d_seen, self.d_lists):
             b.setCursor(Qt.CursorShape.PointingHandCursor)
             b.setMinimumHeight(42)
             acts.addWidget(b)

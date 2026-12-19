@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel, QMenu,
 from ..organizer import MovieFile, split_part
 from ..subtitles import SubtitleFile, SubtitleTrack, find_subtitles, read_srt
 from . import theme
+from .frost import glass_menu
 from .helpers import film_key
 from .icons import set_icon, spaced
 from .power import keep_awake
@@ -365,7 +366,7 @@ class PlayerWindow(QWidget):
         self.subs_btn.setVisible(bool(subs) or bool(self.ext_subs))
 
     def _tracks_menu(self, button: QPushButton, audio: bool) -> None:
-        menu = QMenu(self)
+        menu = glass_menu(QMenu(self))
         tracks = self.player.audioTracks() if audio else self.player.subtitleTracks()
         active = self.player.activeAudioTrack() if audio else self.player.activeSubtitleTrack()
         if not audio:

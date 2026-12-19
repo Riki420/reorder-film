@@ -2,14 +2,15 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QColor, QImage, QPixmap
+from PySide6.QtCore import QSize, Qt, QTimer
+from PySide6.QtGui import QColor, QIcon, QImage, QPixmap
 from PySide6.QtWidgets import QLabel
 
 from .. import organizer
 from ..organizer import MovieFile, split_part
 from . import theme
 from .detail_widgets import FlowBox, link_chip
+from .animated import check_pixmap, draw_check, pulse
 from .icons import set_icon, spaced
 from .helpers import BACKDROP_SIZE, breakable, human_size, rounded, series_html, similar_link
 from .model import MOVIE_ROLE, SIZE
@@ -213,7 +214,7 @@ class DetailMixin:
         self._detail_movie = movie
         self._thumbs_wanted.clear()
         for w in (self.d_play, self.d_search, self.d_fav, self.d_lists, self.d_open, self.d_genre, self.d_facts,
-                  self.d_external,
+                  self.d_external, self.d_seen,
                   self.d_file_title, self.d_file, self.d_target, self.d_tools_title):
             w.setVisible(has)
         self.d_trailer.setVisible(has and bool(movie.match or movie.manual_title))
@@ -344,6 +345,24 @@ class DetailMixin:
         else:
             spaced(self.d_play, f"Guarda {code}")
 
+    def _detail_toggle_favorite(self) -> None:
+        """♥: aggiunge o toglie dai Preferiti, e il cuore fa un battito."""
+        if self._detail_movie is None:
+            return
+        self.toggle_favorite([self._detail_movie])
+        pulse(self.d_fav)
+
+    def _detail_toggle_seen(self) -> None:
+        """✓: segna come visto (la spunta si disegna) o di nuovo da vedere."""
+        movie = self._detail_movie
+        if movie is None:
+            return
+        seen = not self.is_watched(movie)
+        self.set_watched([movie], seen)
+        self._show_detail(movie)
+        if seen:
+            draw_check(self.d_seen, theme.GREEN)
+
     def _detail_play(self) -> None:
         if self._series_in_detail():
             self.d_episodes.play_current()
@@ -375,6 +394,10 @@ class DetailMixin:
                                   "Cerca il trailer su YouTube")
         fav = self.in_list("Preferiti", movie)
         set_icon(self.d_fav, "heart-fill" if fav else "heart", "#ff4d63" if fav else theme.TEXT, size=18)
+        seen = self.is_watched(movie)
+        self.d_seen.setIcon(QIcon(check_pixmap(1.0, theme.GREEN if seen else theme.MUTED)))
+        self.d_seen.setIconSize(QSize(18, 18))
+        self.d_seen.setToolTip("Visto · un clic per segnarlo da vedere" if seen else "Segna come visto")
         self.d_fav.setToolTip("Togli dai Preferiti" if fav else "Aggiungi ai Preferiti (diventano una riga della Home)")
         lists = [n for n in self.lists if n != "Preferiti" and self.in_list(n, movie)]
         spaced(self.d_lists, str(len(lists)) if lists else "")

@@ -16,6 +16,7 @@ from ..parser import parse_episode
 from . import theme
 from .dialogs import DEFAULT_GENRES, GenreDialog, ManualSearchDialog
 from .helpers import expand_series, human_size, trailer_url
+from .frost import glass_menu
 from .icons import icon
 from .series_dialog import SeriesDialog
 from .tonight import TonightDialog, candidates
@@ -303,9 +304,10 @@ class ActionsMixin:
             subprocess.Popen(["explorer", "/select,", str(movie.path)])  # noqa: S603,S607
 
     def _styled_menu(self) -> QMenu:
-        menu = QMenu(self)
+        menu = glass_menu(QMenu(self))
         menu.setStyleSheet(
-            f"QMenu {{ background: {theme.SURFACE_2}; border: 1px solid {theme.BORDER}; border-radius: 8px; padding: 6px; }}"
+            "QMenu { background: rgba(28, 28, 38, 236); border: 1px solid rgba(255, 255, 255, 30); "
+            "border-radius: 10px; padding: 6px; }"
             f"QMenu::item {{ padding: 7px 18px; border-radius: 6px; }}"
             f"QMenu::item:selected {{ background: {theme.SURFACE_3}; color: {theme.GOLD}; }}"
         )

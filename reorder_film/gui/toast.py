@@ -3,8 +3,11 @@ Prendono il posto della riga di stato nel Cineportale."""
 
 from __future__ import annotations
 
-from PySide6.QtCore import QEasingCurve, QEvent, QObject, QPropertyAnimation, Qt, QTimer, Signal
+from PySide6.QtCore import QEasingCurve, QEvent, QObject, QPropertyAnimation, QRectF, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QPainter, QPixmap
 from PySide6.QtWidgets import QGraphicsOpacityEffect, QLabel, QWidget
+
+from .frost import paint_frost, snapshot_under
 
 SHOW_MS = 3400
 FADE_MS = 220
@@ -51,6 +54,7 @@ class Toast(QLabel):
         self.setFixedWidth(width)
         self.setFixedHeight(self.heightForWidth(width))
         self._place()
+        self._backdrop = snapshot_under(self)   # vetro: quello che c'è sotto, sfocato
         self.show()
         self.raise_()
         self._anim.stop()
@@ -58,6 +62,14 @@ class Toast(QLabel):
         self._anim.setEndValue(1.0)
         self._anim.start()
         self._timer.start()
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        paint_frost(p, QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), getattr(self, "_backdrop", QPixmap()), 10,
+                    QColor(24, 24, 34, 190))
+        p.end()
+        super().paintEvent(event)
 
     def _fade_out(self) -> None:
         self._anim.stop()

@@ -159,6 +159,7 @@ def test_sfondo_scaricato_con_i_dettagli(monkeypatch):
 
 # ------------------------------------------------------------- finestra
 QtWidgets = pytest.importorskip("PySide6.QtWidgets")
+QtCore = pytest.importorskip("PySide6.QtCore")
 
 
 @pytest.fixture
@@ -1188,3 +1189,57 @@ def test_salvaschermo_in_modalita_tv(window, monkeypatch):
     monkeypatch.setattr(tv.window(), "isActiveWindow", lambda: False)
     tv.start_saver()                                           # lettore davanti: niente salvaschermo
     assert not tv.saver
+
+
+# -------------------------------------------- 4.13: vetro, caratteri, animazioni
+def test_caratteri_e_vetro(window):
+    from PySide6.QtGui import QPixmap
+    from reorder_film.gui import theme
+    from reorder_film.gui.animated import check_pixmap
+    from reorder_film.gui.frost import blurred, glass_menu
+    big = theme.display_font(30)
+    assert big.family() == theme.CINEMA and big.pixelSize() > 30   # titoli da cinema
+    assert theme.display_font(14).family() != theme.CINEMA          # i piccoli restano leggibili
+    assert theme.display_font(30, bold=False).family() != theme.CINEMA
+    pm = QPixmap(200, 100)
+    assert blurred(pm).size() == pm.size()
+    menu = glass_menu(QtWidgets.QMenu())
+    assert menu.testAttribute(QtCore.Qt.WidgetAttribute.WA_TranslucentBackground)
+    empty, full = check_pixmap(0.0, "#3ecf8e").toImage(), check_pixmap(1.0, "#3ecf8e").toImage()
+    count = lambda im: sum(im.pixelColor(x, y).alpha() > 0 for x in range(im.width()) for y in range(im.height()))  # noqa: E731
+    assert count(empty) == 0 and count(full) > 50                   # la spunta si disegna
+    # pannello dei filtri e scheda: lo sfondo sfocato c'è
+    window._refresh_genres()
+    window._set_collection_enabled(True)
+    window.resize(1400, 900)
+    window.show()
+    window.filters_btn.click()
+    assert not window.filters_panel._backdrop.isNull()
+    window._close_filters_panel()
+    movie = window.model.movies[0]
+    window.open_detail(movie)
+    assert not window.detail_popup._backdrop.isNull()
+    window.progress_label.setText("Prova")
+    window._set_mode("cinema", save=False)
+    window.toast.show_message("Prova del vetro")
+    assert not window.toast._backdrop.isNull()
+
+
+def test_pulsante_visto_e_cuore(window):
+    inception = next(m for m in window.model.movies if m.display_title() == "Inception")
+    window.resize(1400, 900)
+    window.show()
+    window.open_detail(inception)
+    assert "Segna come visto" in window.d_seen.toolTip()
+    window.d_seen.click()                                       # la spunta si disegna
+    assert window.is_watched(inception) and "Visto" in window.d_seen.toolTip()
+    window.d_seen.click()
+    assert not window.is_watched(inception)
+    window.d_fav.click()                                        # il cuore fa un battito
+    assert window.in_list("Preferiti", inception)
+
+
+def test_etichetta_serie_elegante(window):
+    window._set_view("grid")
+    window.grid.resize(1200, 700)
+    window.grid.grab()                                          # la nuova etichetta si disegna

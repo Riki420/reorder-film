@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (QFrame, QGraphicsDropShadowEffect, QGraphicsOpaci
                                QWidget)
 
 from . import theme
+from .frost import blurred
 from .icons import set_icon
 
 CARD_W = 820       # larghezza massima della scheda
@@ -59,6 +60,10 @@ class DetailPopup(QWidget):
     # ------------------------------------------------------------ apertura
     def open(self) -> None:
         appearing = not self.isVisible()
+        if appearing:
+            # vetro: dietro la scheda la collezione si vede sfocata (foto presa prima di comparire)
+            parent = self.parentWidget()
+            self._backdrop = blurred(parent.grab(), factor=16)
         self._place()
         self.show()
         self.raise_()
@@ -116,7 +121,12 @@ class DetailPopup(QWidget):
     # -------------------------------------------------------------- eventi
     def paintEvent(self, _event) -> None:  # noqa: N802
         p = QPainter(self)
-        p.fillRect(self.rect(), QColor(5, 5, 8, 190))  # la collezione resta visibile, scurita
+        backdrop = getattr(self, "_backdrop", None)
+        if backdrop is not None and not backdrop.isNull():
+            p.drawPixmap(self.rect(), backdrop)
+            p.fillRect(self.rect(), QColor(5, 5, 8, 150))  # sfocata e velata
+        else:
+            p.fillRect(self.rect(), QColor(5, 5, 8, 190))  # la collezione resta visibile, scurita
 
     def mousePressEvent(self, event) -> None:  # noqa: N802
         if not self.card.geometry().contains(event.position().toPoint()):

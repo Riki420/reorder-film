@@ -40,6 +40,9 @@ COMPONENTI
 - Segno (codici QR) 1.6.6
     Licenza: BSD-3-Clause
     Sorgente: https://github.com/heuer/segno
+- Bebas Neue 2.000 (carattere dei titoli), Copyright 2010 Dharma Type
+    Licenza: SIL Open Font License 1.1 (scritta anche dentro il file del carattere)
+    Sorgente: https://github.com/dharmatype/Bebas-Neue  ·  testo: https://openfontlicense.org
 - Python
     Licenza: PSF License
     Sorgente: https://www.python.org/

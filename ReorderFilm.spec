@@ -5,7 +5,8 @@ a = Analysis(
     ['main.py'],
     pathex=[],
     binaries=[],
-    datas=[('LICENZE.txt', '.')],  # le licenze di terze parti, mostrate da Informazioni
+    datas=[('LICENZE.txt', '.'),                            # licenze di terze parti, in Informazioni
+           ('assets/fonts/BebasNeue-Regular.ttf', 'assets/fonts')],  # titoli da cinema (SIL OFL)
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},

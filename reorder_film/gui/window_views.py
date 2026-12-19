@@ -144,6 +144,7 @@ class ViewsMixin:
             self._close_filters_panel()
         else:
             self._place_filters_panel()
+            self.filters_panel.refresh_backdrop()  # vetro: lo sfondo sotto, sfocato
             self.filters_panel.show()
             self.filters_panel.raise_()
             self.filters_btn.setChecked(True)

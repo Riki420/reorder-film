@@ -27,9 +27,39 @@ def c(hex_color: str, alpha: int = 255) -> QColor:
     return col
 
 
-def display_font(size: int, bold: bool = True) -> QFont:
-    """Font condensato da locandina (Bahnschrift su Windows 10/11)."""
+CINEMA = "Bebas Neue"       # titoli grandi: il carattere da cinema incluso nell'app (licenza SIL OFL)
+CINEMA_FROM = 18            # da questa grandezza in su (sotto resta Bahnschrift, più leggibile)
+_fonts_loaded = False
+
+
+def load_fonts() -> None:
+    """Carica i caratteri inclusi nell'app (assets/fonts, anche dentro l'exe)."""
+    global _fonts_loaded
+    if _fonts_loaded:
+        return
+    _fonts_loaded = True
+    import sys
+    from pathlib import Path
+    base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[2]))
+    for path in sorted((base / "assets" / "fonts").glob("*.ttf")):
+        QFontDatabase.addApplicationFont(str(path))
+
+
+def text_family() -> str:
+    """I testi: Segoe UI Variable (Windows 11), altrimenti Segoe UI."""
     families = QFontDatabase.families()
+    return "Segoe UI Variable Text" if "Segoe UI Variable Text" in families else "Segoe UI"
+
+
+def display_font(size: int, bold: bool = True) -> QFont:
+    """Titoli: Bebas Neue (da cinema) dai 18 pixel in su; sotto, il condensato Bahnschrift."""
+    load_fonts()
+    families = QFontDatabase.families()
+    if bold and size >= CINEMA_FROM and CINEMA in families:
+        font = QFont(CINEMA)
+        font.setPixelSize(round(size * 1.16))  # solo maiuscole: un filo più grande per pareggiare
+        font.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, max(0.5, size / 40))
+        return font
     family = "Bahnschrift" if "Bahnschrift" in families else "Segoe UI"
     font = QFont(family)
     font.setPixelSize(size)
@@ -207,7 +237,7 @@ QToolButton#posterThumb, QToolButton#posterThumbCurrent {{
 QToolButton#posterThumb:hover {{ background: rgba(255, 255, 255, 10); color: {TEXT}; }}
 QToolButton#posterThumbCurrent {{ border-color: #5a4720; color: {GOLD}; }}
 QLabel#detailTitle {{ color: {TEXT}; }}
-QFrame#filtersPanel {{ background: {SURFACE}; border: 1px solid {BTN_BORDER_HOVER}; border-radius: 12px; }}
+QFrame#filtersPanel {{ background: transparent; border: 1px solid rgba(255, 255, 255, 34); border-radius: 12px; }}
 QPushButton#filterChip {{
     background: rgba(233, 180, 76, 28); color: {GOLD}; border: 1px solid #5a4720; border-radius: 8px;
     padding: 6px 10px; font-size: 12px;
@@ -218,7 +248,7 @@ QPushButton#edgeArrow {{
 }}
 QPushButton#edgeArrow:hover {{ background: rgba(30, 30, 40, 230); border-color: rgba(255, 255, 255, 70); }}
 QLabel#toast {{
-    background: #1d1d27; color: {TEXT}; border: 1px solid {BTN_BORDER_HOVER}; border-radius: 10px;
+    background: transparent; color: {TEXT}; border: 1px solid rgba(255, 255, 255, 34); border-radius: 10px;
     padding: 12px 16px; font-size: 13px;
 }}
 QFrame#playerTop, QFrame#playerBar {{ background: #0b0b10; }}
@@ -250,6 +280,12 @@ QListWidget#episodeList {{
 QListWidget#episodeList::item {{ padding: 0 12px; border-radius: 8px; }}
 QListWidget#episodeList::item:selected {{ background: {SURFACE_3}; color: {GOLD}; }}
 QListWidget#episodeList::item:hover {{ background: rgba(255, 255, 255, 8); }}
+QMenu {{
+    background: rgba(28, 28, 38, 236); border: 1px solid rgba(255, 255, 255, 30); border-radius: 10px; padding: 6px;
+}}
+QMenu::item {{ padding: 7px 18px; border-radius: 6px; }}
+QMenu::item:selected {{ background: {SURFACE_3}; color: {GOLD}; }}
+QMenu::separator {{ height: 1px; background: rgba(255, 255, 255, 25); margin: 5px 8px; }}
 QFrame#factsBox {{ background: rgba(255, 255, 255, 6); border: 1px solid {BTN_BORDER}; border-radius: 12px; }}
 QLabel#factKey {{ color: {MUTED}; font-size: 12px; }}
 QLabel#factValue {{ color: {TEXT}; font-size: 13px; }}

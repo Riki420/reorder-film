@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
 
 from ..organizer import split_part
 from . import theme
+from .icons import pixmap as icon_pixmap
 from .theme import c
 
 MOVIE_ROLE = Qt.ItemDataRole.UserRole + 1
@@ -436,14 +437,18 @@ class PosterDelegate(QStyledItemDelegate):
             p.setFont(tv_font)
             seasons = len({m.episode.season for m in movie.series_group if m.episode and m.episode.season is not None})
             n = len(movie.series_group)
-            text = f"SERIE · {n} EP" + (f" · {seasons} ST" if seasons > 1 else "")
+            # etichetta scura con il televisore: elegante, nei colori dell'app
+            text = f"{n} EP" + (f" · {seasons} ST" if seasons > 1 else "")
             x = poster_rect.x() + (38 if movie.status == "Fatto" and organize else 8)
-            tag = QRectF(x, poster_rect.y() + 8, p.fontMetrics().horizontalAdvance(text) + 16, 22)
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(c("#2a7de1", 235))
-            p.drawRoundedRect(tag, 6, 6)
-            p.setPen(c("#ffffff"))
-            p.drawText(tag, Qt.AlignmentFlag.AlignCenter, text)
+            tw = p.fontMetrics().horizontalAdvance(text)
+            tag = QRectF(x, poster_rect.y() + 8, tw + 36, 22)
+            p.setPen(QPen(c("#ffffff", 45), 1))
+            p.setBrush(c("#0b0b10", 205))
+            p.drawRoundedRect(tag, 11, 11)
+            p.drawPixmap(QRectF(tag.x() + 8, tag.y() + 4, 14, 14).toRect(), icon_pixmap("tv", theme.GOLD, 14))
+            p.setPen(c(theme.TEXT))
+            p.drawText(QRectF(tag.x() + 26, tag.y(), tw + 4, tag.height()),
+                       Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, text)
 
         # doppione: etichetta rossa sotto l'eventuale CD
         if movie.copies > 1 and details:
