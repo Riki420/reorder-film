@@ -173,13 +173,15 @@ Rispetta i filtri: scegli prima *Commedia* e *Anni 1990*, oppure solo *Serie TV*
 
 ## Modalità TV
 **Modalità TV** (in alto, oppure **F11**) mostra la collezione **a schermo intero**, da usare da lontano, per esempio con il PC collegato alla TV con un cavo HDMI:
-- in alto l'immagine di scena del titolo scelto, con titolo, dati e trama;
+- in alto l'immagine di scena del titolo scelto, con titolo, dati, le etichette della **qualità** (1080p/4K, HDR, audio, sottotitoli ITA) e la trama; testi con un'ombra e una sfumatura scura, che si leggono anche sopra immagini molto chiare;
 - sotto, le stesse righe della Home (recenti, Preferiti, liste, decenni), con locandine grandi;
 - **← →** scorrono la riga, **↑ ↓** cambiano riga, **Esc** esce. Funzionano anche il mouse e la rotella.
 - **Invio** (o doppio clic) apre la **scheda grande** del titolo, a tutto schermo: immagine di scena, locandina, dati, trama e i pulsanti **▶ Guarda** (per una serie **Stagioni ed episodi**), **Trailer** e **Indietro**, da scegliere con **← →** e confermare con **Invio**. **Esc** torna alla collezione.
+- **🎲 A caso** nella barra in alto apre la scheda di un titolo pescato fra quelli mostrati (con i filtri scelti); nella scheda **Un altro** ne pesca un altro.
+- I caratteri sono più grandi che nella finestra normale; si ingrandiscono ancora con *Impostazioni → Dimensione del testo*.
 
 ### Cercare e filtrare in modalità TV
-In cima c'è una barra con **🔍 Cerca**, **Tutti / 🎬 Film / 📺 Serie TV**, **Genere ▾**, **Anni ▾**, **Liste ▾** e **✕ Azzera**:
+In cima c'è una barra con **🔍 Cerca**, **Tutti / 🎬 Film / 📺 Serie TV**, **🎲 A caso**, **Genere ▾**, **Anni ▾**, **Liste ▾** e **✕ Azzera**:
 - **basta scrivere** per cercare: i risultati compaiono subito, dalla A alla Z (e, se sono tanti, anche divisi per decennio). **Invio** o **↓** porta ai risultati, **Esc** cancella la ricerca;
 - dalla prima riga, **↑** sale alla barra; **← →** scelgono la voce e **Invio** la usa. Genere, Anni e Liste aprono un menu al centro dello schermo, da scorrere con **↑ ↓** e confermare con **Invio** (con il numero di titoli accanto a ogni voce);
 - si parte dai filtri che avevi nella finestra, ma quelli cambiati in TV non toccano la finestra normale.
@@ -222,7 +224,7 @@ Nella cartella dei film l'app crea `.reorderfilm\` (nascosta), con `collezione.d
 - I **dati tuoi** (quale film è ogni file, scelte manuali, Preferiti e liste) restano per sempre.
 - I **dati di TMDb** (trame, locandine, regia, saghe…) **scadono dopo 6 mesi**, come chiedono i termini d'uso di TMDb. Appena sei online vengono riscaricati in automatico tramite l'ID del film, senza doverlo riconoscere di nuovo.
 - **Offline**, i film mai riconosciuti prima restano dove sono (stato «Offline») e vengono sistemati alla prima analisi online.
-- **Copia di sicurezza sul PC**: a ogni analisi, dopo «Ciak, si gira!» e alla chiusura, l'app copia in `%APPDATA%\ReorderFilm\backup\` i tuoi dati (quale film è ogni file e le scelte fatte a mano), non i video né i dati TMDb. Pesa pochi KB, viene salvata solo se è cambiato qualcosa e si tengono le ultime 10. Se l'archivio sull'hard disk sparisce o si rovina, alla prossima analisi l'app propone di ripristinarla. Puoi ripristinare una copia a scelta anche da *Impostazioni → Ripristina una copia di sicurezza…*: le scelte attuali vengono salvate prima, quindi si può tornare indietro.
+- **Copia di sicurezza sul PC**: a ogni analisi, dopo «Ciak, si gira!» e alla chiusura, l'app copia in `%APPDATA%\ReorderFilm\backup\` i tuoi dati (quale film è ogni file, le scelte fatte a mano, Preferiti e liste, i film visti e il punto raggiunto nel lettore), non i video né i dati TMDb. Il ripristino riporta anche visti e punto raggiunto. Pesa pochi KB, viene salvata solo se è cambiato qualcosa e si tengono le ultime 10. Se l'archivio sull'hard disk sparisce o si rovina, alla prossima analisi l'app propone di ripristinarla. Puoi ripristinare una copia a scelta anche da *Impostazioni → Ripristina una copia di sicurezza…*: le scelte attuali vengono salvate prima, quindi si può tornare indietro.
 - Se il disco non permette di scrivere l'archivio (in sola lettura o protetto dall'antivirus), l'app funziona lo stesso, solo senza archivio.
 
 ## Sicurezza dei file
@@ -259,7 +261,8 @@ Su un altro PC basta copiare l'exe e reinserire la chiave TMDb, oppure copiare a
 ```powershell
 pip install -r requirements-dev.txt
 python main.py        # avvia dal sorgente
-python -m pytest      # test automatici (circa 100, meno di un secondo)
+python -m pytest      # test automatici (oltre 230, circa un minuto)
+python tools/make_licenses.py   # aggiorna LICENZE.txt (componenti di terze parti)
 .\build.ps1           # crea dist\ReorderFilm.exe
 ```
 
@@ -302,6 +305,8 @@ Struttura del codice:
   - `home.py`, `series_dialog.py`, `dialogs.py`, `model.py`, `widgets.py`, `workers.py`: Home, scheda della serie, finestre di dialogo, modello dei dati, disegno delle locandine, lavori in sottofondo.
 
 ---
+
+**Componenti di terze parti**: l'elenco completo, con licenze e indirizzi del codice sorgente, è in [`LICENZE.txt`](LICENZE.txt), accanto all'exe e dentro l'app (*Impostazioni → Informazioni su Reorder Film → Licenze di terze parti*). Qt/PySide6 e FFmpeg (il motore del lettore) sono sotto licenza LGPL; l'elenco si rigenera con `python tools/make_licenses.py`.
 
 Lettura dei file video: [MediaInfo](https://mediaarea.net/MediaInfo) (licenza BSD-2-Clause), tramite pymediainfo.
 

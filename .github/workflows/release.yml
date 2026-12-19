@@ -36,6 +36,9 @@ jobs:
       - name: Test automatici
         run: python -m pytest
 
+      - name: Licenze di terze parti (dalle versioni installate)
+        run: python tools/make_licenses.py
+
       - name: Crea ReorderFilm.exe
         run: python -m PyInstaller --noconfirm --clean ReorderFilm.spec
 
@@ -62,4 +65,6 @@ jobs:
         with:
           name: Reorder Film ${{ github.ref_name }}
           body_path: release_notes.md
-          files: dist/ReorderFilm.exe
+          files: |
+            dist/ReorderFilm.exe
+            LICENZE.txt

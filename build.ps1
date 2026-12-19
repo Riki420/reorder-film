@@ -1,4 +1,4 @@
-# Crea dist\ReorderFilm.exe (un unico file, senza console)
+# Crea dist\ReorderFilm.exe (un unico file, senza console), come la Release su GitHub
 Set-Location $PSScriptRoot
 
 function Assert-Ok($step) {
@@ -9,20 +9,12 @@ python -m pip install --disable-pip-version-check -q -r requirements.txt
 Assert-Ok "installazione dipendenze"
 python tools\make_icon.py
 Assert-Ok "creazione icona"
+python tools\make_licenses.py
+Assert-Ok "elenco delle licenze"
 
-python -m PyInstaller --noconfirm --clean --onefile --windowed `
-    --name ReorderFilm `
-    --icon assets\icon.ico `
-    --exclude-module tkinter `
-    --exclude-module PySide6.QtWebEngineCore `
-    --exclude-module PySide6.QtWebEngineWidgets `
-    --exclude-module PySide6.QtQml `
-    --exclude-module PySide6.QtQuick `
-    --exclude-module PySide6.QtPdf `
-    --exclude-module PySide6.Qt3DCore `
-    --exclude-module PySide6.QtMultimedia `
-    --log-level WARN `
-    main.py
+# Le opzioni (moduli esclusi, icona, LICENZE.txt dentro l'exe) stanno in ReorderFilm.spec
+python -m PyInstaller --noconfirm --clean --log-level WARN ReorderFilm.spec
 Assert-Ok "PyInstaller"
 
-Write-Host "`nFatto: dist\ReorderFilm.exe" -ForegroundColor Yellow
+Copy-Item LICENZE.txt dist\LICENZE.txt -Force
+Write-Host "`nFatto: dist\ReorderFilm.exe (e dist\LICENZE.txt)" -ForegroundColor Yellow

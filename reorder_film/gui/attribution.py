@@ -138,11 +138,49 @@ class AboutDialog(QDialog):
         terms.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(TMDB_TERMS)))
         links.addWidget(site)
         links.addWidget(terms)
+        licenses = QPushButton("Licenze di terze parti", objectName="ghostButton")
+        licenses.clicked.connect(lambda: LicensesDialog(self).exec())
+        links.addWidget(licenses)
         links.addStretch(1)
         lay.addLayout(links)
 
         close = QPushButton("Chiudi", objectName="goldButton")
         close.setDefault(True)
+        close.clicked.connect(self.accept)
+        row = QHBoxLayout()
+        row.addStretch(1)
+        row.addWidget(close)
+        lay.addLayout(row)
+
+
+def licenses_text() -> str:
+    """LICENZE.txt: dentro l'exe (accanto ai file estratti) o nella cartella del progetto."""
+    import sys
+    from pathlib import Path
+    base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[2]))
+    for path in (base / "LICENZE.txt", Path(sys.executable).parent / "LICENZE.txt"):
+        try:
+            return path.read_text(encoding="utf-8")
+        except OSError:
+            continue
+    return "Il file LICENZE.txt non è stato trovato."
+
+
+class LicensesDialog(QDialog):
+    """Componenti di terze parti e testo delle loro licenze."""
+
+    def __init__(self, parent: QWidget | None = None):
+        from PySide6.QtWidgets import QPlainTextEdit
+        super().__init__(parent)
+        self.setWindowTitle("Licenze di terze parti")
+        self.resize(760, 620)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(22, 20, 22, 20)
+        self.text = QPlainTextEdit(licenses_text())
+        self.text.setReadOnly(True)
+        self.text.setStyleSheet("font-family: Consolas, monospace; font-size: 12px;")
+        lay.addWidget(self.text, 1)
+        close = QPushButton("Chiudi", objectName="goldButton")
         close.clicked.connect(self.accept)
         row = QHBoxLayout()
         row.addStretch(1)

@@ -232,6 +232,10 @@ class Library:
                                    c.execute("SELECT name, item, added FROM list_items ORDER BY name, item").fetchall()))
         return got or ([], [])
 
+    def _progress_rows(self) -> list[tuple]:
+        return self._run(lambda c: c.execute(
+            "SELECT mkey, position, duration, updated, watched FROM progress ORDER BY mkey").fetchall()) or []
+
     # ------------------------------------------------------- liste personali
     def list_key(self, movie: MovieFile) -> str | None:
         """Come si riconosce un titolo nelle liste: dall'ID di TMDb (resta uguale anche
@@ -277,7 +281,8 @@ class Library:
         self._run(write)
 
     def backup(self) -> Path | None:
-        """Copia sul PC i dati dell'utente (quali film sono i file, scelte manuali).
+        """Copia sul PC i dati dell'utente (quali film sono i file, scelte manuali, liste,
+        film visti e punto raggiunto nel lettore).
 
         Niente dati TMDb (si riscaricano dall'ID e scadono dopo 6 mesi), niente video.
         Una nuova copia solo se qualcosa è cambiato; si tengono le ultime BACKUP_KEEP.
@@ -285,9 +290,12 @@ class Library:
         cid = self.collection_id
         rows = self._film_rows()
         lists, items = self._list_rows()
-        if not cid or not (rows or items):
+        progress = self._progress_rows()
+        if not cid or not (rows or items or progress):
             return None
-        digest = hashlib.sha1(repr(([r[:7] + r[8:] for r in rows], lists, [i[:2] for i in items]))
+        # il punto raggiunto conta al minuto: pochi secondi in più non fanno una copia nuova
+        seen = [(k, p // 60000, d // 60000, w) for k, p, d, _u, w in progress]
+        digest = hashlib.sha1(repr(([r[:7] + r[8:] for r in rows], lists, [i[:2] for i in items], seen))
                               .encode("utf-8")).hexdigest()
         folder = backup_root() / cid
         try:
@@ -312,6 +320,7 @@ class Library:
                 out.executemany("INSERT INTO film VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", rows)
                 out.executemany("INSERT INTO lists VALUES (?, ?)", lists)
                 out.executemany("INSERT INTO list_items VALUES (?, ?, ?)", items)
+                out.executemany("INSERT INTO progress VALUES (?, ?, ?, ?, ?)", progress)
             out.close()
             for old in sorted(folder.glob("collezione-*.db"))[:-BACKUP_KEEP]:
                 old.unlink(missing_ok=True)
@@ -364,6 +373,9 @@ class Library:
             has_lists = _has_table(src, "lists")
             lists = src.execute("SELECT name, created FROM lists").fetchall() if has_lists else []
             items = src.execute("SELECT name, item, added FROM list_items").fetchall() if has_lists else []
+            has_progress = _has_table(src, "progress")
+            progress = src.execute("SELECT mkey, position, duration, updated, watched FROM progress").fetchall() \
+                if has_progress else []
         src.close()
 
         def write(c: sqlite3.Connection):
@@ -376,6 +388,9 @@ class Library:
                 c.execute("DELETE FROM list_items")
                 c.executemany("INSERT INTO lists VALUES (?, ?)", lists)
                 c.executemany("INSERT INTO list_items VALUES (?, ?, ?)", items)
+            if has_progress:  # le copie fatte prima della 4.10 non hanno i visti: si tengono quelli attuali
+                c.execute("DELETE FROM progress")
+                c.executemany("INSERT INTO progress VALUES (?, ?, ?, ?, ?)", progress)
 
         self._run(write)
         return len(rows)

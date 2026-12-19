@@ -1075,3 +1075,22 @@ def test_dimensione_del_testo(window, monkeypatch):
     appmod._apply_text_size()
     assert os.environ["QT_SCALE_FACTOR"] == "1.15"
     monkeypatch.delenv("QT_SCALE_FACTOR")
+
+
+# ---------------------------------------------------- 4.10: licenze di terze parti
+def test_licenze_di_terze_parti():
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    import importlib.util
+    from pathlib import Path
+    spec = importlib.util.spec_from_file_location("make_licenses", Path(__file__).parent.parent / "tools" / "make_licenses.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    build = mod.build
+    text = build()
+    for name in ("PySide6", "FFmpeg", "LGPL", "Requests", "Segno", "MediaInfo", "TMDB"):
+        assert name in text
+    from reorder_film.gui.attribution import LicensesDialog, licenses_text
+    assert "FFmpeg" in licenses_text()                       # il file del progetto (e dell'exe)
+    dlg = LicensesDialog()
+    assert "LGPL" in dlg.text.toPlainText()

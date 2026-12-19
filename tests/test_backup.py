@@ -127,3 +127,37 @@ def test_copie_ravvicinate_restano_in_ordine(tmp_path):
     assert names == sorted(names) and len(set(names)) == 4
     assert lib.backups()[0].path == paths[-1]  # la più recente per prima
     lib.close()
+
+
+def test_visti_e_punto_raggiunto_nella_copia(tmp_path):
+    lib, _ = _collection(tmp_path)
+    lib.set_progress("tmdb:680", 3_000_000, 9_000_000, False)       # Pulp Fiction a metà
+    lib.set_progress("file:filmino.mp4", 600_000, 600_000, True)     # visto
+    first = lib.backup()
+    with sqlite3.connect(first) as con:
+        assert con.execute("SELECT COUNT(*) FROM progress").fetchone()[0] == 2
+    con.close()
+    lib.set_progress("tmdb:680", 3_010_000, 9_000_000, False)       # 10 secondi dopo: stessa copia
+    assert lib.backup() == first
+    lib.set_progress("tmdb:680", 4_000_000, 9_000_000, False)       # un quarto d'ora dopo: copia nuova
+    second = lib.backup()
+    assert second != first
+    # l'archivio perde i visti: il ripristino li riporta
+    lib.clear_progress(["tmdb:680", "file:filmino.mp4"])
+    assert lib.progress() == {}
+    lib.restore(next(b for b in lib.backups() if b.path == second))
+    got = lib.progress()
+    assert got["tmdb:680"][0] == 4_000_000 and got["file:filmino.mp4"][3] is True
+    lib.close()
+
+
+def test_copie_vecchie_senza_visti_tengono_quelli_attuali(tmp_path):
+    lib, _ = _collection(tmp_path)
+    old = lib.backup()
+    with sqlite3.connect(old) as con:                               # come una copia di prima della 4.10
+        con.execute("DROP TABLE progress")
+    con.close()
+    lib.set_progress("tmdb:680", 3_000_000, 9_000_000, False)
+    lib.restore(next(b for b in lib.backups() if b.path == old))
+    assert "tmdb:680" in lib.progress()
+    lib.close()

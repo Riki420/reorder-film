@@ -5,7 +5,7 @@ a = Analysis(
     ['main.py'],
     pathex=[],
     binaries=[],
-    datas=[],
+    datas=[('LICENZE.txt', '.')],  # le licenze di terze parti, mostrate da Informazioni
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},

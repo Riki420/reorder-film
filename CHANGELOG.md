@@ -7,6 +7,19 @@ Le versioni seguono lo schema `MAGGIORE.MINORE.CORREZIONE`:
 
 Ogni versione ha il suo exe nella pagina **Releases** del repository GitHub.
 
+## 4.10.0 — 19 dicembre 2026
+
+### 🛟 Copie di sicurezza più complete
+- Le copie sul PC ora salvano anche i **film visti** e il **punto raggiunto** nel lettore; il ripristino li riporta. Le copie fatte prima tengono i visti attuali.
+
+### 📄 Licenze di terze parti
+- Nuovo file **LICENZE.txt** (accanto all'exe e nella Release) con tutti i componenti inclusi, la loro licenza e dove trovare il codice sorgente: Qt/PySide6 e FFmpeg (LGPL), Requests, MediaInfo, Segno e gli altri.
+- Si legge anche dall'app: *Impostazioni → Informazioni su Reorder Film → Licenze di terze parti*.
+
+### 🔧 Correzioni
+- `build.ps1` creava l'exe con opzioni vecchie, escludendo il motore del lettore integrato: ora usa lo stesso file di compilazione della Release.
+- README aggiornato con le novità della 4.9.
+
 ## 4.9.0 — 18 dicembre 2026
 
 ### 📺 Modalità TV più leggibile
