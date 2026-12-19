@@ -14,6 +14,7 @@ from .animated import check_pixmap, draw_check, pulse
 from .icons import set_icon, spaced
 from .helpers import BACKDROP_SIZE, breakable, human_size, rounded, series_html, similar_link
 from .model import MOVIE_ROLE, SIZE
+from .title_art import LOGO_SIZE
 from .player import fmt_time, resume_point
 
 
@@ -130,6 +131,14 @@ class DetailMixin:
             self._thumbs_wanted.discard(key)
             QTimer.singleShot(0, self._refresh_strips)
             return
+        if key.startswith(LOGO_SIZE) and not image.isNull():
+            # il logo del titolo: vetrina e modalità TV lo mettono al posto del titolo scritto
+            self._logos[key] = QPixmap.fromImage(image)
+            self.home.hero.image_loaded()
+            tv = getattr(self, "tv_view", None)
+            if tv is not None:
+                tv.image_loaded(key, self._logos[key])
+            return
         if not key.startswith(BACKDROP_SIZE) or image.isNull():
             return
         self._backdrops[key] = QPixmap.fromImage(image)
@@ -196,6 +205,18 @@ class DetailMixin:
         view.scrollTo(target)
         self._show_detail(target.data(MOVIE_ROLE))
         self._update_detail_nav()
+
+    def _logo_pixmap(self, movie: MovieFile) -> QPixmap | None:
+        """Il logo del titolo, se è già arrivato; altrimenti lo chiede (una volta)."""
+        path = movie.match.logo_path if movie.match else None
+        if not path:
+            return None
+        key = f"{LOGO_SIZE}{path}"
+        pm = self._logos.get(key)
+        if pm is None and key not in self._logos_asked:
+            self._logos_asked.add(key)
+            self.loader.request(path, LOGO_SIZE)
+        return pm
 
     def _backdrop_pixmap(self, movie: MovieFile) -> QPixmap | None:
         """L'immagine di scena di un titolo, se è già arrivata; altrimenti la chiede."""

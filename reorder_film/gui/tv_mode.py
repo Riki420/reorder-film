@@ -22,6 +22,7 @@ from . import theme
 from .helpers import BACKDROP_SIZE, film_key
 from .theme import c
 from .tonight import describe
+from .title_art import LOGO_SIZE, paint_title
 from .widgets import paint_cover
 
 
@@ -135,6 +136,7 @@ class TvView(QWidget):
         # caratteri un po' più grandi di prima, per leggere dal divano; × la scelta nelle Impostazioni
         self.scale = TV_TEXT * text_scale
         self._from_random = False
+        self._asked_logos: set[str] = set()
         self._rows_for = rows if callable(rows) else (lambda _f, r=rows: r)
         self.filters = filters or TvFilters()
         self.choices = choices or TvChoices()
@@ -412,6 +414,18 @@ class TvView(QWidget):
         self._idle.start()
         self.update()
 
+    def _logo(self, movie: MovieFile) -> QPixmap | None:
+        """Il logo del titolo, se c'è ed è già arrivato (altrimenti lo chiede, una volta)."""
+        path = movie.match.logo_path if movie.match else None
+        if not path:
+            return None
+        key = f"{LOGO_SIZE}{path}"
+        pm = self._images.get(key)
+        if pm is None and key not in self._asked_logos:
+            self._asked_logos.add(key)
+            self._request(path, LOGO_SIZE)
+        return pm
+
     def _want_image(self, movie: MovieFile) -> None:
         path = movie.match.backdrop_path if movie.match else None
         if path and f"{BACKDROP_SIZE}{path}" not in self._images:
@@ -655,12 +669,9 @@ class TvView(QWidget):
         p.drawText(QRect(tx, y, tw, h // 30), Qt.AlignmentFlag.AlignLeft,
                    "SERIE TV" if movie.kind == "episode" else "FILM")
         y += h // 26
-        p.setPen(c(theme.TEXT))
-        p.setFont(theme.display_font(self._fs(30, 13, h)))
-        title_rect = QRect(tx, y, tw, h // 5)
-        bound = p.boundingRect(title_rect, Qt.TextFlag.TextWordWrap, movie.display_title())
-        p.drawText(title_rect, Qt.TextFlag.TextWordWrap, movie.display_title())
-        y += min(bound.height(), title_rect.height()) + h // 60
+        used = paint_title(p, QRect(tx, y, int(tw * 0.9), h // 5), movie.display_title(), self._logo(movie),
+                           self._fs(30, 13, h), self._fs(20, 30, h))
+        y += used + h // 60
         p.setFont(theme.display_font(self._fs(15, 45, h), bold=False))
         meta_h = p.fontMetrics().height() + 6
         _shadow_text(p, QRect(tx, y, tw, meta_h), Qt.AlignmentFlag.AlignLeft, describe(movie), "#bdb8cc")
@@ -803,13 +814,9 @@ class TvView(QWidget):
         p.setFont(small)
         p.drawText(QRect(x, y, text_w, h // 30), Qt.AlignmentFlag.AlignLeft, self.rows[self.row].title.upper())
         y += h // 26
-        title_font = theme.display_font(self._fs(28, 15, h))
-        p.setFont(title_font)
-        p.setPen(c(theme.TEXT))
-        title_rect = QRect(x, y, text_w, h // 6)
-        bound = p.boundingRect(title_rect, Qt.TextFlag.TextWordWrap, movie.display_title())
-        p.drawText(title_rect, Qt.TextFlag.TextWordWrap, movie.display_title())
-        y += min(bound.height(), title_rect.height()) + h // 70
+        used = paint_title(p, QRect(x, y, int(text_w * 0.85), h // 6), movie.display_title(), self._logo(movie),
+                           self._fs(28, 15, h), self._fs(18, 32, h))
+        y += used + h // 70
         p.setFont(theme.display_font(self._fs(15, 48, h), bold=False))
         meta_h = p.fontMetrics().height() + 4
         _shadow_text(p, QRect(x, y, text_w, meta_h), Qt.AlignmentFlag.AlignLeft, describe(movie), "#bdb8cc")

@@ -53,7 +53,7 @@ def test_saga_regia_sport_e_simili_in_una_chiamata(monkeypatch):
     monkeypatch.setattr(c, "_get", fake_get)
     rocky = MovieMatch(1366, "Rocky", "Rocky", 1976, "Dramma", ["Dramma"], None, "", 7.8)
     assert c.fill_collection(rocky)
-    assert calls == [("/movie/1366", "credits,keywords,recommendations,videos", "it,en,null")]
+    assert calls == [("/movie/1366", "credits,keywords,recommendations,videos,images", "it,en,null")]
     assert rocky.collection == "Rocky - Collezione"
     assert rocky.directors == ["John G. Avildsen"]
     assert rocky.sport and rocky.genres == ["Sportivo", "Dramma"]

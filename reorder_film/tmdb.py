@@ -66,6 +66,7 @@ class MovieMatch:
     seasons: dict | None = None
     # Immagine di scena orizzontale (sfondo della scheda): "" = nessuna, None = non ancora cercata
     backdrop_path: str | None = None
+    logo_path: str | None = None    # logo del titolo (PNG trasparente): None = non cercato, "" = nessuno
 
     @property
     def is_tv(self) -> bool:
@@ -104,6 +105,22 @@ SPORT_KEYWORDS = {
     "baseball", "ice hockey", "hockey", "tennis", "golf", "rugby", "volleyball", "cycling", "motorsport",
     "formula one (f1)", "olympic games", "surfing", "skateboarding", "marathon", "wrestling",
 }
+
+
+def best_logo(logos: list[dict]) -> str:
+    """Il logo del titolo da mostrare: italiano, poi inglese, poi senza lingua; fra quelli
+    della stessa lingua il più votato. Solo PNG (gli SVG Qt li disegnerebbe male)."""
+    rank = {"it": 0, "en": 1, None: 2, "": 2}
+    best = None
+    for logo in logos or []:
+        path = logo.get("file_path") or ""
+        lang = logo.get("iso_639_1")
+        if not path.lower().endswith(".png") or lang not in rank:
+            continue
+        key = (rank[lang], -float(logo.get("vote_average") or 0), -int(logo.get("width") or 0))
+        if best is None or key < best[0]:
+            best = (key, path)
+    return best[1] if best else ""
 
 
 def best_trailer(videos: list[dict]) -> tuple[str, str | None]:
@@ -256,7 +273,8 @@ class TMDbClient:
                   for s in item.get("seasons", []) if s.get("season_number") is not None}
         return {"t": time.time(), "id": coll.get("id"), "name": coll.get("name"), "dirs": directors,
                 "sport": bool(keywords & SPORT_KEYWORDS), "sim": similar, "trl": trailer, "trl_lang": lang,
-                "seasons_n": counts or None, "bd": item.get("backdrop_path") or ""}
+                "seasons_n": counts or None, "bd": item.get("backdrop_path") or "",
+                "lg": best_logo((item.get("images") or {}).get("logos", []))}
 
     @staticmethod
     def _apply_extra(match: MovieMatch, info: dict) -> None:
@@ -269,6 +287,8 @@ class TMDbClient:
         match.trailer_lang = info.get("trl_lang")
         if "bd" in info:
             match.backdrop_path = info.get("bd") or ""
+        if "lg" in info:
+            match.logo_path = info.get("lg") or ""
         if match.is_tv:
             match.season_counts = info.get("seasons_n") or {}
         apply_sport_genre(match)
@@ -276,21 +296,24 @@ class TMDbClient:
     def fill_collection(self, match: MovieMatch, offline: bool = False) -> bool:
         """Aggiunge al film saga e regia (dalla cache o, se online, da TMDb: una chiamata)."""
         if (match.collection_checked and match.directors is not None and match.sport is not None
-                and match.similar is not None and match.trailer is not None and match.backdrop_path is not None):
+                and match.similar is not None and match.trailer is not None and match.backdrop_path is not None
+                and match.logo_path is not None):
             return True
         key = f"tv{match.tmdb_id}" if match.is_tv else str(match.tmdb_id)
         with self._cache_lock:
             info = self._collections.get(key)
         usable = info is not None and "trl" in info  # voci vecchie: mancano regia, sport, simili o trailer
-        if not usable or "bd" not in info:  # (prima della 3.5 mancava anche lo sfondo)
+        # (prima della 3.5 mancava lo sfondo, prima della 4.15 il logo del titolo)
+        if not usable or "bd" not in info or "lg" not in info:
             if offline:
                 if usable:
-                    self._apply_extra(match, info)  # senza internet: tutto tranne lo sfondo
+                    self._apply_extra(match, info)  # senza internet: tutto quello che c'è già
                 return usable
             try:
                 kind = "tv" if match.is_tv else "movie"
                 item = self._get(f"/{kind}/{int(match.tmdb_id)}", _attempts=3, language=LANGUAGE,
-                                 append_to_response="credits,keywords,recommendations,videos",
+                                 append_to_response="credits,keywords,recommendations,videos,images",
+                                 include_image_language="it,en,null",
                                  include_video_language="it,en,null")
             except InvalidKeyError:
                 raise
@@ -332,7 +355,8 @@ class TMDbClient:
         """Riscarica una serie già riconosciuta tramite l'ID (dati scaduti dopo 6 mesi)."""
         try:
             item = self._get(f"/tv/{int(tmdb_id)}", _attempts=3, language=LANGUAGE,
-                             append_to_response="credits,keywords,recommendations,videos",
+                             append_to_response="credits,keywords,recommendations,videos,images",
+                                 include_image_language="it,en,null",
                              include_video_language="it,en,null")
         except InvalidKeyError:
             raise
@@ -442,7 +466,8 @@ class TMDbClient:
         """Riscarica un film già riconosciuto tramite il suo ID (dati scaduti dopo 6 mesi)."""
         try:
             item = self._get(f"/movie/{int(tmdb_id)}", _attempts=3, language=LANGUAGE,
-                             append_to_response="credits,keywords,recommendations,videos",
+                             append_to_response="credits,keywords,recommendations,videos,images",
+                                 include_image_language="it,en,null",
                                  include_video_language="it,en,null")
         except InvalidKeyError:
             raise

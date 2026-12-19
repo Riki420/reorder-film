@@ -1274,3 +1274,56 @@ def test_cuore_sulla_locandina(window, monkeypatch):
     window.grid.itemDelegate().editorEvent(click, window.proxy, opt, index)
     assert not window.in_list("Preferiti", window._movie_at(index))
     window._set_mode("cinema", save=False)
+
+
+# ------------------------------------------------ 4.15: logo del titolo
+def test_scelta_del_logo():
+    from reorder_film.tmdb import best_logo
+    logos = [{"file_path": "/en.png", "iso_639_1": "en", "vote_average": 9},
+             {"file_path": "/it.png", "iso_639_1": "it", "vote_average": 5},
+             {"file_path": "/it.svg", "iso_639_1": "it", "vote_average": 10},
+             {"file_path": "/fr.png", "iso_639_1": "fr", "vote_average": 10}]
+    assert best_logo(logos) == "/it.png"                       # prima l'italiano (e solo PNG)
+    assert best_logo(logos[:1] + logos[3:]) == "/en.png"
+    assert best_logo([{"file_path": "/x.png", "iso_639_1": None}]) == "/x.png"
+    assert best_logo([]) == ""
+
+
+def test_titolo_senza_tagli_e_logo():
+    from PySide6.QtCore import QRect
+    from PySide6.QtGui import QColor, QPainter, QPixmap
+    from reorder_film.gui.title_art import logo_is_visible, paint_title
+    canvas = QPixmap(800, 300)
+    canvas.fill(QColor("#000000"))
+    p = QPainter(canvas)
+    long = "L'urlo di Chen terrorizza anche l'Occidente"
+    used = paint_title(p, QRect(0, 0, 600, 120), long, None, 90, 30)
+    assert used <= 120                                         # si rimpicciolisce: niente righe tagliate
+    white = QPixmap(500, 120)
+    white.fill(QColor("#ffffff"))
+    assert logo_is_visible(white)
+    used = paint_title(p, QRect(0, 150, 300, 100), long, white, 90, 30)
+    assert used == 72                                          # il logo entra in larghezza, proporzioni intatte
+    black = QPixmap(500, 120)
+    black.fill(QColor("#050505"))
+    assert not logo_is_visible(black)                          # logo nero: meglio il titolo scritto
+    p.end()
+
+
+def test_logo_nella_modalita_tv(window, monkeypatch):
+    from PySide6.QtGui import QColor, QPixmap
+    asked = []
+    monkeypatch.setattr(window.loader, "request", lambda path, size: asked.append((path, size)))
+    for m in window.model.movies:
+        if m.match:
+            m.match.logo_path = f"/logo{m.match.tmdb_id}.png"
+    window.enter_tv()
+    tv = window.tv_view
+    tv.resize(1600, 900)
+    tv.grab()
+    assert any(size == "w500" for _p, size in asked)           # il logo viene chiesto
+    logo = QPixmap(500, 150)
+    logo.fill(QColor("#ffffff"))
+    window._on_image_loaded(f"w500{tv.current.match.logo_path}", logo.toImage())
+    assert tv._logo(tv.current) is not None
+    tv.grab()                                                  # disegnato al posto del titolo

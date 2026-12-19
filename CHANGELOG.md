@@ -7,6 +7,15 @@ Le versioni seguono lo schema `MAGGIORE.MINORE.CORREZIONE`:
 
 Ogni versione ha il suo exe nella pagina **Releases** del repository GitHub.
 
+## 4.15.0 — 19 dicembre 2026
+
+### 🎬 Logo del titolo
+- In modalità TV e nella vetrina della Home, al posto del titolo scritto c'è il **logo del film** (la scritta come sulla locandina), da TMDb: in italiano se c'è, altrimenti in inglese. I loghi neri, che su sfondo scuro non si vedrebbero, lasciano il posto al titolo scritto.
+- Il logo si scarica alla prima analisi online, una volta sola per tutta la collezione (come le immagini di scena), e scade dopo 6 mesi come le locandine.
+
+### Correzioni
+- In modalità TV i titoli lunghi venivano tagliati a metà della seconda riga: ora il titolo scritto si rimpicciolisce finché ci sta tutto.
+
 ## 4.14.0 — 19 dicembre 2026
 
 ### 💬 Sottotitoli scaricati a parte

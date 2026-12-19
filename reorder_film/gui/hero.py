@@ -15,6 +15,7 @@ from . import theme
 from .icons import set_icon
 from .theme import c
 from .tv_mode import _clip
+from .title_art import paint_title
 from .widgets import paint_cover
 
 SLIDES = 6            # titoli in vetrina
@@ -63,6 +64,7 @@ class HomeHero(QWidget):
         self.setFixedHeight(HEIGHT)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self._backdrop = backdrop or (lambda _m: None)
+        self._logo: Callable[[MovieFile], QPixmap | None] = lambda _m: None
         self.movies: list[MovieFile] = []
         self.index = 0
         self._previous: MovieFile | None = None
@@ -83,8 +85,10 @@ class HomeHero(QWidget):
         self.anim.valueChanged.connect(self._on_fade)
 
     # ------------------------------------------------------------ contenuto
-    def set_source(self, backdrop: Callable[[MovieFile], QPixmap | None]) -> None:
+    def set_source(self, backdrop: Callable[[MovieFile], QPixmap | None],
+                   logo: Callable[[MovieFile], QPixmap | None] | None = None) -> None:
         self._backdrop = backdrop
+        self._logo = logo or (lambda _m: None)
 
     def set_movies(self, movies: list[MovieFile]) -> None:
         self.movies = list(movies)
@@ -197,12 +201,8 @@ class HomeHero(QWidget):
         label = "NUOVO NELLA COLLEZIONE" if self.index < max(1, len(self.movies) // 2) else "IN EVIDENZA"
         p.drawText(QRect(x, y, w, 18), Qt.AlignmentFlag.AlignLeft, label)
         y += 26
-        p.setPen(c(theme.TEXT))
-        p.setFont(theme.display_font(40))
-        title_rect = QRect(x, y, w, 96)
-        bound = p.boundingRect(title_rect, Qt.TextFlag.TextWordWrap, movie.display_title())
-        p.drawText(title_rect, Qt.TextFlag.TextWordWrap, movie.display_title())
-        y += min(bound.height(), title_rect.height()) + 6
+        used = paint_title(p, QRect(x, y, int(w * 0.85), 96), movie.display_title(), self._logo(movie), 40, 26)
+        y += used + 8
         meta = []
         if movie.display_year():
             meta.append(str(movie.display_year()))
