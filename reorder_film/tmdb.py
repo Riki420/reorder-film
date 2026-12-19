@@ -587,11 +587,13 @@ class TMDbClient:
             if year:
                 near = [m for m in candidates if m.year and abs(m.year - year) <= 1]
                 candidates = near or candidates
+        shortened = False
         if not candidates:
             # Ultimo tentativo: togliamo l'ultima parola (spesso residuo del gruppo)
             words = title.split()
             if len(words) > 2:
                 candidates = search(" ".join(words[:-1]), year)
+                shortened = True
         if not candidates:
             return None
 
@@ -622,6 +624,9 @@ class TMDbClient:
             sim = max(sim, 0.6)
         # Se non c'è anno e la somiglianza è bassa, meglio "da verificare" che sbagliare
         if sim < 0.45 and not (year and best.year == year):
+            return None
+        # trovato solo togliendo una parola: deve somigliare davvero («Lillo e…» non è «Lillo e Greg»)
+        if shortened and sim < 0.6 and not (year and best.year == year):
             return None
         return best
 

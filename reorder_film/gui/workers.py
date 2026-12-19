@@ -14,7 +14,7 @@ from PySide6.QtGui import QImage
 from .. import organizer
 from ..library import Library
 from ..organizer import OFFLINE_STATUS, MovieFile
-from ..parser import deleet_variants, folder_hint, title_fallbacks, title_has_part
+from ..parser import deleet_variants, folder_hint, parse_filename, title_fallbacks, title_has_part
 from ..videoinfo import VideoInfo, read_video_info
 from ..tmdb import InvalidKeyError, OfflineError, TMDbClient
 
@@ -75,7 +75,13 @@ def lookup_movie(client: TMDbClient, movie: MovieFile, offline: bool = False):
     # scritto a mano dall'utente (così si scopre anche l'anno che nel nome manca)
     hint = folder_hint(movie.path)
     fallbacks = [(alt, p.year) for alt in deleet_variants(p.title)]
-    fallbacks += [(alt, p.year) for alt in title_fallbacks(p.title)]
+    try:
+        folder_name = parse_filename(movie.path.parent.name).title
+    except (AttributeError, ValueError):
+        folder_name = None
+    for alt in title_fallbacks(p.title, p.year, folder_name):
+        fallbacks.append((alt, p.year))
+        fallbacks += [(leet, p.year) for leet in deleet_variants(alt)]  # «Gr4v1ty 72» → «Gravity»
     if movie.manual_title and movie.manual_title.strip().lower() != p.title.lower():
         fallbacks.append((movie.manual_title.strip(), movie.manual_year))
     # la cartella conta subito per i file numerati di una raccolta («dragonball movies\05 …»)

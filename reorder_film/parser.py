@@ -21,7 +21,7 @@ JUNK_WORDS = {
     "dvdscr", "dvd", "dvd5", "dvd9", "dvdmux", "webrip", "webdl", "web", "webmux",
     "hdtv", "hdrip", "tvrip", "satrip", "dtt", "dttrip", "cam", "camrip", "ts", "tc",
     "telesync", "screener", "scr", "r5", "hdcam", "hdts", "vhsrip",
-    "amzn", "nf", "dsnp", "hmax", "atvp", "now", "netflix", "amazon", "disney",
+    "amzn", "nf", "dsnp", "hmax", "atvp", "netflix", "amazon", "disney",
     # codec video / audio
     "x264", "x265", "h264", "h265", "hevc", "avc", "xvid", "divx", "av1", "vp9",
     "10bit", "8bit", "hdr", "hdr10", "dv", "dovi", "sdr",
@@ -30,12 +30,14 @@ JUNK_WORDS = {
     # lingua / sottotitoli
     "ita", "italian", "italiano", "eng", "english", "multi", "multisub", "dual",
     "dub", "dubbed", "sub", "subs", "subbed", "subita", "sottotitoli", "audio",
-    "md", "ld", "line", "mic", "ac3ita", "ita-eng", "itaeng", "spa", "fre", "ger",
+    "md", "ld", "mic", "ac3ita", "ita-eng", "itaeng", "spa", "fre", "ger",
     # versione / varie
     "extended", "uncut", "unrated", "remastered", "directors", "director's",
     "theatrical", "proper", "repack", "rerip", "internal", "limited", "complete",
-    "final", "cut", "edition", "imax", "3d", "sbs", "hsbs", "ou", "hou",
-    "rip", "mux", "upscale", "upscaled", "dl", "full", "fullhd",
+    "cut", "edition", "imax", "3d", "sbs", "hsbs", "ou", "hou",
+    "rip", "mux", "upscale", "upscaled", "dl", "fullhd",
+    # estensioni finite dentro il nome («Film.mkv.mp4»), programmi di conversione
+    "mkv", "mp4", "avi", "m4v", "converter",
     # streaming
     "streaming", "stream", "streamingita", "gratis",
 }
@@ -172,7 +174,17 @@ def _normalize_separators(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
+# Parole tecniche che a volte stanno PRIMA del titolo («DivX ITA - Full metal jacket»)
+LEADING_TECH = {"divx", "xvid", "ita", "italian", "dvdrip", "bdrip", "brrip", "webrip", "hdtv", "x264", "h264",
+                "ac3", "dvd", "film", "video", "download", "down", "load"}
+
+
 def _cut_at_junk(words: list[str]) -> list[str]:
+    # via le parole tecniche in testa, se dopo resta un titolo
+    while len(words) > 1 and re.sub(r"[^\w]", "", words[0]).lower() in LEADING_TECH:
+        words = words[1:]
+    while words and words[0] in ("-", "–"):
+        words = words[1:]
     for i, word in enumerate(words):
         token = re.sub(r"[^\w'\-]", "", word).lower()
         if not token:
@@ -180,6 +192,9 @@ def _cut_at_junk(words: list[str]) -> list[str]:
         bare = token.replace("-", "")
         if i == 0:
             continue  # la prima parola è sempre titolo (es. "Web", "Cam", "Dune")
+        # numeri lunghi («476737») e nomi di siti di torrent («JackTorrents») chiudono il titolo
+        if re.fullmatch(r"\d{5,}", token) or "torrent" in token:
+            return words[:i]
         if token in JUNK_WORDS or bare in JUNK_WORDS or RESOLUTION_RE.fullmatch(token):
             return words[:i]
         # gruppo di rilascio attaccato con trattino, es. "x264-SPARKS"
@@ -198,7 +213,8 @@ def _tidy_title(title: str) -> str:
     letters = [c for c in title if c.isalpha()]
     if letters and (all(c.isupper() for c in letters) or all(c.islower() for c in letters)):
         title = " ".join(
-            w if w.isdigit() or "." in w else w.capitalize() for w in title.split(" ")
+            w if w.isdigit() or "." in w else (w.upper() if re.fullmatch(r"[ivxIVX]{2,4}", w) else w.capitalize())
+            for w in title.split(" ")
         )
     return title
 
@@ -228,7 +244,12 @@ def _parse(raw: str, part: int | None) -> ParsedName:
     while prev != raw:
         prev = raw
         raw = LEADING_JUNK.sub("", raw, count=1)
-    raw = URL_ANYWHERE.sub(" ", raw)
+    # «The.Breakfast.Club», «Ted.tv»: nei nomi con i punti una parola seguita da .club o
+    # .tv è il titolo, non un sito (i siti veri hanno il www o stanno in STREAMING_RE)
+    if raw.count(".") >= 2:
+        raw = re.sub(r"(?:https?://)?www\.[a-z0-9\-.]+\.[a-z]{2,6}\b", " ", raw, flags=re.IGNORECASE)
+    else:
+        raw = URL_ANYWHERE.sub(" ", raw)
     raw = STREAMING_RE.sub(" ", raw)
 
     # Anno dentro parentesi: (2010) [2010]
@@ -244,6 +265,8 @@ def _parse(raw: str, part: int | None) -> ParsedName:
     # canali e account ("@NetfluzFilm", "@CartoonAnimeITA")
     cleaned = re.sub(r"\[[^\]]*\]|\{[^}]*\}", " ", title_part if title_part is not None else raw)
     cleaned = re.sub(r"(?:^|(?<=[\s._\-]))@[A-Za-z][A-Za-z0-9]*", " ", cleaned)
+    cleaned = re.sub(r"^[\s._\-]*(?:film[\s._]+)?down[\s._]*load(?:[\s._]+film)?\b", " ", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"^[\s._\-]*parte[\s._\-]*\d[\s._\-]*", " ", cleaned, flags=re.IGNORECASE)
     text = _normalize_separators(cleaned)
 
     if year is None:
@@ -263,6 +286,12 @@ def _parse(raw: str, part: int | None) -> ParsedName:
         # Fallback: niente di riconoscibile, usiamo il nome normalizzato
         title = _tidy_title(_normalize_separators(stem))
 
+    # «Death of a Salesman 01», «… 02»: due metà dello stesso film
+    if part is None:
+        half = re.search(r"\s0([1-9])$", title)
+        if half and len(title) > half.start() + 2 and half.start() > 2:
+            title, part = title[: half.start()].rstrip(" -"), int(half.group(1))
+
     # Numero d'ordine in testa: "01 La casa", "02_Che pasticcio…" (con lo zero davanti:
     # «21 Jump Street» o «300» restano come sono)
     indexed = False
@@ -274,7 +303,32 @@ def _parse(raw: str, part: int | None) -> ParsedName:
     return ParsedName(title=title, year=year, part=part, indexed=indexed)
 
 
-def title_fallbacks(title: str) -> list[str]:
+ALIASES = {"guerre stellari": "Star Wars"}  # vecchi titoli italiani che TMDb non conosce
+
+
+def parse_path(path) -> ParsedName:
+    """Il nome del file; se dal nome non si ricava nessun titolo («CD1.avi»), quello
+    della cartella («Gran Torino\\CD1.avi» → Gran Torino, parte 1)."""
+    parsed = parse_filename(path.stem)
+    if parsed.title.strip():
+        return parsed
+    folder = parse_filename(path.parent.name)
+    if folder.title.strip() and path.parent.name.strip().lower() not in GENERIC_FOLDERS:
+        parsed.title = folder.title
+        parsed.year = parsed.year or folder.year
+    return parsed
+
+
+EXTRA_RE = re.compile(r"^(?:bonus|extras?|featurettes?|making[\s._-]*of|dietro[\s._-]+le[\s._-]+quinte|"
+                      r"contenuti[\s._-]+speciali|behind[\s._-]+the[\s._-]+scenes)[\s._-]*\d*$", re.IGNORECASE)
+
+
+def is_extra(stem: str) -> bool:
+    """«bonus 1.avi», «Extras.mkv», «Making of.avi»: contenuti speciali, non film."""
+    return bool(EXTRA_RE.match(stem.strip()))
+
+
+def title_fallbacks(title: str, year: int | None = None, folder: str | None = None) -> list[str]:
     """Altri modi di leggere un titolo che TMDb non trova, dal più probabile:
     senza il numero d'ordine, senza la prima parola («mm The Shining», «Horror Saw IV»),
     le due metà intorno a « - » e senza le doppie («Lillo e Stitch» → «Lilo e Stitch»)."""
@@ -285,14 +339,40 @@ def title_fallbacks(title: str) -> list[str]:
         if len(text) >= 3 and text.lower() != title.lower() and text.lower() not in (o.lower() for o in out):
             out.append(text)
 
-    base = re.sub(r"^\d{1,3}\s+(?=[^\d\s])", "", title)
+    base = re.sub(r"^\d{1,3}\s+(?=[^\d\s])", "", title.replace("–", "-").replace("—", "-"))
     add(base)
+    low = base.lower()
+    for old, new in ALIASES.items():
+        if low.startswith(old):
+            add(new + base[len(old):])
+    # il nome della cartella ripetuto davanti: «Aldo Giovanni e Giacomo Così è la vita»
+    if folder:
+        fwords = [w for w in re.split(r"[\s\-]+", folder.lower()) if w]
+        bwords = base.split()
+        if len(bwords) > len(fwords) and [w.lower() for w in bwords[:len(fwords)]] == fwords:
+            add(" ".join(bwords[len(fwords):]))
+    # errori di battitura con le doppie: «Lillo e Stitch 2» → «Lilo e Stitch 2»
+    add(re.sub(r"([a-zà-ù])\1", r"\1", base, flags=re.IGNORECASE))
+    # numero in fondo: «American Pie 1», «Gr4v1ty 72»
+    add(re.sub(r"\s+\d{1,3}$", "", base))
     if "@" in base:  # «thecollector@THE SHINING»: il nome di chi l'ha caricato, poi il titolo
         add(base.rsplit("@", 1)[1])
     if " - " in base:
         left, right = base.split(" - ", 1)
         add(left)
         add(right)
+    elif re.search(r"\w-\w", base) and base.count("-") == 1:
+        # «Eyes wide shut-Kubrick», «Sergio Leone-Per qualche dollaro in più»
+        halves = base.split("-", 1)
+        # prima la metà più lunga: il titolo di solito è quella («Per qualche dollaro in più»)
+        for half in sorted(halves, key=lambda h: -len(h.split())):
+            if len(half.split()) >= 2:
+                add(half)
+    # titoli lunghi con un anno: gli ultimi 3-4 parole («Bud Spencer & Terence Hill Porgi l'altra guancia»)
+    words_all = [w for w in base.split() if w not in ("-", "–", "&")]
+    if year and len(words_all) >= 5:
+        add(" ".join(words_all[-4:]))
+        add(" ".join(words_all[-3:]))
     words = base.split()
     first = words[0].lower() if words else ""
     # la prima parola si toglie solo se ha l'aria di un'aggiunta: corta («mm»), con cifre

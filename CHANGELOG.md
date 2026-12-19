@@ -7,6 +7,22 @@ Le versioni seguono lo schema `MAGGIORE.MINORE.CORREZIONE`:
 
 Ogni versione ha il suo exe nella pagina **Releases** del repository GitHub.
 
+## 4.22.0 — 19 dicembre 2026
+
+### 🔎 Ancora più film riconosciuti
+- **Parole tecniche prima del titolo**: «Divx.ITA.Requiem.For.A.Dream», «DivX_ita_Mamma_ho_Riperso_l'Aereo», «DivX Ita - Full metal jacket» (prima restava solo «DivX»).
+- **Canali e siti davanti**: «@film_down_load GENERAZIONE PROTEUS», «@down_load_film_One_Piece…», «… -parte-1-IL RITORNO DEI MORTI VIVENTI».
+- **Estensioni e numeri dentro il nome**: «La.banda.dei.babbi.natale.CB01.mkv.mp4», «Cappuccetto rosso sangue mkv 369105».
+- **Due metà numerate**: «Death_of_a_Salesman_01_JackTorrents» e «…_02_…» sono la parte 1 e 2 dello stesso film.
+- **CD1.avi, CD2.avi** senza titolo: il titolo è quello della cartella («Gran Torino», «SAW III», «The Orphanage»).
+- **Contenuti speciali** («bonus 1.avi», «Extras», «Making of») non finiscono più tra i film.
+- Altri tentativi quando il titolo non si trova: la metà più lunga intorno a un trattino («Sergio Leone-Per qualche dollaro in più», «Eyes wide shut-Kubrick»), senza il numero finale («American Pie 1», «Gr4v1ty 72» → *Gravity*), senza il nome della cartella ripetuto davanti («Aldo Giovanni e Giacomo Così è la vita»), le ultime parole dei titoli lunghi («Bud Spencer & Terence Hill Porgi l'altra guancia»), «Guerre Stellari» → «Star Wars», e il trattino lungo («Clerks 2 – Cercasi commessi» → *Clerks II*).
+
+### Correzioni
+- «The.Breakfast.Club» diventava «The» (.Club scambiato per un sito); «The Final Destination», «Apocalypse Now», «The Thin Red Line» e «Full Monty» venivano tagliati («Final», «Now», «Line», «Full» erano tra le parole tecniche).
+- Un titolo trovato solo togliendo l'ultima parola deve somigliare di più: «Lillo e Stitch» non diventa più «Lillo e Greg».
+- I numeri romani restano maiuscoli («SAW III», non «Saw Iii»).
+
 ## 4.21.0 — 19 dicembre 2026
 
 ### 🔎 Più film riconosciuti dai nomi difficili

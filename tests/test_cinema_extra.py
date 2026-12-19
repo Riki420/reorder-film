@@ -1697,3 +1697,49 @@ def test_la_cartella_sceglie_fra_titoli_uguali(monkeypatch, tmp_path):
     films2 = [MovieMatch(3, "Dragon Ball Z - La vendetta divina", "x", 1989, None, [], None, "", 6.0)]
     monkeypatch.setattr(c, "search", lambda title, year=None: list(films2))
     assert c.best_match("La vendetta divina", None).tmdb_id == 3                      # il titolo è contenuto
+
+
+# ------------------------------------------------ 4.22: altri nomi difficili
+@pytest.mark.parametrize("stem, title, year, part", [
+    ("The.Breakfast.Club.1985", "The Breakfast Club", 1985, None),              # .Club non è un sito
+    ("The_Final_Destination_3D_2009_HD", "The Final Destination", 2009, None),  # «Final» non è spazzatura
+    ("Apocalypse.Now.1979", "Apocalypse Now", 1979, None),
+    ("The.Thin.Red.Line.1998", "The Thin Red Line", 1998, None),
+    ("The.Full.Monty.1997", "The Full Monty", 1997, None),
+    ("Divx.ITA.Requiem.For.A.Dream.DVD-RTL.[Hyps]", "Requiem For A Dream", None, None),
+    ("DivX Ita - Full metal jacket", "Full metal jacket", None, None),
+    ("@film_down_load  GENERAZIONE PROTEUS (1977)", "Generazione Proteus", 1977, None),
+    ("@film_down_load -parte-1-IL RITORNO DEI MORTI VIVENTI (1985)", "Il Ritorno Dei Morti Viventi", 1985, 1),
+    ("La.banda.dei.babbi.natale.CB01.mkv", "La banda dei babbi natale", None, None),
+    ("Cappuccetto rosso sangue mkv 369105", "Cappuccetto rosso sangue", None, None),
+    ("Death_of_a_Salesman_02_JackTorrents", "Death of a Salesman", None, 2),
+    ("21 Jump Street (2012)", "21 Jump Street", 2012, None),
+])
+def test_altri_nomi_difficili(stem, title, year, part):
+    from reorder_film.parser import parse_filename
+    p = parse_filename(stem)
+    assert (p.title, p.year, p.part) == (title, year, part)
+
+
+def test_titolo_dalla_cartella_e_contenuti_speciali():
+    from pathlib import Path
+    from reorder_film.parser import is_extra, parse_path, title_fallbacks
+    p = parse_path(Path("D:/Film/Drammatici/Gran Torino/CD1.avi"))
+    assert (p.title, p.part) == ("Gran Torino", 1)
+    assert parse_path(Path("D:/Film/Horror/Saw 1-7/SAW III/CD2.avi")).title == "Saw III"
+    assert is_extra("bonus 1") and is_extra("Extras") and is_extra("Making of") and not is_extra("Bonus Track")
+    halves = title_fallbacks("Sergio Leone-Per Qualche Dollaro In Più")
+    assert halves.index("Per Qualche Dollaro In Più") < halves.index("Sergio Leone")   # prima la metà lunga
+    assert "Eyes wide shut" in title_fallbacks("Eyes wide shut-Kubrick")
+    assert "American Pie" in title_fallbacks("American Pie 1")
+    assert "Star Wars Episodio III La Vendetta Dei Sith" in title_fallbacks("Guerre Stellari Episodio III La Vendetta Dei Sith")
+    assert "Cosi e la vita Teck" in title_fallbacks("Aldo Giovanni e Giacomo Cosi e la vita Teck", None,
+                                                   "Aldo Giovanni e Giacomo")
+    assert "Porgi L'Altra Guancia" in title_fallbacks("Bud Spencer & Terence Hill Porgi L'Altra Guancia", 1974)
+
+
+def test_scansione_salta_i_contenuti_speciali(tmp_path):
+    from reorder_film.organizer import scan_folder
+    make_files(tmp_path, ["Animal House (1978).avi", "bonus 1.avi", "bonus 2.avi"])
+    names = [m.path.name for m in scan_folder(tmp_path)]
+    assert names == ["Animal House (1978).avi"]

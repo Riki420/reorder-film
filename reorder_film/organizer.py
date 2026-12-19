@@ -14,7 +14,8 @@ from typing import Callable, Iterable
 
 from .config import app_data_dir, undo_dir
 from .parser import (
-    SIDECAR_EXTENSIONS, VIDEO_EXTENSIONS, EpisodeInfo, ParsedName, is_tv_episode, parse_episode, parse_filename,
+    SIDECAR_EXTENSIONS, VIDEO_EXTENSIONS, EpisodeInfo, ParsedName, is_extra, is_tv_episode, parse_episode,
+    parse_filename, parse_path,
     safe_filename, title_has_part,
 )
 from .tmdb import MovieMatch
@@ -124,6 +125,8 @@ class MovieFile:
 
 # ------------------------------------------------------------------ Scansione
 def _is_sample(path: Path) -> bool:
+    if is_extra(path.stem):
+        return True  # «bonus 1.avi»: contenuti speciali, non film
     name = path.stem.lower()
     if "sample" in name or "trailer" in name:
         try:
@@ -188,7 +191,7 @@ def scan_folder(root: Path, recursive: bool = True, should_stop: Callable[[], bo
                 movie = MovieFile(path=path, parsed=ParsedName(title=info.series, year=info.year, part=None),
                                   kind="episode", episode=info)
             else:
-                movie = MovieFile(path=path, parsed=parse_filename(path.stem))
+                movie = MovieFile(path=path, parsed=parse_path(path))
             try:
                 st = path.stat()
                 # su Windows st_ctime è la data di creazione: quando il file è stato copiato qui
@@ -293,7 +296,7 @@ def apply_manual_kind(movie: MovieFile) -> None:
         movie.kind = "film"
         movie.episode = None
         movie.episode_title = None
-        movie.parsed = parse_filename(movie.path.stem)
+        movie.parsed = parse_path(movie.path)
 
 
 def remember_manual(movies: Iterable[MovieFile], extra_paths: dict[int, Path] | None = None) -> None:
