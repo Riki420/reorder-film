@@ -305,6 +305,7 @@ Struttura del codice:
   - `window_actions.py`: azioni sui titoli (cerca, genere, serie, riproduci, elimina);
   - `window_detail.py`, `detail_widgets.py` e `detail_popup.py`: scheda a pop-up del titolo, sfondo di scena, saga e film simili;
   - `saga_page.py`: la pagina della saga (tutti i film, visti e mancanti);
+  - `splash.py`: la schermata di avvio (logo, poi dissolvenza nella finestra);
   - `icons.py`: le icone a linea dei pulsanti e dei menu;
   - `hero.py`: la vetrina in cima alla Home;
   - `frost.py` e `animated.py`: l'effetto vetro e le icone animate; il carattere dei titoli (Bebas Neue, SIL OFL) è in `assets/fonts`;

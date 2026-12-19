@@ -19,6 +19,7 @@ from . import APP_NAME, APP_VERSION
 from .config import Settings, app_data_dir
 from .gui import theme
 from .gui.main_window import MainWindow
+from .gui.splash import Splash
 from .gui.widgets import app_icon
 
 CHECK_SVG = (
@@ -126,6 +127,18 @@ def main() -> int:
     app.setWindowIcon(app_icon())
     app.setStyleSheet(_stylesheet())
 
+    # la schermata di avvio, subito: intanto si prepara la finestra e si apre la collezione
+    splash = Splash()
+    splash.show()
+    app.processEvents()
     window = MainWindow()
-    window.show()
+    try:
+        window.setWindowOpacity(0.0)  # entra in dissolvenza quando lo splash sfuma
+        window.show()
+        splash.finish(window, lambda: not window.opening_collection or bool(window.model.movies)
+                      or not window.busy)
+    except Exception:  # noqa: BLE001 - lo splash è un di più: la finestra deve comparire comunque
+        window.setWindowOpacity(1.0)
+        window.show()
+        splash.close()
     return app.exec()

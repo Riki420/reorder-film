@@ -7,6 +7,12 @@ Le versioni seguono lo schema `MAGGIORE.MINORE.CORREZIONE`:
 
 Ogni versione ha il suo exe nella pagina **Releases** del repository GitHub.
 
+## 4.19.0 — 19 dicembre 2026
+
+### ✨ Schermata di avvio
+- All'apertura compare subito una schermata con il logo, «Reorder Film · Il tuo cinema, in ordine» e una barretta oro che scorre, mentre l'app si prepara e riapre la collezione.
+- Quando la collezione è pronta (al massimo dopo 6 secondi, anche se l'hard disk è lento a svegliarsi) la schermata sfuma e la finestra entra in dissolvenza.
+
 ## 4.18.0 — 19 dicembre 2026
 
 ### 📺 Modalità TV più completa

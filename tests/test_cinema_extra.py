@@ -1508,3 +1508,46 @@ def test_colore_del_film_e_dissolvenza():
     red.fill(QColor("#c0201a"))
     tint = backdrop_tint(red)
     assert tint.red() > tint.blue() and tint.valueF() < 0.5        # rosso, ma scuro quanto basta
+
+
+# ------------------------------------------------ 4.19: schermata di avvio
+def test_schermata_di_avvio(qt_app):
+    import time
+    from PySide6.QtWidgets import QWidget
+    from reorder_film.gui.splash import Splash
+    splash = Splash()
+    splash.show()
+    splash.grab()                                               # si disegna
+    window = QWidget()
+    window.setWindowOpacity(0.0)
+    window.show()
+    state = {"ready": False}
+    splash.finish(window, lambda: state["ready"], min_s=0.1, max_s=5)
+    end = time.monotonic() + 0.4
+    while time.monotonic() < end:
+        qt_app.processEvents()
+    assert not splash.done                                      # la collezione non è pronta: aspetta
+    state["ready"] = True
+    end = time.monotonic() + 2
+    while time.monotonic() < end and not splash.done:
+        qt_app.processEvents()
+    end = time.monotonic() + 0.3
+    while time.monotonic() < end:
+        qt_app.processEvents()
+    assert splash.done and window.windowOpacity() == 1.0        # sfumato, e la finestra è comparsa
+    window.close()
+    window.deleteLater()
+
+
+def test_avvio_non_aspetta_senza_collezione(qt_app):
+    import time
+    from PySide6.QtWidgets import QWidget
+    from reorder_film.gui.splash import Splash
+    splash = Splash()
+    window = QWidget()
+    splash.finish(window, lambda: (_ for _ in ()).throw(RuntimeError("x")), min_s=0.05, max_s=5)
+    end = time.monotonic() + 1.5
+    while time.monotonic() < end and not splash.done:
+        qt_app.processEvents()
+    assert splash.done                                          # un errore non blocca l'avvio
+    window.deleteLater()

@@ -79,6 +79,7 @@ class MainWindow(UiMixin, ViewsMixin, AnalysisMixin, ActionsMixin, ListsMixin, T
         QTimer.singleShot(8000, self._auto_check_updates)
         if self.settings.last_folder:
             self.path_edit.setText(self.settings.last_folder)
+        self.opening_collection = False  # all'avvio si riapre l'ultima collezione (lo splash la aspetta)
         if not self.settings.api_key:
             QTimer.singleShot(300, self.open_welcome)  # prima volta: la configurazione guidata
         elif self.settings.last_folder:
@@ -90,6 +91,7 @@ class MainWindow(UiMixin, ViewsMixin, AnalysisMixin, ActionsMixin, ListsMixin, T
             except OSError:
                 has_library = False
             if has_library:
+                self.opening_collection = True
                 QTimer.singleShot(250, self.analyze)
 
 
