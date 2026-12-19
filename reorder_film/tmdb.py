@@ -20,6 +20,9 @@ from .config import cache_dir
 
 API_BASE = "https://api.themoviedb.org/3"
 IMAGE_BASE = "https://image.tmdb.org/t/p/"
+# Versione delle regole di ricerca: le ricerche senza risultato fatte con regole più vecchie
+# si rifanno (una volta), così i miglioramenti valgono anche per i file già analizzati
+SEARCH_RULES = 2
 LANGUAGE = "it-IT"
 # I termini d'uso dell'API TMDb (par. 1.C) vietano di conservare i loro dati per più di
 # 6 mesi: riconoscimenti e locandine salvati scadono e vengono riscaricati se servono.
@@ -542,13 +545,21 @@ class TMDbClient:
         key = f"{_norm(title)}|{year or ''}"
         return f"tv|{key}" if media == "tv" else key
 
+    @staticmethod
+    def _usable(entry: dict | None) -> bool:
+        """Una ricerca salvata vale per 6 mesi; una ricerca SENZA risultato solo se fatta
+        con le regole attuali (con regole nuove si riprova: «Greystoke» ora si trova)."""
+        if entry is None or time.time() - entry["t"] >= CACHE_MAX_AGE:
+            return False
+        return bool(entry["v"]) or entry.get("rv") == SEARCH_RULES
+
     def cached_match(self, title: str, year: int | None, media: str = "movie",
                      hint: str | None = None) -> tuple[bool, MovieMatch | None]:
         """Solo dalla cache su disco, senza internet: (trovato in cache, film)."""
         key = self._key(title, year, media) + (f"|in:{hint}" if hint else "")
         with self._cache_lock:
             entry = self._cache.get(key)
-            if entry is None or time.time() - entry["t"] >= CACHE_MAX_AGE:
+            if not self._usable(entry):
                 return False, None
             cached = entry["v"]
             fetched = entry["t"]
@@ -577,7 +588,7 @@ class TMDbClient:
         key = self._key(title, year, media) + (f"|in:{hint}" if hint else "")
         with self._cache_lock:
             entry = self._cache.get(key)
-            if entry is not None and time.time() - entry["t"] < CACHE_MAX_AGE:
+            if self._usable(entry):
                 cached = entry["v"]
                 if not cached:
                     return None
@@ -589,7 +600,7 @@ class TMDbClient:
         if result:
             result.fetched = time.time()
         with self._cache_lock:
-            self._cache[key] = {"t": time.time(), "v": result.to_dict() if result else None}
+            self._cache[key] = {"t": time.time(), "v": result.to_dict() if result else None, "rv": SEARCH_RULES}
         return result
 
     def _find(self, title: str, year: int | None, search=None, hint: str | None = None) -> MovieMatch | None:

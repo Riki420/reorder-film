@@ -14,7 +14,8 @@ from PySide6.QtGui import QImage
 from .. import organizer
 from ..library import Library
 from ..organizer import OFFLINE_STATUS, MovieFile
-from ..parser import deleet_variants, folder_hint, parse_filename, title_fallbacks, title_has_part
+from ..parser import (deleet_variants, folder_hint, loose_fallbacks, parse_filename, title_fallbacks,
+                      title_has_part)
 from ..videoinfo import VideoInfo, read_video_info
 from ..tmdb import InvalidKeyError, OfflineError, TMDbClient, title_likeness
 
@@ -100,13 +101,22 @@ def lookup_movie(client: TMDbClient, movie: MovieFile, offline: bool = False):
         if match is not None:
             break
         match = _plausible(_same_year(client.best_match(title, year, hint=hint), p.year), title)
+    # l'inizio del titolo senza anno: solo se il risultato è quasi identico («Melissa P.»)
+    for title in loose_fallbacks(p.title):
+        if match is not None:
+            break
+        match = _plausible(_same_year(client.best_match(title, p.year, hint=hint), p.year), title, 0.85)
+    # ultima prova: una miniserie TV («I Langolieri», 1995), solo se è proprio lei
+    if match is None and p.title and len(p.title) >= 4:
+        tv = client.best_match(p.title, p.year, media="tv")
+        match = _plausible(_same_year(tv, p.year), p.title, 0.85) if p.year or len(p.title) >= 10 else None
     return match
 
 
-def _plausible(match, query: str):
+def _plausible(match, query: str, minimum: float = 0.5):
     """Trovato con un tentativo di riserva: il titolo deve somigliare davvero a quello
     cercato (l'anno uguale da solo non basta: «mm The» non è «M.C. Escher»)."""
-    if match is not None and title_likeness(query, match) < 0.5:
+    if match is not None and title_likeness(query, match) < minimum:
         return None
     return match
 

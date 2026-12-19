@@ -7,6 +7,14 @@ Le versioni seguono lo schema `MAGGIORE.MINORE.CORREZIONE`:
 
 Ogni versione ha il suo exe nella pagina **Releases** del repository GitHub.
 
+## 4.24.0 — 19 dicembre 2026
+
+### 🔎 Gli ultimi «da verificare»
+- **Le ricerche fallite con le regole vecchie si riprovano** (una volta): prima una ricerca senza risultato restava tale per 6 mesi, anche quando le regole nuove l'avrebbero trovata. Così «Greystoke» e «Hercules» (1997) ora si riconoscono.
+- **L'anno giusto** quando nel nome ce n'è più di uno: quello seguito dalle sigle tecniche («L.Evocazione.The.Conjuring.**2013**.BRrip … mutu_1980» → *L'evocazione - The Conjuring*).
+- **Miniserie TV** salvate come film: se il titolo non è un film si prova fra le serie, solo se il risultato è quasi identico («I Langolieri», 1995).
+- Altri tentativi: due parole che sono una sola («Page Master» → *Pagemaster*), il trattino come spazio, l'inizio del titolo quando un numero lo separa dal resto («Melissa P. 100 colpi di spazzola» → *Melissa P.*).
+
 ## 4.23.1 — 19 dicembre 2026
 
 ### Correzioni

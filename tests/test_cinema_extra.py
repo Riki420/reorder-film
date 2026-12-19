@@ -1842,3 +1842,32 @@ def test_i_corti_ignorano_gli_abbinamenti_vecchi(tmp_path):
     rows = sqlite3.connect(tmp_path / ".reorderfilm" / "collezione.db").execute("SELECT count(*) FROM film").fetchone()[0]
     lib.close()
     assert rows == 0                       # le voci sbagliate sono sparite
+
+
+# ------------------------------------------------ 4.24: ricerche fallite riprovate, ultimi nomi
+def test_le_ricerche_fallite_con_regole_vecchie_si_riprovano(monkeypatch):
+    import time
+    from reorder_film.tmdb import SEARCH_RULES, MovieMatch, TMDbClient, _norm
+    c = TMDbClient("chiave-finta")
+    key = f"{_norm('Greystoke')}|"
+    c._cache[key] = {"t": time.time(), "v": None}                        # fallita con le regole di prima
+    found = MovieMatch(5, "Greystoke - La leggenda di Tarzan", "Greystoke", 1984, None, [], None, "", 6.8)
+    calls = []
+    monkeypatch.setattr(c, "search", lambda title, year=None: calls.append(title) or [found])
+    assert c.best_match("Greystoke", None).tmdb_id == 5 and calls        # si riprova
+    assert c._cache[key]["rv"] == SEARCH_RULES
+    c._cache[key] = {"t": time.time(), "v": None, "rv": SEARCH_RULES}    # fallita con quelle attuali
+    calls.clear()
+    assert c.best_match("Greystoke", None) is None and not calls         # non si ripete
+    assert c.cached_match("Mai cercato", None) == (False, None)
+
+
+def test_ultimi_nomi_difficili():
+    from reorder_film.parser import loose_fallbacks, parse_filename, title_fallbacks
+    p = parse_filename("L.Evocazione.The.Conjuring.2013.BRrip 720p.H264.Ita Ac3 5.1[MTX Group]mutu_1980")
+    assert (p.title, p.year) == ("L Evocazione The Conjuring", 2013)     # l'anno prima delle sigle
+    assert parse_filename("Blade Runner 2049 (2017)").year == 2017
+    assert loose_fallbacks("Melissa P 100 colpi di spazzola") == ["Melissa P"]
+    assert loose_fallbacks("Vendetta del Mostro della Palude") == []    # niente tagli a caso
+    assert "Pagemaster" in title_fallbacks("Page Master")
+    assert "Grano Rosso Sangue genesis" in title_fallbacks("Grano Rosso Sangue-genesis", 2011)

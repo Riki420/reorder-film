@@ -289,7 +289,14 @@ def _parse(raw: str, part: int | None) -> ParsedName:
         # Ultimo anno plausibile non in prima posizione (per "1917", "2012"...)
         matches = [mm for mm in YEAR_RE.finditer(text) if mm.start() > 0]
         if matches:
-            chosen = matches[-1]
+            # l'anno vero è quello seguito dalle sigle tecniche («…Conjuring.2013.BRrip 720p…
+            # [MTX Group]mutu_1980»: 2013, non 1980); altrimenti l'ultimo
+            def before_junk(mm) -> bool:
+                after = text[mm.end():].split()
+                return bool(after) and (re.sub(r"[^\w]", "", after[0]).lower() in JUNK_WORDS
+                                        or bool(RESOLUTION_RE.fullmatch(after[0].lower())))
+            tagged = [mm for mm in matches if before_junk(mm)]
+            chosen = tagged[0] if tagged else matches[-1]
             year = int(chosen.group(1))
             text = text[: chosen.start()]
 
@@ -424,6 +431,13 @@ def title_fallbacks(title: str, year: int | None = None, folder: str | None = No
                 add(" ".join(words_all[:k]))
         if n >= 2 and len(words_all[0]) >= 6:
             add(words_all[0])
+    # il trattino come spazio: «Grano Rosso Sangue-genesis» → «Grano Rosso Sangue genesis»
+    if "-" in base:
+        add(re.sub(r"\s*-\s*", " ", base))
+    # due parole che sono una sola: «Page Master» → «Pagemaster»
+    two = base.split()
+    if len(two) == 2 and all(len(w) >= 3 for w in two):
+        add(two[0] + two[1].lower())
     words = base.split()
     first = words[0].lower() if words else ""
     # la prima parola si toglie solo se ha l'aria di un'aggiunta: corta («mm»), con cifre
@@ -438,6 +452,18 @@ def title_fallbacks(title: str, year: int | None = None, folder: str | None = No
 
 _HINT_WORDS = {"movies", "movie", "film", "films", "collection", "collezione", "trilogia", "trilogy", "saga",
                "completa", "complete", "serie", "cartoni", "the", "i", "gli", "le", "il", "la", "lo", "e", "di"}
+
+
+def loose_fallbacks(title: str) -> list[str]:
+    """L'inizio di un titolo lungo, anche senza anno («Melissa P 100 colpi di spazzola» →
+    «Melissa P»). Si accettano solo risultati quasi identici (vedi lookup_movie)."""
+    words = [w for w in title.split() if w not in ("-", "–", "&")]
+    # solo quando un numero separa il titolo dal resto: «Melissa P | 100 colpi di spazzola»
+    # (non «Vendetta del mostro | della palude», che è un altro film)
+    for i, w in enumerate(words):
+        if i >= 2 and w.isdigit() and len(words) - i >= 2:
+            return [" ".join(words[:i])]
+    return []
 
 
 def folder_hint(path) -> str | None:
