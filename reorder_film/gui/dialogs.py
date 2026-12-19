@@ -24,7 +24,7 @@ TEXT_SIZES = (("Normale", 1.0), ("Grande", 1.15), ("Molto grande", 1.3))
 
 class SettingsDialog(QDialog):
     def __init__(self, settings: Settings, parent: QWidget | None = None, first_run: bool = False,
-                 on_backups=None, on_about=None):
+                 on_backups=None, on_about=None, on_updates=None):
         super().__init__(parent)
         self.settings = settings
         self.setWindowTitle("Impostazioni")
@@ -136,6 +136,16 @@ class SettingsDialog(QDialog):
         lay.addWidget(notice_widget(self))
 
         buttons = QHBoxLayout()
+        if on_updates is not None:
+            updates = QPushButton("Controlla aggiornamenti", objectName="ghostButton")
+            set_icon(updates, "down", theme.TEXT)
+
+            def open_updates() -> None:
+                self.reject()
+                QTimer.singleShot(0, on_updates)
+
+            updates.clicked.connect(open_updates)
+            buttons.addWidget(updates)
         if on_about is not None:
             # «Informazioni» sta qui, non più nell'intestazione della finestra
             about = QPushButton("Informazioni su Reorder Film", objectName="ghostButton")

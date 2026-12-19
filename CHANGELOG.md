@@ -7,6 +7,13 @@ Le versioni seguono lo schema `MAGGIORE.MINORE.CORREZIONE`:
 
 Ogni versione ha il suo exe nella pagina **Releases** del repository GitHub.
 
+## 4.11.0 — 19 dicembre 2026
+
+### ⬇ Controlla aggiornamenti
+- Nuovo pulsante in **Impostazioni → Controlla aggiornamenti**: confronta la versione con l'ultima pubblicata, mostra le novità, scarica l'exe controllando che sia integro e con **Riavvia e aggiorna** sostituisce l'app e la riapre.
+- All'avvio un controllo automatico, al massimo una volta al giorno.
+- **Per ora spento**: serve un repository GitHub pubblico da cui scaricare gli exe (vedi README, «Aggiornamenti»).
+
 ## 4.10.0 — 19 dicembre 2026
 
 ### 🛟 Copie di sicurezza più complete

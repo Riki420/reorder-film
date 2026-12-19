@@ -7,7 +7,7 @@ from pathlib import Path
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QMainWindow, QMessageBox
 
-from .. import APP_NAME
+from .. import APP_NAME, updater
 from ..config import Settings
 from ..library import DB_NAME, Library, LIBRARY_DIR
 from ..tmdb import TMDbClient
@@ -73,6 +73,9 @@ class MainWindow(UiMixin, ViewsMixin, AnalysisMixin, ActionsMixin, ListsMixin, T
         self._update_undo_button()
 
         self._warned_blocked: set[str] = set()
+        self.update_available = None
+        updater.cleanup_old()  # dopo un aggiornamento: via l'exe vecchio
+        QTimer.singleShot(8000, self._auto_check_updates)
         if self.settings.last_folder:
             self.path_edit.setText(self.settings.last_folder)
         if not self.settings.api_key:
@@ -107,3 +110,13 @@ class MainWindow(UiMixin, ViewsMixin, AnalysisMixin, ActionsMixin, ListsMixin, T
             self.library.backup()
             self.library.close()
         super().closeEvent(event)
+        pending = getattr(self, "_pending_update", None)
+        if pending is not None:
+            # «Riavvia e aggiorna»: tutto è salvato, l'exe nuovo prende il posto del vecchio
+            exe = updater.current_exe()
+            try:
+                if exe is not None:
+                    updater.install(pending, exe)
+            except OSError as exc:
+                QMessageBox.warning(None, APP_NAME, "Non sono riuscito a sostituire l'app con la versione nuova "
+                                    f"({exc}).\n\nLa trovi scaricata qui:\n{pending}")

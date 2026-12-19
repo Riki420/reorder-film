@@ -234,6 +234,15 @@ Nella cartella dei film l'app crea `.reorderfilm\` (nascosta), con `collezione.d
 - Ogni spostamento viene annotato subito: **Annulla ultima operazione** funziona anche se l'app si chiude a metà lavoro.
 - Le cartelle rimaste **completamente vuote** vengono rimosse. Nessun film viene mai cancellato.
 
+## Aggiornamenti
+*Impostazioni → Controlla aggiornamenti* confronta la versione dell'app con l'ultima pubblicata. Se ce n'è una nuova mostra le novità, scarica `ReorderFilm.exe`, controlla che sia arrivato intero (dimensione e impronta SHA-256 dichiarate da GitHub) e con **Riavvia e aggiorna** chiude l'app salvando tutto, mette l'exe nuovo al posto del vecchio e la riapre. Archivio, scelte e impostazioni restano come sono. All'avvio l'app controlla da sola, al massimo una volta al giorno, e se c'è una versione nuova lo dice.
+
+**Per ora il controllo è spento**: il repository dell'app è privato, quindi serve un repository GitHub **pubblico** da cui scaricare gli exe. Per attivarlo:
+1. scegli il repository pubblico (un secondo repository solo per gli exe, oppure questo reso pubblico) e fai in modo che la Release automatica pubblichi lì `ReorderFilm.exe`;
+2. scrivi il suo nome in `UPDATE_REPO` in `reorder_film/updater.py` (per esempio `"Riki420/reorder-film-download"`) e pubblica una nuova versione.
+
+Da quella versione in poi chi ha l'app si aggiorna da solo, senza che tu gli passi niente.
+
 ## Dove stanno i dati
 | Percorso | Contenuto |
 |---|---|

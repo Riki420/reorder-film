@@ -9,7 +9,7 @@ from pathlib import Path
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QFileDialog, QInputDialog, QMessageBox
 
-from .. import APP_NAME, organizer
+from .. import APP_NAME, organizer, updater
 from ..library import Library
 from ..organizer import MovieFile
 from ..parser import parse_filename
@@ -17,8 +17,9 @@ from ..tmdb import TMDbClient
 from .attribution import AboutDialog
 from .dialogs import SettingsDialog
 from .helpers import antivirus_name
+from .update_dialog import UpdateDialog
 from .welcome import WelcomeWizard
-from .workers import AnalyzeWorker, ApplyWorker, start_thread, UndoWorker
+from .workers import AnalyzeWorker, ApplyWorker, CallWorker, start_thread, UndoWorker
 
 
 class AnalysisMixin:
@@ -32,7 +33,8 @@ class AnalysisMixin:
 
     def open_settings(self, first_run: bool = False) -> bool:
         dlg = SettingsDialog(self.settings, self, first_run=first_run,
-                             on_backups=None if first_run else self.manage_backups, on_about=self.open_about)
+                             on_backups=None if first_run else self.manage_backups, on_about=self.open_about,
+                             on_updates=None if first_run else self.open_updates)
         if dlg.exec():
             self.client = TMDbClient(self.settings.api_key)
             self.loader.client = self.client
@@ -50,6 +52,40 @@ class AnalysisMixin:
             self.path_edit.setText(str(dlg.folder))
             self.analyze()
         return accepted
+
+    def open_updates(self, release=None) -> None:
+        """Impostazioni → Controlla aggiornamenti (o il messaggio all'avvio)."""
+        dlg = UpdateDialog(updater.update_repo(self.settings.extra), self.restart_with_update, self,
+                           check=release is None)
+        if release is not None:
+            dlg.show_release(release)
+        dlg.exec()
+
+    def _auto_check_updates(self) -> None:
+        """All'avvio, al massimo una volta al giorno: se c'è una versione nuova lo dice."""
+        repo = updater.update_repo(self.settings.extra)
+        if repo is None or not self.settings.extra.get("aggiornamenti_auto", True):
+            return
+        if time.time() - float(self.settings.extra.get("aggiornamenti_ultimo", 0)) < 24 * 3600:
+            return
+        self.settings.extra["aggiornamenti_ultimo"] = time.time()
+        self.settings.save()
+
+        def found(release) -> None:
+            if updater.is_newer(release.version):
+                self.update_available = release
+                self.progress_label.setText(f"È disponibile la versione {release.version}: "
+                                            "Impostazioni → Controlla aggiornamenti")
+
+        self._update_worker = CallWorker(lambda: updater.fetch_latest(repo))
+        self._update_worker.result.connect(found)
+        self._update_worker.error.connect(lambda _msg: None)  # offline: nessun disturbo
+        start_thread(self._update_worker)
+
+    def restart_with_update(self, new_exe: Path) -> None:
+        """Chiude l'app salvando tutto; alla chiusura l'exe nuovo prende il posto del vecchio."""
+        self._pending_update = new_exe
+        self.close()
 
     def open_about(self) -> None:
         AboutDialog(self).exec()
