@@ -1638,3 +1638,27 @@ def test_lettore_indicatore_velocita_e_fine(window, monkeypatch):
     player.osd.resize(1280, 720)
     player.osd.grab()                                             # la schermata di pausa si disegna
     player.close()
+
+
+# ------------------------------------------------ 4.20.1: registratore di blocchi
+def test_registratore_di_blocchi(qt_app, tmp_path):
+    import time
+    from reorder_film.app import start_watchdog
+    log = tmp_path / "errori.log"
+    heart = start_watchdog(log, stall_s=0.6)
+    qt_app.processEvents()
+    time.sleep(2.2)                                  # la finestra «non risponde»
+    qt_app.processEvents()
+    text = log.read_text(encoding="utf-8")
+    assert "BLOCCO" in text and "test_registratore_di_blocchi" in text   # dice anche dove
+    heart.stop()
+
+
+def test_chiusura_del_lettore_in_pausa(window):
+    from reorder_film.gui.player import PlayerWindow
+    film = next(m for m in window.model.movies if m.kind == "film")
+    player = PlayerWindow(film, 0, [film])
+    player.osd.set_pause(player.pause_info())
+    player.osd.flash("❚❚", "Pausa")
+    player.close()
+    assert not player.osd.isVisible() and not player.osd._tick.isActive() and player.osd.pause is None

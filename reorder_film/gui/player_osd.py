@@ -57,11 +57,24 @@ class PlayerOsd(QWidget):
         self._wake()
 
     def set_pause(self, info: PauseInfo | None) -> None:
-        if (info is None) == (self.pause is None) and info is None:
+        if info is None:
+            if self.pause is not None:  # via la schermata di pausa (senza riaprire nulla)
+                self.pause = None
+                if not self.flashing:
+                    self._tick.stop()
+                    self.hide()
+                self.update()
             return
         self.pause = info
         self._pause_t0 = time.monotonic()
         self._wake()
+
+    def shutdown(self) -> None:
+        """Il lettore si chiude: niente più disegni né timer."""
+        self._tick.stop()
+        self.pause = None
+        self.flash_symbol = ""
+        self.hide()
 
     @property
     def flashing(self) -> bool:

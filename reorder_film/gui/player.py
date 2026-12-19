@@ -806,13 +806,16 @@ class PlayerWindow(QWidget):
         self._show_controls()
 
     def closeEvent(self, event) -> None:  # noqa: N802
-        self._save()
-        self._save_timer.stop()
-        self._next_timer.stop()
-        self.player.stop()
-        self._pause_timer.stop()
-        self.overlay.close()
+        # prima si ferma tutto quello che si disegna sopra il video, poi il video
+        QApplication.instance().removeEventFilter(self)
+        for timer in (self._save_timer, self._next_timer, self._pause_timer, self._hide_timer, self._banner_timer):
+            timer.stop()
+        self.osd.shutdown()
         self.osd.close()
+        self.overlay.close()
+        QToolTip.hideText()
+        self._save()
+        self.player.stop()
         keep_awake(False)
         QApplication.instance().removeEventFilter(self)
         super().closeEvent(event)

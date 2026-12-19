@@ -11,7 +11,7 @@ import time
 import traceback
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QtMsgType, qInstallMessageHandler
+from PySide6.QtCore import Qt, QtMsgType, QTimer, qInstallMessageHandler
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import QApplication, QMessageBox
 
@@ -94,6 +94,40 @@ def _setup_crash_log() -> Path:
     return path
 
 
+STALL_S = 8.0  # la finestra ferma da così tanto: si annota dove è bloccata
+
+
+def start_watchdog(log_path: Path, stall_s: float = STALL_S) -> QTimer:
+    """Il «registratore di blocchi»: se la finestra smette di rispondere, scrive nel registro
+    il punto in cui è ferma (tutti i thread), così si può correggere. Ritorna il battito,
+    che va tenuto in vita."""
+    beat = [time.monotonic()]
+    heart = QTimer()
+    heart.setInterval(500)
+    heart.timeout.connect(lambda: beat.__setitem__(0, time.monotonic()))
+    heart.start()
+
+    def watch() -> None:
+        reported = 0.0
+        while True:
+            time.sleep(1.0)
+            stalled = time.monotonic() - beat[0]
+            if stalled > stall_s and beat[0] != reported:
+                reported = beat[0]  # un blocco si annota una volta sola
+                try:
+                    with open(log_path, "a", encoding="utf-8") as f:
+                        f.write(f"{time.strftime('%H:%M:%S')} BLOCCO: la finestra non risponde da "
+                                f"{stalled:.0f} s. Dove si trova:\n")
+                        f.flush()
+                        faulthandler.dump_traceback(file=f, all_threads=True)
+                        f.write("\n")
+                except OSError:
+                    pass
+
+    threading.Thread(target=watch, name="registratore-blocchi", daemon=True).start()
+    return heart
+
+
 def _apply_text_size() -> None:
     """«Dimensione del testo» delle Impostazioni: ingrandisce tutta la finestra (vale dall'avvio)."""
     try:
@@ -105,7 +139,7 @@ def _apply_text_size() -> None:
 
 
 def main() -> int:
-    _setup_crash_log()
+    log_path = _setup_crash_log()
     if sys.platform == "win32":
         # Icona corretta nella barra delle applicazioni
         try:
@@ -126,6 +160,7 @@ def main() -> int:
     app.setFont(font)
     app.setWindowIcon(app_icon())
     app.setStyleSheet(_stylesheet())
+    app._watchdog = start_watchdog(log_path)  # noqa: SLF001 - resta in vita con l'app
 
     # la schermata di avvio, subito: intanto si prepara la finestra e si apre la collezione
     splash = Splash()

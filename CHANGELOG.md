@@ -7,6 +7,12 @@ Le versioni seguono lo schema `MAGGIORE.MINORE.CORREZIONE`:
 
 Ogni versione ha il suo exe nella pagina **Releases** del repository GitHub.
 
+## 4.20.1 — 19 dicembre 2026
+
+### Correzioni
+- Tornando indietro dal lettore l'app poteva **smettere di rispondere**. Il lettore ora si chiude con più ordine: prima spegne indicatore, schermata di pausa, sottotitoli e timer, poi il video; la schermata di pausa non si riapre più a ogni movimento del mouse.
+- **Registratore di blocchi**: se la finestra resta ferma più di 8 secondi, nel registro degli errori (`%APPDATA%\ReorderFilm\errori.log`) viene annotato il punto esatto in cui è bloccata, per poterlo correggere.
+
 ## 4.20.0 — 19 dicembre 2026
 
 ### 🎬 Lettore più bello e più comodo
