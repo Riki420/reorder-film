@@ -36,6 +36,8 @@ class MovieFile:
     path: Path
     parsed: ParsedName
     sidecars: list[Path] = field(default_factory=list)
+    # sottotitoli trovati da soli in una cartella (nome del download) e abbinati a questo film
+    extra_subs: list[Path] = field(default_factory=list)
     match: MovieMatch | None = None
     selected: bool = True
     status: str = "In attesa"
@@ -156,9 +158,10 @@ def _walk(root: Path, recursive: bool):
 
 
 def scan_folder(root: Path, recursive: bool = True, should_stop: Callable[[], bool] = lambda: False,
-                episodes: list[Path] | None = None) -> list[MovieFile]:
+                episodes: list[Path] | None = None, orphans: list[Path] | None = None) -> list[MovieFile]:
     """Film ed episodi di serie TV della cartella. Se si passa una lista in `episodes`,
-    vi vengono elencati gli episodi trovati."""
+    vi vengono elencati gli episodi trovati; in `orphans` i sottotitoli che non hanno un
+    video con lo stesso nome nella loro cartella (da abbinare con adopt_orphan_subtitles)."""
     movies: list[MovieFile] = []
     for dirpath, dirnames, filenames in _walk(root, recursive):
         if should_stop():
@@ -207,14 +210,16 @@ def scan_folder(root: Path, recursive: bool = True, should_stop: Callable[[], bo
         for fname in sidecar_names:
             low = fname.lower()
             cut = len(low)
-            while True:
+            owner = None
+            while owner is None:
                 cut = low.rfind(".", 0, cut)
                 if cut <= 0:
                     break
                 owner = videos.get(low[:cut])
-                if owner is not None:
-                    owner.sidecars.append(directory / fname)
-                    break
+            if owner is not None:
+                owner.sidecars.append(directory / fname)
+            elif orphans is not None and os.path.splitext(low)[1] in SUBTITLE_EXTENSIONS:
+                orphans.append(directory / fname)  # nessun video con lo stesso nome qui
     movies.sort(key=lambda m: m.path.name.lower())
     restore_manual(movies)
     return movies
@@ -659,6 +664,129 @@ def standard_sidecar_suffix(suffix: str) -> str:
     return "".join(f".{t}" for t in tokens) + f".{ext}"
 
 
+# ------------------------------------------------- sottotitoli senza il loro video
+SUBTITLE_EXTENSIONS = {".srt", ".ass", ".ssa", ".vtt", ".smi"}
+
+
+def _title_key(text: str | None) -> str:
+    """«The Greatest Showman», «the.greatest.showman» → «thegreatestshowman»."""
+    import unicodedata
+    text = unicodedata.normalize("NFKD", text or "").encode("ascii", "ignore").decode().lower()
+    text = re.sub(r"^(the|il|lo|la|i|gli|le|l)\s+", "", text)
+    # «Star Wars - Episodio II» e «Star Wars II» sono lo stesso titolo
+    text = re.sub(r"\b(episodio|episode|ep|parte|part|capitolo|chapter)\b", " ", text)
+    return re.sub(r"[^a-z0-9]+", "", text)
+
+
+def subtitle_suffix(sub: Path) -> str:
+    """Dal nome del download («…YIFY-it.srt», «…English-it.srt») la lingua e i flag, nel
+    formato che i lettori capiscono: «.ita.srt», «.ita.forced.srt». L'ultima lingua
+    citata vince (in «English-it» la traduzione è quella italiana)."""
+    words = [w for w in re.split(r"[.\s_\-\[\]()]+", sub.stem.lower()) if w]
+    lang = None
+    flags = []
+    for w in words:
+        if w in _LANG_CODES and len(w) >= 2:
+            lang = _LANG_CODES[w]
+        elif w in _SUB_FLAGS and w not in ("cc", "default"):
+            flags.append(_SUB_FLAGS[w])
+    tokens = ([lang] if lang else []) + list(dict.fromkeys(flags))
+    return "".join(f".{t}" for t in tokens) + sub.suffix.lower()
+
+
+def adopt_orphan_subtitles(movies: list[MovieFile], orphans: list[Path]) -> int:
+    """Abbina ogni sottotitolo «orfano» al film con lo stesso titolo e anno (dal nome del
+    download, es. «Shrek.2001.1080p.BluRay…-it.srt» → Shrek, 2001). Solo se il film è uno
+    solo: nel dubbio il sottotitolo resta dov'è. Ritorna quanti ne ha abbinati."""
+    films: dict[str, list[MovieFile]] = {}
+    for m in movies:
+        if m.kind != "film" or (split_part(m) or 1) > 1:
+            continue
+        keys = {_title_key(m.parsed.title), _title_key(m.display_title())}
+        if m.match:
+            keys |= {_title_key(m.match.title), _title_key(m.match.original_title)}
+        for key in keys - {""}:
+            films.setdefault(key, []).append(m)
+    adopted = 0
+    for sub in orphans:
+        # prima il nome del file; se non basta (es. «jks3.5.srt»), quello della cartella
+        owner = _owner_by_name(films, sub.stem) or _owner_by_name(films, sub.parent.name)
+        if owner is not None and sub not in owner.extra_subs:
+            owner.extra_subs.append(sub)
+            adopted += 1
+    return adopted
+
+
+_SUB_WORDS = {"sottotitoli", "sottotitolo", "subtitles", "subtitle", "subs", "sub", "srt", "forced", "forzati",
+              "sdh", "ita", "eng", "it", "en", "italian", "english", "italiano", "inglese"}
+
+
+def _owner_by_name(films: dict[str, list[MovieFile]], name: str) -> MovieFile | None:
+    """Il film con quel titolo (e anno, se c'è), solo se è uno solo."""
+    parsed = parse_filename(name)
+    words = re.split(r"[\s\-_.]+", parsed.title.strip())
+    while words and words[-1].lower() in _SUB_WORDS:   # «… - Sottotitoli Ita» → «…»
+        words.pop()
+    key = _title_key(" ".join(words))
+    if not key:
+        return None
+
+    def only(candidates: list[MovieFile]) -> MovieFile | None:
+        if parsed.year:
+            candidates = [m for m in candidates if m.display_year() in (parsed.year, None)]
+        unique = list({id(m): m for m in candidates}.values())
+        return unique[0] if len(unique) == 1 else None
+
+    exact = only(films.get(key, []))
+    if exact is not None or len(key) < 8:
+        return exact
+    # «Jackass 3.5» → «Jackass 3.5 Il film uncut»: l'inizio del titolo di un solo film
+    return only([m for k, ms in films.items() if k.startswith(key) for m in ms])
+
+
+def orphan_target(movie: MovieFile, sub: Path, video: Path | None = None) -> Path:
+    """Dove va un sottotitolo abbinato: accanto al video, con il suo nome e la lingua."""
+    video = video or movie.target or movie.path
+    return video.with_name(video.stem + subtitle_suffix(sub))
+
+
+def pending_subtitles(movies: list[MovieFile]) -> list[tuple[MovieFile, Path, Path]]:
+    """(film, sottotitolo, dove andrà) per i sottotitoli abbinati ancora da sistemare."""
+    out = []
+    for m in movies:
+        if not m.selected:
+            continue
+        for sub in m.extra_subs:
+            dst = orphan_target(m, sub)
+            if str(dst).lower() != str(sub).lower():
+                out.append((m, sub, dst))
+    return out
+
+
+def _move_orphan_subtitles(movies: list[MovieFile], record) -> int:
+    """Dopo i film: i sottotitoli abbinati accanto al loro video (anche se il video non si
+    è mosso). Se lì c'è già un file con quel nome, il sottotitolo resta dov'è."""
+    moved = 0
+    for m in movies:
+        if not m.selected or not m.extra_subs:
+            continue
+        left = []
+        for sub in m.extra_subs:
+            dst = orphan_target(m, sub, m.path)
+            try:
+                if sub.exists() and not dst.exists():
+                    _move(sub, dst)
+                    record(sub, dst)
+                    m.sidecars.append(dst)
+                    moved += 1
+                    continue
+            except OSError as exc:
+                _log.warning("Sottotitolo non spostato %s: %s", sub, exc)
+            left.append(sub)
+        m.extra_subs = left
+    return moved
+
+
 def _sidecar_target(sidecar: Path, video_src: Path, video_dst: Path) -> Path:
     # "Film.ITA.srt" -> "<nuovo nome>.ita.srt"
     suffix = sidecar.name[len(video_src.stem):]
@@ -833,6 +961,7 @@ def apply(movies: list[MovieFile], root: Path, progress: Callable[[int, int, Mov
     old_paths: dict[int, Path] = {}
     try:
         _apply_moves(changes, root, record, old_paths, progress)
+        _move_orphan_subtitles(movies, record)
     finally:
         if journal is not None:
             journal.close()

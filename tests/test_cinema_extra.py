@@ -1243,3 +1243,34 @@ def test_etichetta_serie_elegante(window):
     window._set_view("grid")
     window.grid.resize(1200, 700)
     window.grid.grab()                                          # la nuova etichetta si disegna
+
+
+def test_cuore_sulla_locandina(window, monkeypatch):
+    from PySide6.QtCore import QEvent, QPointF, Qt
+    from PySide6.QtGui import QMouseEvent
+    from reorder_film.gui.widgets import PosterDelegate
+    window._set_mode("cinema", save=False)
+    window._set_view("grid")
+    opened = []
+    monkeypatch.setattr(type(window), "open_detail", lambda self, m: opened.append(m))
+    index = window.proxy.index(0, 0)
+    movie = window._movie_at(index)
+    rect = window.grid.visualRect(index)
+    opt = QtWidgets.QStyleOptionViewItem()
+    opt.rect = rect
+    spot = PosterDelegate.heart_rect(rect).center()
+    click = QMouseEvent(QEvent.Type.MouseButtonRelease, QPointF(spot), QPointF(spot), Qt.MouseButton.LeftButton,
+                        Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier)
+    window.grid.itemDelegate().editorEvent(click, window.proxy, opt, index)
+    assert window.in_list("Preferiti", movie) and opened == []   # ♥ senza aprire la scheda
+    assert PosterDelegate.favorite_of(movie)
+    window.grid.grab()                                            # il cuore pieno si disegna
+    window.grid.itemDelegate().editorEvent(click, window.proxy, opt, index)
+    assert not window.in_list("Preferiti", movie)
+    window._set_mode("organize", save=False)                      # in Riorganizza c'è la spunta
+    window._set_view("grid")
+    index = window.proxy.index(0, 0)
+    opt.rect = window.grid.visualRect(index)
+    window.grid.itemDelegate().editorEvent(click, window.proxy, opt, index)
+    assert not window.in_list("Preferiti", window._movie_at(index))
+    window._set_mode("cinema", save=False)

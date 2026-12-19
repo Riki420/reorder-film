@@ -212,6 +212,7 @@ class PosterDelegate(QStyledItemDelegate):
     CARD_H = POSTER_H + 62
 
     open_requested = Signal(object)  # MovieFile: clic sulla locandina, apre la scheda
+    favorite_requested = Signal(object)  # MovieFile: clic sul cuore (Cineportale, al passaggio del mouse)
     # Cineportale (False): locandine pulite, i dettagli compaiono al passaggio del mouse.
     # Riorganizza (True): spunta, qualità, generi e stato sempre visibili.
     organize = False
@@ -220,9 +221,16 @@ class PosterDelegate(QStyledItemDelegate):
     poster_size = "w342"
     shimmer_phase = 0.0
     progress_of = None  # film -> quanto è stato visto (0-1), dal lettore integrato
+    favorite_of = None  # film -> è nei Preferiti? (il cuore pieno resta sempre visibile)
 
     def sizeHint(self, _option, _index) -> QSize:  # noqa: N802
         return QSize(self.CARD_W + 16, self.CARD_H + 16)
+
+    @staticmethod
+    def heart_rect(item_rect: QRect) -> QRectF:
+        """Il cuore dei Preferiti, in alto a destra (nel Cineportale)."""
+        rect = QRectF(item_rect).adjusted(8, 8, -8, -8)
+        return QRectF(rect.right() - 36, rect.y() + 2, 32, 32)
 
     @staticmethod
     def check_rect(item_rect: QRect) -> QRectF:
@@ -245,6 +253,11 @@ class PosterDelegate(QStyledItemDelegate):
                     source.set_selected(movie.series_group, new == Qt.CheckState.Checked)
                 else:
                     model.setData(index, new, Qt.ItemDataRole.CheckStateRole)
+                return True
+            if not PosterDelegate.organize and self.heart_rect(option.rect).contains(event.position()):
+                movie = index.data(MOVIE_ROLE)
+                if movie is not None:
+                    self.favorite_requested.emit(movie)  # ♥ senza aprire la scheda
                 return True
             # clic semplice sulla locandina: la scheda (Ctrl/Maiusc servono a selezionarne più d'una)
             mods = event.modifiers() & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier)
@@ -363,7 +376,16 @@ class PosterDelegate(QStyledItemDelegate):
         # spunta selezione (in alto a destra): solo in Riorganizza
         cb = QRectF(poster_rect.right() - 30, poster_rect.y() + 8, 22, 22)
         if not organize:
-            cb = QRectF(poster_rect.right() + 6 - 8, poster_rect.y() + 8, 0, 22)  # la qualità va all'angolo
+            # nel Cineportale al posto della spunta c'è il cuore dei Preferiti (al passaggio
+            # del mouse; pieno e sempre visibile se il titolo è già nei Preferiti)
+            fav = bool(PosterDelegate.favorite_of and PosterDelegate.favorite_of(movie))
+            cb = QRectF(poster_rect.right() - 34, poster_rect.y() + 6, 28, 28)
+            if hover or fav:
+                p.setPen(QPen(c("#ffffff", 50), 1))
+                p.setBrush(c("#0b0b10", 190))
+                p.drawEllipse(cb)
+                p.drawPixmap(cb.adjusted(6, 7, -6, -5).toRect(),
+                             icon_pixmap("heart-fill" if fav else "heart", "#ff4d63" if fav else "#ffffff", 16))
         else:
             p.setPen(QPen(c("#ffffff", 200), 1.5))
             p.setBrush(c(theme.GOLD) if movie.selected else c("#000000", 120))

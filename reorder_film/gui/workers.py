@@ -133,6 +133,7 @@ class AnalyzeWorker(QThread):
         self.root = root
         self.recursive = recursive
         self.existing = existing  # se presente, ripete solo la ricerca
+        self.orphans: list[Path] = []  # sottotitoli senza il loro video, da abbinare dopo
         self.library = library    # archivio sull'hard disk
         self._stop = threading.Event()
 
@@ -144,7 +145,8 @@ class AnalyzeWorker(QThread):
             if self.existing is None:
                 self.progress.emit(0, 0, "Scansione della cartella…")
                 episodes: list[Path] = []
-                movies = organizer.scan_folder(self.root, self.recursive, self._stop.is_set, episodes)
+                movies = organizer.scan_folder(self.root, self.recursive, self._stop.is_set, episodes,
+                                               orphans=self.orphans)
                 self.episodes_found.emit(len(episodes))
                 for m in movies:
                     m.status = "Ricerca…"

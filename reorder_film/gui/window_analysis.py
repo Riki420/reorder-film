@@ -240,6 +240,10 @@ class AnalysisMixin:
         for m in self.model.movies:
             if m.status == "Ricerca…":
                 m.status = "In attesa"
+        orphans = getattr(self.worker, "orphans", None) or []
+        if orphans:
+            # sottotitoli col nome del download (es. «Shrek.2001.1080p…-it.srt»): al loro film
+            organizer.adopt_orphan_subtitles(self.model.movies, orphans)
         self.worker = None
         self._set_busy(False)
         self._apply_series_prefs()
@@ -276,7 +280,8 @@ class AnalysisMixin:
     def apply(self) -> None:
         self._replan()
         changes = self._changes()
-        if not changes:
+        subs = organizer.pending_subtitles(self.model.movies)
+        if not changes and not subs:
             QMessageBox.information(self, APP_NAME, "Niente da fare: i film selezionati sono già in ordine.")
             return
         renames = sum(1 for m in changes if m.target.name != m.path.name)
@@ -286,7 +291,8 @@ class AnalysisMixin:
             f"Stai per sistemare <b>{len(changes)}</b> film:<br><br>"
             f"• {renames} file verranno rinominati<br>"
             f"• {moves} file verranno spostati in {folders} cartelle<br><br>"
-            "I sottotitoli con lo stesso nome seguiranno il loro film.<br>"
+            + (f"• {len(subs)} sottotitoli trovati da soli andranno accanto al loro film<br><br>" if subs else "")
+            + "I sottotitoli con lo stesso nome seguiranno il loro film.<br>"
             "Potrai sempre annullare con <i>Annulla ultima operazione</i>."
         )
         box = QMessageBox(self)

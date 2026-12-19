@@ -76,6 +76,12 @@ class ListsMixin:
         if movies:
             self.set_in_list(FAVORITES, movies, not all(self.in_list(FAVORITES, m) for m in movies))
 
+    def toggle_favorite_from_poster(self, movie: MovieFile) -> None:
+        """Il cuore sulla locandina: aggiunge o toglie dai Preferiti senza aprire la scheda."""
+        self.toggle_favorite([movie])
+        for view in (self.grid, *self.home._carousels):
+            view.viewport().update()
+
     def new_list(self, movies: list[MovieFile]) -> None:
         name = self._ask_list_name("Nuova lista", "Nome della lista (es. «Natale», «Con i bambini»):")
         if not name or not self._lists_ready():

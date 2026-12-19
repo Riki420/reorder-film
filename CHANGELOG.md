@@ -7,6 +7,16 @@ Le versioni seguono lo schema `MAGGIORE.MINORE.CORREZIONE`:
 
 Ogni versione ha il suo exe nella pagina **Releases** del repository GitHub.
 
+## 4.14.0 — 19 dicembre 2026
+
+### 💬 Sottotitoli scaricati a parte
+- I sottotitoli con il nome del download e senza il loro video accanto (es. `Shrek.2001.1080p.BluRay.x264.YIFY-it.srt`) vengono **abbinati al film** con lo stesso titolo e anno, anche con «Sottotitoli Ita» nel nome o senza «Episodio».
+- In Riorganizza compaiono nel riepilogo; **Ciak, si gira!** li sposta accanto al film con il nome giusto (`Shrek (2001).ita.srt`) e **Annulla** li rimette dov'erano.
+- Nel dubbio restano dove sono; un sottotitolo che c'è già non viene mai sovrascritto.
+
+### ♥ Cuore sulla locandina
+- Nel Cineportale, passando col mouse su una locandina, il cuore in alto a destra aggiunge o toglie dai Preferiti senza aprire la scheda. Sui Preferiti il cuore pieno resta sempre visibile.
+
 ## 4.13.0 — 19 dicembre 2026
 
 ### 🎨 Ritocchi estetici

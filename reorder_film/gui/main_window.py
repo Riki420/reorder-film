@@ -50,6 +50,7 @@ class MainWindow(UiMixin, ViewsMixin, AnalysisMixin, ActionsMixin, ListsMixin, T
         self.lists: dict[str, list[str]] = {}  # liste personali (♥ Preferiti, …)
         self.watch_progress: dict[str, tuple] = {}  # lettore integrato: dove sei arrivato
         PosterDelegate.progress_of = self.progress_fraction  # barretta «visto» sulle locandine
+        PosterDelegate.favorite_of = lambda m: self.in_list("Preferiti", m)  # cuore sulla locandina
         self.proxy.watched_of = self.is_watched             # filtro «Già visti» / «Da vedere»
 
         self._plan_timer = QTimer(self, singleShot=True, interval=120, timeout=self._replan)

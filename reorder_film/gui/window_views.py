@@ -294,14 +294,17 @@ class ViewsMixin:
         )
         self.model.refresh_all([Qt.ItemDataRole.DisplayRole])
         changes = self._changes()
+        subs = organizer.pending_subtitles(self.model.movies)
         renames = sum(1 for m in changes if m.target.name != m.path.name)
         moves = sum(1 for m in changes if m.target.parent != m.path.parent)
         self.summary.setText(
             f"<span style='color:{theme.TEXT}; font-size:15px'><b>{len(changes)}</b></span> film da sistemare<br>"
             f"{renames} rinomine · {moves} spostamenti"
+            + (f" · {len(subs)} sottotitoli" if subs else "")
         )
-        self.action_btn.setEnabled(bool(changes) and not self.busy)
-        spaced(self.organize_btn, f"Riorganizza  ·  {len(changes)}" if changes else "Riorganizza")
+        self.action_btn.setEnabled(bool(changes or subs) and not self.busy)
+        todo = len(changes) + len(subs)
+        spaced(self.organize_btn, f"Riorganizza  ·  {todo}" if todo else "Riorganizza")
         self._show_detail(self._current_movie())
 
     def _set_mode(self, mode: str, save: bool = True) -> None:
