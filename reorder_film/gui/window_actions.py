@@ -8,7 +8,7 @@ import time
 
 from PySide6.QtCore import QModelIndex, Qt, QUrl
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import QAbstractItemView, QMenu, QMessageBox
+from PySide6.QtWidgets import QAbstractItemView, QApplication, QMenu, QMessageBox
 
 from .. import APP_NAME, organizer, trash
 from ..config import cache_dir
@@ -443,7 +443,14 @@ class ActionsMixin:
         if box.clickedButton() is not go:
             return
         try:
-            trash.send_to_trash(files)
+            QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+            try:
+                trash.send_to_trash(files)  # se il file è in uso riprova per qualche secondo
+            finally:
+                QApplication.restoreOverrideCursor()
+        except trash.FileInUseError as exc:
+            QMessageBox.warning(self, APP_NAME, f"Non riesco a eliminare il file adesso.\n\n{exc}")
+            return
         except OSError as exc:
             QMessageBox.critical(self, APP_NAME, f"Non sono riuscito a eliminare il file:\n\n{exc}")
             return

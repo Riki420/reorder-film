@@ -7,6 +7,11 @@ Le versioni seguono lo schema `MAGGIORE.MINORE.CORREZIONE`:
 
 Ogni versione ha il suo exe nella pagina **Releases** del repository GitHub.
 
+## 4.31.1 — 20 dicembre 2026
+
+### Correzioni
+- Eliminando un file (o con la Pulizia) poteva comparire «Windows non ha potuto spostare il file nel Cestino (codice 32)»: il file era aperto in quel momento da un altro programma, spesso Reorder Film stessa che subito dopo l'avvio legge qualità e lingue dei file. Ora l'app **riprova da sola per qualche secondo**, e se il file resta occupato spiega cosa succede e cosa fare.
+
 ## 4.31.0 — 20 dicembre 2026
 
 ### 🧹 Pulizia

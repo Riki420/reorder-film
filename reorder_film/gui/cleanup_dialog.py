@@ -139,6 +139,9 @@ class CleanupDialog(QDialog):
             try:
                 trash.send_to_trash(files)
                 moved = len(files)
+            except trash.FileInUseError as exc:
+                QMessageBox.warning(self, "Pulizia", f"Uno dei file è in uso.\n\n{exc}")
+                return
             except OSError as exc:
                 QMessageBox.critical(self, "Pulizia", f"Non sono riuscito a spostare i file nel Cestino:\n\n{exc}")
                 return

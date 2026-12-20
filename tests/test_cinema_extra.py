@@ -2169,3 +2169,22 @@ def test_salute_del_disco():
     assert h.level == "warn"
     bad = from_data({"Name": "X", "Health": "Unhealthy", "Temp": 51, "Hours": 12000})
     assert bad.level == "bad" and bad.temperature == 51 and bad.hours == 12000
+
+
+def test_file_in_uso_si_riprova(monkeypatch):
+    from reorder_film import trash
+    calls = []
+
+    def busy_then_ok(paths):
+        calls.append(1)
+        if len(calls) < 3:
+            raise trash.FileInUseError(trash.IN_USE_HINT)
+    monkeypatch.setattr(trash, "_send", busy_then_ok)
+    trash.send_to_trash([], wait=0)
+    assert len(calls) == 3                                           # al terzo tentativo è libero
+    calls.clear()
+    monkeypatch.setattr(trash, "_send", lambda paths: (calls.append(1), (_ for _ in ()).throw(
+        trash.FileInUseError(trash.IN_USE_HINT)))[1])
+    with pytest.raises(trash.FileInUseError) as err:
+        trash.send_to_trash([], retries=2, wait=0)
+    assert len(calls) == 3 and "altro programma" in str(err.value)
