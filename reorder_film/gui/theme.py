@@ -274,6 +274,14 @@ QFrame#reviewBanner {{ background: rgba(233, 180, 76, 22); border: 1px solid rgb
     border-radius: 10px; }}
 QPushButton#healthButton {{ background: transparent; border: none; padding: 4px 6px; font-weight: 600; }}
 QPushButton#healthButton:hover {{ text-decoration: underline; }}
+QFrame#copyPanel {{ background: {SURFACE}; border: 1px solid {BTN_BORDER}; border-radius: 12px; }}
+QListWidget#copyList {{ background: transparent; border: none; outline: none; }}
+QListWidget#copyList::item {{ padding: 6px 4px; border-radius: 8px; color: {TEXT}; }}
+QListWidget#copyList::item:hover {{ background: rgba(255, 255, 255, 10); }}
+QListWidget#copyList::item:selected {{ background: rgba(233, 180, 76, 34); color: {TEXT}; }}
+QListWidget#copyList::indicator {{ width: 16px; height: 16px; border-radius: 4px;
+    border: 1px solid #6b6778; background: {SURFACE_2}; }}
+QListWidget#copyList::indicator:checked {{ background: {GOLD}; border-color: {GOLD}; image: url(__CHECK__); }}
 QFrame#wizardStep {{ background: {SURFACE_2}; border: 1px solid {BTN_BORDER}; border-radius: 12px; }}
 QLabel#wizardNumber {{ background: {GOLD}; color: #17120a; border-radius: 15px; font-weight: 700; font-size: 15px; }}
 QLabel#playerEnds {{ color: {GOLD}; font-size: 12px; padding-left: 6px; }}

@@ -103,7 +103,9 @@ def antivirus_name() -> str | None:
 def human_size(size: int) -> str:
     for unit in ("B", "KB", "MB", "GB"):
         if size < 1024 or unit == "GB":
-            return f"{size:.1f} {unit}" if unit in ("GB", "MB") else f"{size} {unit}"
+            if unit in ("GB", "MB"):
+                return f"{size:.1f} {unit}"
+            return f"{size:.0f} {unit}"  # (prima i KB uscivano come «771.484375 KB»)
         size /= 1024
     return f"{size:.1f} GB"
 

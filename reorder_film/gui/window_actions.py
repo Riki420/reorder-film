@@ -389,20 +389,33 @@ class ActionsMixin:
     def copy_to(self, movies: list[MovieFile]) -> None:
         """«Copia su…»: i titoli scelti (una serie intera, tutte le parti di un film) su una
         chiavetta, un altro disco o una cartella. Gli originali non si toccano."""
-        files: list[MovieFile] = []
+        if not self.model.movies:
+            QMessageBox.information(self, APP_NAME, "Apri prima la collezione con «Analizza».")
+            return
+
+        def expand(m: MovieFile) -> list[MovieFile]:
+            if m.series_rep and m.series_group:
+                return list(m.series_group)
+            return episode_playlist(m, self.model.movies) if split_part(m) else [m]
+
+        # una voce per film (la prima parte) e una per serie
+        titles = [m for m in self.model.movies
+                  if (m.kind == "film" and (split_part(m) or 1) == 1) or m.series_rep
+                  or (m.kind == "episode" and not m.series_group)]
+        chosen = []
         for m in movies:
             if m is None:
                 continue
-            group = m.series_group if m.series_rep and m.series_group else (
-                episode_playlist(m, self.model.movies) if split_part(m) else [m])
-            files.extend(x for x in group if x not in files)
-        files = [m for m in files if m.path.exists()]
-        if not files:
-            QMessageBox.information(self, APP_NAME, "Questi file non sono raggiungibili: collega il loro disco.")
-            return
+            if m.kind == "episode" and m.series_group and not m.series_rep:
+                m = next((x for x in m.series_group if x.series_rep), m)
+            elif split_part(m) and split_part(m) > 1:
+                m = next((x for x in expand(m) if (split_part(x) or 1) == 1), m)
+            if m not in chosen:
+                chosen.append(m)
         poster_dirs = [d for d in (self.library.posters if self.library is not None else None,
                                    self.catalog.posters, cache_dir() / "posters") if d is not None]
-        TransferDialog(files, self.root, poster_dirs, self).exec()
+        TransferDialog(titles, self.root, poster_dirs, self, selected=chosen, expand=expand,
+                       poster=self.model.poster_pixmap).exec()
         self._update_disk(force=True)
 
     def open_trailer(self, movie: MovieFile | None) -> None:

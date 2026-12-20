@@ -7,6 +7,16 @@ Le versioni seguono lo schema `MAGGIORE.MINORE.CORREZIONE`:
 
 Ogni versione ha il suo exe nella pagina **Releases** del repository GitHub.
 
+## 4.32.0 — 20 dicembre 2026
+
+### 📤 «Copia su…» più semplice
+- I film vanno **direttamente nella cartella principale** della chiavetta (niente Film\Genere\…): chi la usa li trova subito. Due file con lo stesso nome diventano «Titolo [2]». Se servono, ci sono le opzioni (spente) **Mantieni le cartelle della collezione** e **Aggiungi i dati per Reorder Film**.
+- **Scelta dei titoli dentro la finestra**: a sinistra tutta la collezione con caselle, locandina e dimensione, **ricerca**, filtri Tutti / Film / Serie TV, «Tutti i visibili» e «Nessuno»; un clic su tutta la riga spunta o toglie. I titoli selezionati prima arrivano già spuntati, in cima. Sotto, il totale (titoli e GB) confrontato con lo spazio libero.
+- Nuovo pulsante con la **chiavetta** in alto, accanto al telefono, per aprire la copia in qualsiasi momento.
+
+### Correzioni
+- Le dimensioni sotto il MB comparivano come «771.484375 KB»: ora «771 KB».
+
 ## 4.31.1 — 20 dicembre 2026
 
 ### Correzioni

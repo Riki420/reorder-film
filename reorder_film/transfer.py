@@ -124,10 +124,13 @@ def relative_place(path: Path, root: Path | None) -> Path:
     return Path(path.name)
 
 
-def plan_copy(movies: Iterable, root: Path | None, dest: Path) -> CopyPlan:
+def plan_copy(movies: Iterable, root: Path | None, dest: Path, keep_folders: bool = False) -> CopyPlan:
+    """Cosa copiare e dove. Di solito tutto nella cartella principale della destinazione (chi
+    usa la chiavetta trova subito i film); con keep_folders la struttura della collezione."""
     dest = Path(dest)
     plan = CopyPlan()
     seen: set[str] = set()
+    used: dict[str, str] = {}       # nome sulla destinazione (minuscolo) -> file di origine
     for movie in movies:
         for src in files_of(movie):
             key = str(src).lower()
@@ -138,7 +141,14 @@ def plan_copy(movies: Iterable, root: Path | None, dest: Path) -> CopyPlan:
                 size = src.stat().st_size
             except OSError:
                 continue                     # file non raggiungibile (disco scollegato)
-            dst = dest / relative_place(src, root)
+            dst = dest / (relative_place(src, root) if keep_folders else Path(src.name))
+            if not keep_folders:
+                # due file con lo stesso nome (due copie dello stesso film): «Titolo [2].mkv»
+                n = 2
+                while used.get(dst.name.lower(), key) != key:
+                    dst = dest / f"{src.stem} [{n}]{src.suffix}"
+                    n += 1
+                used[dst.name.lower()] = key
             item = CopyItem(src, dst, size)
             try:
                 item.skip = dst.stat().st_size == size

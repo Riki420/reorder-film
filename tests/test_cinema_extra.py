@@ -625,7 +625,8 @@ def test_barra_compatta_senza_ordina_e_info(window):
     for w in (window.sort_combo, window.grid_btn, window.list_btn, window.content_btns["tv"]):
         assert not w.isVisibleTo(window)
     headers = [b.toolTip() for b in window.findChildren(QtWidgets.QPushButton, "headerIcon")]
-    assert headers == ["Il telefono come telecomando (codice QR)", "Impostazioni e informazioni"]
+    assert headers == ["Copia film e serie su una chiavetta, un altro disco o una cartella",
+                       "Il telefono come telecomando (codice QR)", "Impostazioni e informazioni"]
     assert window.path_edit.maximumWidth() <= 320
 
 
@@ -2014,7 +2015,7 @@ def test_copia_su_chiavetta(tmp_path, monkeypatch):
     (src / "Film" / "Dramma" / "Big (1988).mkv").write_bytes(b"y" * 9000)
     movies = scan_folder(src)
     dest.mkdir()
-    plan = transfer.plan_copy(movies, src, dest)
+    plan = transfer.plan_copy(movies, src, dest, keep_folders=True)
     names = sorted(str(i.dst.relative_to(dest)) for i in plan.items)
     assert names == [str(Path("Film/Azione/Heat (1995).ita.srt")), str(Path("Film/Azione/Heat (1995).mkv")),
                      str(Path("Film/Dramma/Big (1988).mkv"))]               # stessa struttura, con i sottotitoli
@@ -2023,7 +2024,7 @@ def test_copia_su_chiavetta(tmp_path, monkeypatch):
     assert len(result.copied) == 3 and not result.failed and seen[-1][0] == seen[-1][1]
     assert (dest / "Film" / "Dramma" / "Big (1988).mkv").read_bytes() == b"y" * 9000
     assert (src / "Film" / "Dramma" / "Big (1988).mkv").exists()          # l'originale resta
-    again = transfer.plan_copy(movies, src, dest)
+    again = transfer.plan_copy(movies, src, dest, keep_folders=True)
     assert all(i.skip for i in again.items) and not again.to_copy         # già tutto lì
     # chiavetta FAT32: i file oltre il limite non ci stanno
     monkeypatch.setattr(transfer, "filesystem_of", lambda p: "FAT32")
@@ -2046,17 +2047,18 @@ def test_copia_scrive_l_archivio_sulla_destinazione(tmp_path, qt_app):
     movies = scan_folder(src)
     movies[0].match = match(949, "Heat - La sfida", 1995, ["Crime"])
     dest.mkdir()
-    dlg = TransferDialog(movies, src, [])
-    dlg._set_dest(dest)
+    dlg = TransferDialog(movies, src, [], selected=movies)
+    dlg.dest = dest
+    dlg._refresh()
     assert dlg.go_btn.isEnabled() and "Da copiare: 1 file" in dlg.check.text()
-    worker = _CopyWorker(transfer.plan_copy(movies, src, dest), movies, dest, [])
+    worker = _CopyWorker(transfer.plan_copy(movies, src, dest), movies, dest, [], archive=True)
     got = []
     worker.finished_with.connect(lambda r, n: got.append((r, n)))
     worker.run()
     result, archived = got[0]
     assert len(result.copied) == 1 and archived == 1
     rows = sqlite3.connect(dest / ".reorderfilm" / "collezione.db").execute("SELECT path, tmdb_id FROM film").fetchall()
-    assert rows == [("Film/Heat (1995).mkv", 949)]                       # la chiavetta sa già che film è
+    assert rows == [("Heat (1995).mkv", 949)]                            # nella cartella principale
     dlg.close()
 
 
@@ -2188,3 +2190,37 @@ def test_file_in_uso_si_riprova(monkeypatch):
     with pytest.raises(trash.FileInUseError) as err:
         trash.send_to_trash([], retries=2, wait=0)
     assert len(calls) == 3 and "altro programma" in str(err.value)
+
+
+def test_copia_nella_cartella_principale(tmp_path):
+    from reorder_film import transfer
+    from reorder_film.organizer import scan_folder
+    src = tmp_path / "HDD"
+    make_files(src / "Film" / "Azione", ["Heat (1995).mkv", "Heat (1995).ita.srt"])
+    make_files(src / "Film" / "Crime", ["Heat (1995).mkv"])            # un'altra copia, stesso nome
+    plan = transfer.plan_copy(scan_folder(src), src, tmp_path / "USB")
+    names = sorted(i.dst.name for i in plan.items)
+    assert names == ["Heat (1995) [2].mkv", "Heat (1995).ita.srt", "Heat (1995).mkv"]
+    assert all(i.dst.parent == tmp_path / "USB" for i in plan.items)    # niente cartelle
+
+
+def test_finestra_copia_scegli_i_titoli(tmp_path, qt_app):
+    from reorder_film.gui.transfer_dialog import TransferDialog
+    from reorder_film.organizer import scan_folder
+    make_files(tmp_path, ["Heat (1995).mkv", "Matrix (1999).mkv", "Up (2009).mkv"])
+    movies = scan_folder(tmp_path)
+    matrix = next(m for m in movies if m.path.stem.startswith("Matrix"))
+    dlg = TransferDialog(movies, tmp_path, [], selected=[matrix])
+    assert [m.display_title() for m in dlg.chosen_titles()] == ["Matrix"]
+    assert dlg.items[0][1] is matrix                                    # i già scelti in cima
+    dlg.search.setText("up")
+    visible = [m.display_title() for item, m in dlg.items if not item.isHidden()]
+    assert visible == ["Up"]
+    dlg._check_visible(True)                                            # «Tutti i visibili»
+    assert {m.display_title() for m in dlg.chosen_titles()} == {"Matrix", "Up"}
+    heat_item = next(item for item, m in dlg.items if m.display_title() == "Heat")
+    dlg._click_row(heat_item)                                           # un clic sulla riga
+    assert len(dlg.chosen_titles()) == 3
+    dlg._click_row(heat_item)
+    assert len(dlg.chosen_titles()) == 2 and "<b>2</b> titoli" in dlg.total.text()
+    dlg.close()
