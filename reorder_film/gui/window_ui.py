@@ -159,17 +159,33 @@ class UiMixin:
         self.progress_label.changed.connect(self._status_changed)
 
         # --- statistiche
+        # Riorganizza: i gruppi da guardare, con quanti titoli ha ognuno (un clic li filtra)
         stats = QHBoxLayout()
-        stats.setSpacing(12)
-        self.stat_total = StatCard("Film e serie", theme.TEXT)
-        self.stat_matched = StatCard("Riconosciuti", theme.GREEN)
-        self.stat_unmatched = StatCard("Da verificare", theme.ORANGE)
-        self.stat_genres = StatCard("Generi", theme.GOLD)
-        for card in (self.stat_total, self.stat_matched, self.stat_unmatched, self.stat_genres):
-            stats.addWidget(card)
+        stats.setSpacing(8)
         self.stats_box = QWidget()
         self.stats_box.setLayout(stats)
         stats.setContentsMargins(0, 0, 0, 0)
+        # i numeri di prima restano (servono ai conteggi), ma non si vedono più come riquadri
+        self.stat_total = StatCard("Film e serie", theme.TEXT, self.stats_box)
+        self.stat_matched = StatCard("Riconosciuti", theme.GREEN, self.stats_box)
+        self.stat_unmatched = StatCard("Da verificare", theme.ORANGE, self.stats_box)
+        self.stat_genres = StatCard("Generi", theme.GOLD, self.stats_box)
+        for card in (self.stat_total, self.stat_matched, self.stat_unmatched, self.stat_genres):
+            card.hide()
+        self.org_chips: dict[str, QPushButton] = {}
+        for key, label in (("all", "Tutti"), ("pending", "Da sistemare"), ("unmatched", "Da verificare"),
+                           ("inorder", "Già in ordine"), ("dup", "Doppioni")):
+            chip = QPushButton(label, objectName="orgChip", checkable=True)
+            chip.setCursor(Qt.CursorShape.PointingHandCursor)
+            chip.clicked.connect(lambda _c=False, k=key: self._org_filter(k))
+            self.org_chips[key] = chip
+            stats.addWidget(chip)
+        stats.addStretch(1)
+        self.select_all = QCheckBox("Seleziona tutti")
+        self.select_all.setChecked(True)
+        self.select_all.setToolTip("Includi o escludi dall'operazione tutti i titoli che vedi")
+        self.select_all.clicked.connect(self._toggle_all)
+        stats.addWidget(self.select_all)
         bl.addWidget(self.stats_box)
 
         # --- barra strumenti: le schede Home · Film · Serie TV, la ricerca e i comandi
@@ -284,13 +300,15 @@ class UiMixin:
         self.status_combo.addItem("Tutti i film", "all")
         self.status_combo.addItem("Riconosciuti", "matched")
         self.status_combo.addItem("Da verificare", "unmatched")
+        self.status_combo.addItem("Da sistemare", "pending")
+        self.status_combo.addItem("Già in ordine", "inorder")
         self.status_combo.addItem("Scelti a mano", "manual")
         self.status_combo.addItem("Doppioni", "dup")
         self.status_combo.addItem("Saghe", "saga")
         self.status_combo.addItem("Già visti", "watched")
         self.status_combo.addItem("Da vedere", "unwatched")
         self.status_combo.currentIndexChanged.connect(
-            lambda _i: self.proxy.set_filters(status=self.status_combo.currentData())
+            lambda _i: (self.proxy.set_filters(status=self.status_combo.currentData()), self._sync_org_chips())
         )
         self.reset_filters_btn = QPushButton("Azzera filtri", objectName="ghostButton")
         set_icon(self.reset_filters_btn, "x", theme.TEXT)
@@ -394,9 +412,8 @@ class UiMixin:
         al = QHBoxLayout(bar)
         al.setContentsMargins(24, 14, 24, 14)
         al.setSpacing(22)
-        opts = QGridLayout()
-        opts.setHorizontalSpacing(28)
-        opts.setVerticalSpacing(6)
+        opts = QHBoxLayout()
+        opts.setSpacing(8)
         self.opt_rename = QCheckBox("Rinomina i file con il titolo italiano  —  Titolo (Anno)")
         self.opt_organize = QCheckBox("Organizza in «Film» e «Serie TV», per genere")
         self.opt_unmatched = QCheckBox("Metti i film non riconosciuti in «Da verificare»")
@@ -406,9 +423,26 @@ class UiMixin:
         self.opt_organize.setChecked(self.settings.organize)
         self.opt_unmatched.setChecked(self.settings.unmatched_folder)
         self.opt_sagas.setChecked(self.settings.group_sagas)
-        for i, cb in enumerate((self.opt_rename, self.opt_organize, self.opt_sagas, self.opt_unmatched)):
+        # le opzioni come interruttori compatti (la spiegazione intera nel suggerimento)
+        self.opt_chips: dict[str, QPushButton] = {}
+        opt_label = QLabel("OPZIONI", objectName="sectionTitle")
+        opts.addWidget(opt_label)
+        for cb, short, tip in (
+                (self.opt_rename, "Rinomina", "Rinomina i file con il titolo italiano: «Titolo (Anno)»"),
+                (self.opt_organize, "Per genere", "Organizza in «Film» e «Serie TV», una cartella per genere"),
+                (self.opt_sagas, "Saghe", "Raggruppa le saghe in una cartella (es. Fantasy\\Il Signore degli Anelli\\…)"),
+                (self.opt_unmatched, "«Da verificare»", "Metti i film non riconosciuti nella cartella «Da verificare»")):
             cb.toggled.connect(self._options_changed)
-            opts.addWidget(cb, i % 2, i // 2)
+            cb.setParent(bar)
+            cb.hide()
+            chip = QPushButton(short, objectName="optChip", checkable=True)
+            chip.setChecked(cb.isChecked())
+            chip.setToolTip(tip)
+            chip.setCursor(Qt.CursorShape.PointingHandCursor)
+            chip.toggled.connect(cb.setChecked)
+            cb.toggled.connect(chip.setChecked)
+            self.opt_chips[short] = chip
+            opts.addWidget(chip)
         al.addLayout(opts)
         al.addStretch(1)
         badge = TmdbBadge()
@@ -417,13 +451,6 @@ class UiMixin:
         self.summary = QLabel("", objectName="muted")
         self.summary.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         al.addWidget(self.summary)
-        # «Seleziona tutti» serve solo per «Ciak, si gira!»: sta qui, accanto
-        self.select_all = QCheckBox("Seleziona tutti")
-        self.select_all.setChecked(True)
-        self.select_all.setToolTip("Includi o escludi tutti i titoli visibili dall'operazione")
-        self.select_all.clicked.connect(self._toggle_all)
-        al.addWidget(self.select_all)
-        al.addSpacing(8)
         self.undo_btn = QPushButton("Annulla ultima operazione", objectName="ghostButton")
         set_icon(self.undo_btn, "undo", theme.TEXT)
         self.undo_btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -439,6 +466,7 @@ class UiMixin:
 
         self.opt_unmatched.setEnabled(self.opt_organize.isChecked())
         self.opt_sagas.setEnabled(self.opt_organize.isChecked())
+        self._sync_opt_chips()
         # la Home è la nuova vista iniziale: la si mostra una volta anche a chi usava le locandine
         if not self.settings.extra.get("home_presentata"):
             self.settings.view_mode = "home"

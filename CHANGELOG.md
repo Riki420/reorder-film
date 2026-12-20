@@ -7,6 +7,15 @@ Le versioni seguono lo schema `MAGGIORE.MINORE.CORREZIONE`:
 
 Ogni versione ha il suo exe nella pagina **Releases** del repository GitHub.
 
+## 4.30.0 — 20 dicembre 2026
+
+### 🗂 Riorganizza più ordinata
+- Al posto dei quattro riquadri con i numeri, una fila di **filtri con il conteggio**: *Tutti · Da sistemare · Da verificare · Già in ordine · Doppioni* (quest'ultimo solo se ce ne sono). Un clic mostra solo quel gruppo; accanto, «Seleziona tutti».
+- L'elenco è **ordinato per importanza**: prima i «da verificare», poi quelli da sistemare, in fondo quelli già in ordine, che ora dicono **«✓ già in ordine»** in verde invece di «(nessuna modifica)».
+- Le opzioni sono **interruttori compatti** nella barra in basso (*Rinomina · Per genere · Saghe · «Da verificare»*), con la spiegazione completa nel suggerimento: niente più testi tagliati.
+- In Riorganizza non ci sono più «Cosa guardo stasera?» e «Le mie liste», che restano nel Cineportale.
+- Nel filtro «Stato» anche *Da sistemare* e *Già in ordine*.
+
 ## 4.29.0 — 20 dicembre 2026
 
 ### 🎬 «Prima del ciak»: l'anteprima di cosa succede

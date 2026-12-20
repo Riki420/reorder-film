@@ -16,6 +16,7 @@ from .helpers import disk_space, film_key
 from .hero import hero_picks
 from .home import build_sections, saga_ids as home_saga_ids
 from .icons import pixmap, set_icon, spaced
+from .model import is_in_order
 from .widgets import MOVIE_ROLE, PosterDelegate
 from .workers import AnalyzeWorker
 
@@ -264,9 +265,51 @@ class ViewsMixin:
 
 
     # ============================================================ aggiornamenti
+    def _org_filter(self, key: str) -> None:
+        """Un clic su «Da sistemare», «Da verificare»…: si vede solo quel gruppo."""
+        i = self.status_combo.findData(key)
+        if i >= 0:
+            self.status_combo.setCurrentIndex(i)
+        self._sync_org_chips()
+
+    def _sync_org_chips(self) -> None:
+        current = self.status_combo.currentData() or "all"
+        for key, chip in getattr(self, "org_chips", {}).items():
+            chip.setChecked(key == current)
+
+    def _update_org_chips(self) -> None:
+        """I conteggi sui filtri di Riorganizza (solo il disco aperto)."""
+        chips = getattr(self, "org_chips", None)
+        if not chips:
+            return
+        own = [m for m in self.model.movies if not m.elsewhere and (m.kind == "film" or m.series_rep or not m.series_group)]
+        counts = {
+            "all": len(own),
+            "pending": sum(1 for m in own if m.target and str(m.target) != str(m.path)),
+            "unmatched": sum(1 for m in own if m.needs_review),
+            "inorder": sum(1 for m in own if is_in_order(m)),
+            "dup": sum(1 for m in own if m.copies > 1),
+        }
+        labels = {"all": "Tutti", "pending": "Da sistemare", "unmatched": "Da verificare",
+                  "inorder": "Già in ordine", "dup": "Doppioni"}
+        for key, chip in chips.items():
+            n = counts[key]
+            spaced(chip, f"{labels[key]}  {n}")
+            chip.setVisible(key != "dup" or n > 0)
+        self._sync_org_chips()
+
+    def _sync_opt_chips(self) -> None:
+        """Gli interruttori seguono le caselle (attive o spente: «Saghe» vale solo «Per genere»)."""
+        for cb, short in ((self.opt_rename, "Rinomina"), (self.opt_organize, "Per genere"),
+                          (self.opt_sagas, "Saghe"), (self.opt_unmatched, "«Da verificare»")):
+            chip = self.opt_chips.get(short)
+            if chip is not None:
+                chip.setEnabled(cb.isEnabled())
+
     def _options_changed(self) -> None:
         self.opt_unmatched.setEnabled(self.opt_organize.isChecked() and not self.busy)
         self.opt_sagas.setEnabled(self.opt_organize.isChecked() and not self.busy)
+        self._sync_opt_chips()
         self.settings.group_sagas = self.opt_sagas.isChecked()
         self.settings.rename = self.opt_rename.isChecked()
         self.settings.organize = self.opt_organize.isChecked()
@@ -304,6 +347,10 @@ class ViewsMixin:
             + (f" · {len(subs)} sottotitoli" if subs else "")
         )
         self.action_btn.setEnabled(bool(changes or subs) and not self.busy)
+        self._update_org_chips()
+        if self.proxy.sort_mode == "organize":
+            self.proxy.invalidate()
+            self.proxy.sort(0, Qt.SortOrder.AscendingOrder)
         todo = len(changes) + len(subs)
         spaced(self.organize_btn, f"Riorganizza  ·  {todo}" if todo else "Riorganizza")
         self._show_detail(self._current_movie())
@@ -316,6 +363,14 @@ class ViewsMixin:
         # nel Cineportale le locandine sono pulite: spunta, qualità e generi solo in Riorganizza
         PosterDelegate.organize = organize
         self.proxy.hide_elsewhere = organize
+        # Riorganizza: niente «Cosa guardo stasera?» e liste; elenco ordinato per importanza
+        self.tonight_btn.setVisible(not organize)
+        self.my_lists_btn.setVisible(not organize)
+        if organize and self.proxy.sort_mode != "organize":
+            self._sort_before_organize = self.proxy.sort_mode
+            self.proxy.set_sort("organize")
+        elif not organize and self.proxy.sort_mode == "organize":
+            self.proxy.set_sort(getattr(self, "_sort_before_organize", None) or "title")
         self.proxy.invalidateFilter()
         self.grid.viewport().update()
         for view in self.home._carousels:

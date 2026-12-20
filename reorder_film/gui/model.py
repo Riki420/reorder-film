@@ -132,7 +132,7 @@ class MovieModel(QAbstractTableModel):
         if not movie.target:
             return ""
         if str(movie.target) == str(movie.path):
-            return "(nessuna modifica)"
+            return "✓ già in ordine"
         try:
             return str(movie.target.relative_to(self.root)) if self.root else str(movie.target)
         except ValueError:
@@ -187,6 +187,8 @@ class MovieModel(QAbstractTableModel):
                 }.get(movie.status, theme.MUTED))
             if col == 1:
                 return QColor(theme.GOLD)
+            if col == 3 and movie.selected and movie.target and str(movie.target) == str(movie.path):
+                return QColor(theme.GREEN)  # già in ordine
             if col in (2, 3) or not movie.selected:
                 return QColor(theme.MUTED)
         if role == Qt.ItemDataRole.ToolTipRole and col in (2, 3):
@@ -242,7 +244,18 @@ SORTS = {
     "vote": lambda m: -(m.match.vote if m.match else 0),
     "duration": lambda m: -(m.video.duration_ms if m.video else 0),
     "quality": lambda m: -_QUALITY_RANK.get(m.video.quality if m.video else None, 0),
+    # Riorganizza: prima i «da verificare», poi quelli da sistemare, in fondo quelli già in ordine
+    "organize": lambda m: 0 if m.needs_review else (1 if is_pending(m) else 2),
 }
+
+
+def is_pending(m: MovieFile) -> bool:
+    """Il file cambierà nome o cartella con il prossimo «Ciak, si gira!»."""
+    return bool(m.selected and m.target and str(m.target) != str(m.path))
+
+
+def is_in_order(m: MovieFile) -> bool:
+    return not m.needs_review and not (m.target and str(m.target) != str(m.path))
 
 
 class MovieFilter(QSortFilterProxyModel):
@@ -305,6 +318,10 @@ class MovieFilter(QSortFilterProxyModel):
         if self.status == "unmatched" and not movie.needs_review:
             return False
         if self.status == "manual" and not movie.is_manual:
+            return False
+        if self.status == "pending" and not (movie.target and str(movie.target) != str(movie.path)):
+            return False
+        if self.status == "inorder" and not is_in_order(movie):
             return False
         if self.status == "dup" and movie.copies < 2:
             return False

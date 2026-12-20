@@ -263,6 +263,13 @@ QTreeWidget#previewTree::indicator {{ width: 16px; height: 16px; border-radius: 
 QTreeWidget#previewTree::indicator:hover {{ border-color: {GOLD}; }}
 QTreeWidget#previewTree::indicator:checked {{ background: {GOLD}; border-color: {GOLD}; image: url(__CHECK__); }}
 QTreeWidget#previewTree::item:selected {{ background: rgba(233, 180, 76, 40); color: {TEXT}; }}
+QPushButton#orgChip, QPushButton#optChip {{
+    background: {SURFACE_2}; border: 1px solid {BTN_BORDER}; border-radius: 15px; padding: 6px 14px;
+    color: {MUTED}; font-weight: 600; }}
+QPushButton#orgChip:hover, QPushButton#optChip:hover {{ border-color: {GOLD}; color: {TEXT}; }}
+QPushButton#orgChip:checked {{ background: rgba(233, 180, 76, 38); border-color: {GOLD}; color: {GOLD}; }}
+QPushButton#optChip:checked {{ background: rgba(233, 180, 76, 30); border-color: rgba(233, 180, 76, 140); color: {TEXT}; }}
+QPushButton#optChip:disabled {{ color: #4d4a58; border-color: #24242e; background: transparent; }}
 QFrame#wizardStep {{ background: {SURFACE_2}; border: 1px solid {BTN_BORDER}; border-radius: 12px; }}
 QLabel#wizardNumber {{ background: {GOLD}; color: #17120a; border-radius: 15px; font-weight: 700; font-size: 15px; }}
 QLabel#playerEnds {{ color: {GOLD}; font-size: 12px; padding-left: 6px; }}

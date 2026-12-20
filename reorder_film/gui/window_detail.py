@@ -555,7 +555,7 @@ class DetailMixin:
             self.d_file.setText(f"{breakable(movie.path.name)}"
                                 f"<br><span style='color:{theme.MUTED}'>{self._rel_folder(movie)}</span>")
             pending = ""
-        if target in ("", "(nessuna modifica)") and not pending:
+        if target in ("", "✓ già in ordine") and not pending:
             self.d_target.setText(f"<span style='color:{theme.GREEN}'>✓ Nome e cartella già in ordine</span>")
         elif target == "— escluso —":
             self.d_target.setText(f"<span style='color:{theme.MUTED}'>Escluso dalla sistemazione</span>")

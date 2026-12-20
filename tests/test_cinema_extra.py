@@ -2098,3 +2098,26 @@ def test_annullare_l_anteprima_non_tocca_niente(window, monkeypatch):
     window._replan()
     window.apply()
     assert started == [] and window.worker is None
+
+
+# ------------------------------------------------ 4.30: Riorganizza più ordinata
+def test_riorganizza_filtri_ordine_e_opzioni(window):
+    window._set_mode("organize", save=False)
+    window._replan()
+    visible = lambda: [window._movie_at(window.proxy.index(r, 0)) for r in range(window.proxy.rowCount())]  # noqa: E731
+    rows = visible()
+    order = [0 if m.needs_review else (1 if m.target and str(m.target) != str(m.path) else 2) for m in rows]
+    assert order == sorted(order)                                  # prima i da verificare, in fondo gli «in ordine»
+    assert window.org_chips["all"].isChecked() and "Tutti" in window.org_chips["all"].text()
+    window.org_chips["inorder"].click()
+    assert all(not m.needs_review and not (m.target and str(m.target) != str(m.path)) for m in visible())
+    assert window.org_chips["inorder"].isChecked() and not window.org_chips["all"].isChecked()
+    window.org_chips["all"].click()
+    assert window.tonight_btn.isHidden() and window.my_lists_btn.isHidden()
+    chip = window.opt_chips["Per genere"]
+    chip.click()                                                   # interruttore → casella
+    assert window.opt_organize.isChecked() == chip.isChecked()
+    assert not window.opt_chips["Saghe"].isEnabled() or window.opt_organize.isChecked()
+    chip.click()
+    window._set_mode("cinema", save=False)
+    assert not window.tonight_btn.isHidden() and window.proxy.sort_mode != "organize"
