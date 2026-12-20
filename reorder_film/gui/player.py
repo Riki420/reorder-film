@@ -139,35 +139,40 @@ class SubtitleOverlay(QWidget):
         if not self.text:
             return
         p = QPainter(self)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        font = QFont("Segoe UI")
-        scale = SUB_SIZES.get(self.style.get("size"), 1.0)
-        font.setPixelSize(int(max(20, self.height() // 22) * scale))
-        font.setWeight(QFont.Weight.DemiBold)
-        fm = QFontMetrics(font)
-        lines = self.text.split("\n")
-        line_h = fm.height()
-        y = self.height() - int(self.height() * 0.08) - line_h * len(lines)
-        color = QColor(SUB_COLORS.get(self.style.get("color"), "#ffffff"))
-        if self.style.get("box"):
-            # un riquadro scuro dietro tutte le righe: si leggono anche su scene chiare
-            width = max(fm.horizontalAdvance(line) for line in lines)
-            pad = font.pixelSize() // 2
-            box = QRectF((self.width() - width) / 2 - pad, y - pad / 2, width + 2 * pad,
-                         line_h * len(lines) + pad)
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor(0, 0, 0, 175))
-            p.drawRoundedRect(box, pad / 2, pad / 2)
-        for line in lines:
-            path = QPainterPath()
-            x = (self.width() - fm.horizontalAdvance(line)) / 2
-            path.addText(x, y + fm.ascent(), font, line)
-            if not self.style.get("box"):
-                p.strokePath(path, QPen(QColor(0, 0, 0, 230), max(4, font.pixelSize() // 6),
-                                        Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
-            p.fillPath(path, color)
-            y += line_h
+        paint_subtitles(p, self.width(), self.height(), self.text, self.style)
         p.end()
+
+
+def paint_subtitles(p: QPainter, width: int, height: int, text: str, style: dict) -> None:
+    """Il testo dei sottotitoli in basso al centro, con lo stile scelto (anche per l'anteprima
+    nelle Impostazioni)."""
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    font = QFont("Segoe UI")
+    scale = SUB_SIZES.get(style.get("size"), 1.0)
+    font.setPixelSize(int(max(20, height // 22) * scale))
+    font.setWeight(QFont.Weight.DemiBold)
+    fm = QFontMetrics(font)
+    lines = text.split("\n")
+    line_h = fm.height()
+    y = height - int(height * 0.08) - line_h * len(lines)
+    color = QColor(SUB_COLORS.get(style.get("color"), "#ffffff"))
+    if style.get("box"):
+        # un riquadro scuro dietro tutte le righe: si leggono anche su scene chiare
+        w = max(fm.horizontalAdvance(line) for line in lines)
+        pad = font.pixelSize() // 2
+        box = QRectF((width - w) / 2 - pad, y - pad / 2, w + 2 * pad, line_h * len(lines) + pad)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(0, 0, 0, 175))
+        p.drawRoundedRect(box, pad / 2, pad / 2)
+    for line in lines:
+        path = QPainterPath()
+        x = (width - fm.horizontalAdvance(line)) / 2
+        path.addText(x, y + fm.ascent(), font, line)
+        if not style.get("box"):
+            p.strokePath(path, QPen(QColor(0, 0, 0, 230), max(4, font.pixelSize() // 6),
+                                    Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+        p.fillPath(path, color)
+        y += line_h
 
 
 class PlayerWindow(QWidget):

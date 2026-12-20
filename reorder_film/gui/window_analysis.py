@@ -20,7 +20,7 @@ from ..parser import parse_filename
 from ..tmdb import TMDbClient
 from .apply_preview import ApplyPreview
 from .attribution import AboutDialog
-from .dialogs import SettingsDialog
+from .settings_dialog import SettingsDialog
 from .helpers import antivirus_name
 from .update_dialog import UpdateDialog
 from .welcome import WelcomeWizard

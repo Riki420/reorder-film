@@ -634,7 +634,7 @@ def test_informazioni_nelle_impostazioni(monkeypatch):
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     from reorder_film.config import Settings
-    from reorder_film.gui.dialogs import SettingsDialog
+    from reorder_film.gui.settings_dialog import SettingsDialog
     opened = []
     dlg = SettingsDialog(Settings(api_key="x"), on_about=lambda: opened.append(1))
     about = next(b for b in dlg.findChildren(QtWidgets.QPushButton) if "Informazioni" in b.text())
@@ -2264,3 +2264,25 @@ def test_anteprima_della_barra(qt_app):
     pop.grab()
     pop.hide()
     owner.deleteLater()
+
+
+def test_impostazioni_a_sezioni(qt_app):
+    from reorder_film.config import Settings
+    from reorder_film.gui.settings_dialog import SettingsDialog
+    st = Settings(api_key="abcdef0123456789abcdef0123456789")
+    dlg = SettingsDialog(st)
+    assert dlg.stack.count() == 6 and dlg.page_title.text() == "GENERALE"
+    assert not dlg.key_box.isVisibleTo(dlg) and "····6789" in dlg.key_state.text()   # chiave già collegata
+    chiaro = next(b for b in dlg.theme_group.buttons() if b.property("value") == "chiaro")
+    chiaro.click()
+    assert dlg.restart_note.isVisibleTo(dlg)                            # vale dal prossimo avvio
+    next(b for b in dlg.sub_color_group.buttons() if b.property("value") == "yellow").click()
+    dlg.sub_box.click()
+    assert dlg.sub_preview.style == {"size": "medium", "color": "yellow", "box": True}
+    dlg._verify()                                                       # chiave invariata: niente internet
+    assert dlg.result() == dlg.DialogCode.Accepted
+    assert st.extra["tema"] == "chiaro" and st.extra["sottotitoli"]["color"] == "yellow"
+    empty = SettingsDialog(Settings(api_key=""))
+    assert empty.page_title.text() == "CHIAVE TMDB" and empty.key_box.isVisibleTo(empty)
+    empty._verify()
+    assert "Inserisci" in empty.status.text()

@@ -329,6 +329,16 @@ QFrame#reviewBanner {{ background: rgba(233, 180, 76, 22); border: 1px solid rgb
     border-radius: 10px; }}
 QPushButton#healthButton {{ background: transparent; border: none; padding: 4px 6px; font-weight: 600; }}
 QPushButton#healthButton:hover {{ text-decoration: underline; }}
+QFrame#settingsSide {{ background: {SURFACE}; border-right: 1px solid {BORDER}; }}
+QListWidget#settingsNav {{ background: transparent; border: none; outline: none; }}
+QListWidget#settingsNav::item {{ padding: 9px 10px; margin: 1px 0; border-radius: 8px; color: {MUTED}; }}
+QListWidget#settingsNav::item:hover {{ background: {BTN_HOVER}; color: {TEXT}; }}
+QListWidget#settingsNav::item:selected {{ background: rgba(233, 180, 76, 30); color: {TEXT}; }}
+QFrame#settingsCard {{ background: {SURFACE}; border: 1px solid {BORDER}; border-radius: 12px; }}
+QPushButton#themeCard {{ background: {SURFACE_2}; border: 2px solid {BORDER}; border-radius: 12px;
+    padding: 10px 12px 8px 12px; text-align: center; }}
+QPushButton#themeCard:hover {{ border-color: {BTN_BORDER_HOVER}; }}
+QPushButton#themeCard:checked {{ border-color: {GOLD}; background: rgba(233, 180, 76, 22); }}
 QFrame#copyPanel {{ background: {SURFACE}; border: 1px solid {BTN_BORDER}; border-radius: 12px; }}
 QListWidget#copyList {{ background: transparent; border: none; outline: none; }}
 QListWidget#copyList::item {{ padding: 6px 4px; border-radius: 8px; color: {TEXT}; }}

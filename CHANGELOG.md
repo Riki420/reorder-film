@@ -7,6 +7,16 @@ Le versioni seguono lo schema `MAGGIORE.MINORE.CORREZIONE`:
 
 Ogni versione ha il suo exe nella pagina **Releases** del repository GitHub.
 
+## 4.34.0 — 20 dicembre 2026
+
+### ⚙️ Impostazioni ridisegnate
+- **Menu a sinistra** con sei sezioni: Generale, Aspetto, Sottotitoli, Chiave TMDb, Catalogo e copie, Informazioni. Ogni voce ha una riga che spiega a cosa serve.
+- **Interruttori** al posto delle caselle; scelte a pulsanti al posto dei menu a tendina.
+- **Aspetto**: il tema si sceglie da due **miniature** (Scuro · la sala, Chiaro · il foyer); un avviso ricorda che tema e testo cambiano al prossimo avvio.
+- **Sottotitoli**: **anteprima dal vivo** su una scena luminosa, che cambia mentre scegli dimensione, colore e riquadro.
+- **Chiave TMDb**: se c'è già, si vede solo «✓ Chiave collegata ····1234» con «Cambia chiave»; le istruzioni compaiono solo quando servono.
+- **Si salva anche senza internet**: la chiave si verifica solo se l'hai cambiata (prima, offline, non si poteva salvare nemmeno il tema).
+
 ## 4.33.0 — 20 dicembre 2026
 
 ### 🔤 Sottotitoli a modo tuo

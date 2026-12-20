@@ -110,7 +110,7 @@ def test_finestra_degli_aggiornamenti():
     from PySide6.QtWidgets import QApplication, QPushButton
     QApplication.instance() or QApplication([])
     from reorder_film.config import Settings
-    from reorder_film.gui.dialogs import SettingsDialog
+    from reorder_film.gui.settings_dialog import SettingsDialog
     from reorder_film.gui.update_dialog import UpdateDialog
     off = UpdateDialog(None)
     assert "non è ancora attivo" in off.status.text() and off.action_btn.isHidden()
