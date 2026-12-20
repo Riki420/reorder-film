@@ -15,6 +15,7 @@ from ..config import cache_dir
 from ..organizer import MovieFile, split_part
 from ..parser import parse_episode
 from . import theme
+from .cleanup_dialog import CleanupDialog
 from .dialogs import DEFAULT_GENRES, GenreDialog, ManualSearchDialog
 from .helpers import expand_series, human_size, trailer_url
 from .frost import glass_menu
@@ -373,6 +374,17 @@ class ActionsMixin:
         menu.addAction(icon("folder", theme.TEXT), "Mostra nella cartella", lambda: self._reveal(movie))
         menu.addAction(icon("trash", "#e05a6b"), "Elimina file…", lambda: self.delete_movie(movie))
         menu.exec(view.viewport().mapToGlobal(pos))
+
+    def cleanup(self) -> None:
+        """«Pulizia…»: file inutili dei download e cartelle vuote della collezione."""
+        if self.busy or self.root is None or not self.root.is_dir():
+            QMessageBox.information(self, APP_NAME, "Apri prima la collezione con «Analizza».")
+            return
+        dlg = CleanupDialog(self.root, self)
+        if dlg.exec() and dlg.result_text:
+            self.progress_label.setText(dlg.result_text)
+            self.toast.show_message(dlg.result_text)
+        self._update_disk(force=True)
 
     def copy_to(self, movies: list[MovieFile]) -> None:
         """«Copia su…»: i titoli scelti (una serie intera, tutte le parti di un film) su una

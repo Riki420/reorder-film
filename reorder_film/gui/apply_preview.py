@@ -7,7 +7,7 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import (QDialog, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QPushButton, QTreeWidget,
+from PySide6.QtWidgets import (QDialog, QFrame, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QPushButton, QTreeWidget,
                                QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from ..organizer import UNMATCHED_FOLDER, MovieFile
@@ -42,6 +42,8 @@ def describe_change(movie: MovieFile) -> set[str]:
 class ApplyPreview(QDialog):
     """Elenco di cosa succede; le spunte tolte escono dall'operazione (`excluded`)."""
 
+    SEARCH_FIRST = 2  # «Cercali prima»: si torna a Riorganizza con i «da verificare»
+
     def __init__(self, changes: list[MovieFile], subs: list[tuple[MovieFile, Path, Path]], root: Path | None,
                  parent: QWidget | None = None):
         super().__init__(parent)
@@ -64,7 +66,8 @@ class ApplyPreview(QDialog):
                            and not m.target.parent.exists()})
         review = sum(1 for m in changes if "review" in describe_change(m))
         parts = [f"<b>{len(changes)}</b> file", f"<b>{renames}</b> rinominati",
-                 f"<b>{moves}</b> spostati in {folders} cartelle" + (f" ({new_folders} nuove)" if new_folders else "")]
+                 f"<b>{moves}</b> spostati in {folders} cartell{'a' if folders == 1 else 'e'}"
+                 + (f" ({new_folders} nuov{'a' if new_folders == 1 else 'e'})" if new_folders else "")]
         if review:
             parts.append(f"<b>{review}</b> in «{UNMATCHED_FOLDER}»")
         if subs:
@@ -76,6 +79,21 @@ class ApplyPreview(QDialog):
                       "e con «Riavvolgi il nastro» si torna indietro.", objectName="muted")
         note.setWordWrap(True)
         lay.addWidget(note)
+        if review:
+            # meglio cercarli prima che riempire «Da verificare»
+            warn = QFrame(objectName="reviewBanner")
+            wl = QHBoxLayout(warn)
+            wl.setContentsMargins(14, 10, 14, 10)
+            text = QLabel(f"⚠  {review} file non {'è riconosciuto' if review == 1 else 'sono riconosciuti'}: "
+                          f"{'finirà' if review == 1 else 'finiranno'} in «{UNMATCHED_FOLDER}». Vuoi cercarli a mano "
+                          "prima? (Se non hai fretta, è la cosa migliore.)")
+            text.setWordWrap(True)
+            wl.addWidget(text, 1)
+            look = QPushButton("Cercali prima", objectName="goldButton")
+            look.setCursor(Qt.CursorShape.PointingHandCursor)
+            look.clicked.connect(lambda: self.done(self.SEARCH_FIRST))
+            wl.addWidget(look)
+            lay.addWidget(warn)
 
         bar = QHBoxLayout()
         self.chips: dict[str, QPushButton] = {}

@@ -6,19 +6,19 @@ import time
 from collections import Counter
 
 from PySide6.QtCore import QEvent, QModelIndex, Qt
-from PySide6.QtWidgets import QAbstractItemView, QApplication, QLabel, QPushButton
+from PySide6.QtWidgets import QAbstractItemView, QApplication, QLabel, QMessageBox, QPushButton
 
-from .. import organizer
+from .. import diskhealth, organizer
 from ..organizer import MovieFile
 from ..videoinfo import QUALITIES
 from . import theme
-from .helpers import disk_space, film_key
+from .helpers import disk_space, film_key, human_size
 from .hero import hero_picks
 from .home import build_sections, saga_ids as home_saga_ids
 from .icons import pixmap, set_icon, spaced
 from .model import is_in_order
 from .widgets import MOVIE_ROLE, PosterDelegate
-from .workers import AnalyzeWorker
+from .workers import AnalyzeWorker, CallWorker, start_thread
 
 
 class ViewsMixin:
@@ -413,6 +413,70 @@ class ViewsMixin:
         self.disk_label.setText(text)
         self.disk_label.setStyleSheet(f"color: {color};")
         self.disk_label.setToolTip(tip)
+        self._check_health(force)
+
+    # ---------------------------------------------------------- salute del disco
+    def _check_health(self, force: bool = False) -> None:
+        """In sottofondo (Windows ci mette un paio di secondi), al massimo ogni 10 minuti."""
+        root = self.root
+        if root is None:
+            return
+        anchor = root.anchor.upper()
+        fresh = getattr(self, "_health_for", None) == anchor and \
+            time.monotonic() - getattr(self, "_health_at", -1e9) < 600
+        if (fresh and not force) or getattr(self, "_health_worker", None) is not None:
+            return
+        self._health_for, self._health_at = anchor, time.monotonic()
+        worker = CallWorker(lambda: diskhealth.check(root))
+        worker.result.connect(self._on_health)
+        worker.error.connect(lambda _m: setattr(self, "_health_worker", None))
+        self._health_worker = worker
+        start_thread(worker)
+
+    def _on_health(self, health) -> None:
+        self._health_worker = None
+        self.disk_health = health
+        if health is None:
+            self.health_btn.setVisible(False)
+            return
+        color = {"good": theme.GREEN, "warn": theme.ORANGE, "bad": theme.RED}.get(health.level, theme.MUTED)
+        self.health_btn.setText(f"●  Salute: {health.label.split(':')[0].lower()}")
+        self.health_btn.setStyleSheet(f"QPushButton#healthButton {{ color: {color}; }}")
+        self.health_btn.setToolTip(f"{health.name} · {health.kind}: un clic per i dettagli")
+        self.health_btn.setVisible(True)
+
+    def show_disk_health(self) -> None:
+        health = getattr(self, "disk_health", None)
+        if health is None:
+            return
+        rows = [("Disco", health.name), ("Tipo", health.kind), ("Giudizio di Windows", health.label)]
+        if health.total:
+            used = 1 - (health.free or 0) / health.total
+            rows.append(("Spazio", f"liberi {human_size(health.free or 0)} su {human_size(health.total)} "
+                                   f"({used:.0%} occupato)"))
+        extra = [("Temperatura", f"{health.temperature} °C" if health.temperature is not None else None),
+                 ("Ore di accensione", f"{health.hours:,}".replace(",", ".") if health.hours is not None else None),
+                 ("Usura", f"{health.wear}%" if health.wear is not None else None),
+                 ("Errori di lettura", str(health.read_errors) if health.read_errors is not None else None)]
+        rows += [(k, v) for k, v in extra if v is not None]
+        html = "<table cellspacing='6'>" + "".join(
+            f"<tr><td style='color:{theme.MUTED}'>{k}</td><td><b>{v}</b></td></tr>" for k, v in rows) + "</table>"
+        advice = {
+            "good": "Windows non segnala problemi.",
+            "warn": "Windows segnala qualcosa da tenere d'occhio (o lo spazio sta finendo): una copia dei film "
+                    "più importanti su un altro disco è una buona idea.",
+            "bad": "⚠ Windows segnala che il disco potrebbe guastarsi: copia al più presto i film su un altro "
+                   "disco (Copia su… nel tasto destro).",
+        }.get(health.level, "Windows non ha dato un giudizio su questo disco.")
+        if all(v is None for _k, v in extra):
+            advice += ("<br><br><span style='color:%s'>Temperatura, ore di accensione ed errori non sono "
+                       "disponibili: Windows li fornisce solo con i permessi da amministratore, e molti dischi USB "
+                       "non li passano.</span>" % theme.MUTED)
+        box = QMessageBox(self)
+        box.setWindowTitle("Salute del disco")
+        box.setTextFormat(Qt.TextFormat.RichText)
+        box.setText(html + "<br>" + advice)
+        box.exec()
 
     def _update_stats(self) -> None:
         self._update_disk()

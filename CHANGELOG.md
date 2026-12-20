@@ -7,6 +7,18 @@ Le versioni seguono lo schema `MAGGIORE.MINORE.CORREZIONE`:
 
 Ogni versione ha il suo exe nella pagina **Releases** del repository GitHub.
 
+## 4.31.0 — 20 dicembre 2026
+
+### 🧹 Pulizia
+- **«Pulizia…»** in Riorganizza: i file lasciati dai download (.txt, .url, .torrent, .nfo dei gruppi, spezzoni «sample», Thumbs.db…) e le **cartelle rimaste vuote**, divisi per gruppi con il numero e lo spazio; si sceglie cosa togliere. Immagini e programmi (.exe) si propongono ma non sono spuntati.
+- Si guarda solo in «Film», «Serie TV» e nella radice della collezione; video e sottotitoli non si toccano mai, e i file vanno nel **Cestino di Windows**. Sui dischi senza Cestino (chiavette) l'app lo dice e chiede una conferma in più.
+
+### ⚠ «Cercali prima»
+- Nell'anteprima del Ciak, se ci sono file non riconosciuti, un avviso propone di **cercarli prima** invece di riempire «Da verificare»: un clic e Riorganizza mostra solo quelli, pronti da cercare a mano.
+
+### 💽 Salute del disco
+- In Riorganizza, accanto allo spazio libero, un pallino con la **salute del disco** come la vede Windows (buona, attenzione, a rischio; anche lo spazio quasi finito è un «attenzione»). Un clic per i dettagli: nome, tipo, spazio e, quando Windows li fornisce, temperatura, ore di accensione, usura ed errori di lettura.
+
 ## 4.30.0 — 20 dicembre 2026
 
 ### 🗂 Riorganizza più ordinata

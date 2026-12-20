@@ -2121,3 +2121,51 @@ def test_riorganizza_filtri_ordine_e_opzioni(window):
     chip.click()
     window._set_mode("cinema", save=False)
     assert not window.tonight_btn.isHidden() and window.proxy.sort_mode != "organize"
+
+
+# ------------------------------------------------ 4.31: pulizia, avviso prima del Ciak, salute del disco
+def test_pulizia_trova_solo_i_file_inutili(tmp_path):
+    from reorder_film.cleanup import empty_dirs, find_junk
+    film = tmp_path / "Film"
+    make_files(film / "Azione", ["Heat (1995).mkv", "Heat (1995).ita.srt", "Heat (1995).nfo", "LEGGIMI.txt",
+                                 "sito.url", "Thumbs.db", "Heat.sample.mkv", "cover.jpg", "setup.exe"])
+    (film / "Vuota" / "Dentro").mkdir(parents=True)
+    (tmp_path / "Programmi").mkdir()
+    make_files(tmp_path / "Programmi", ["leggimi.txt"])            # fuori dalla collezione: non si tocca
+    plan = find_junk(tmp_path)
+    names = {k: sorted(p.name for p in v) for k, v in plan.files.items() if v}
+    assert names["notes"] == ["LEGGIMI.txt", "sito.url"]
+    assert names["system"] == ["Thumbs.db"] and names["samples"] == ["Heat.sample.mkv"]
+    assert names["images"] == ["cover.jpg"] and names["programs"] == ["setup.exe"]
+    assert "nfo" not in names                                       # .nfo con il nome del film: resta
+    all_files = [p.name for v in plan.files.values() for p in v]
+    assert "Heat (1995).mkv" not in all_files and "Heat (1995).ita.srt" not in all_files
+    assert "leggimi.txt" not in all_files
+    assert {p.name for p in plan.empty_dirs} == {"Vuota", "Dentro"}
+    make_files(film / "Solo note", ["info.txt"])
+    again = find_junk(tmp_path)
+    assert "Solo note" in {p.name for p in empty_dirs(tmp_path, again, {"notes"})}   # vuota dopo la pulizia
+
+
+def test_avviso_cercali_prima(tmp_path, qt_app):
+    from reorder_film.gui.apply_preview import ApplyPreview
+    from reorder_film.organizer import pending_changes, plan, scan_folder
+    make_files(tmp_path, ["zzz sconosciuto.avi"])
+    movies = scan_folder(tmp_path)
+    movies[0].status = "Non trovato"
+    plan(movies, tmp_path, rename=True, organize=True, unmatched_folder=True)
+    dlg = ApplyPreview(pending_changes(movies), [], tmp_path)
+    banner = dlg.findChild(QtWidgets.QFrame, "reviewBanner")
+    assert banner is not None
+    banner.findChild(QtWidgets.QPushButton).click()
+    assert dlg.result() == ApplyPreview.SEARCH_FIRST
+
+
+def test_salute_del_disco():
+    from reorder_film.diskhealth import from_data
+    h = from_data({"Name": "JMicron Tech", "Bus": "USB", "Health": "Healthy", "Media": "Unspecified", "Size": 5})
+    assert (h.label, h.level, h.kind) == ("Buona", "good", "USB")
+    h.free, h.total = 1, 100                                         # spazio quasi finito: attenzione
+    assert h.level == "warn"
+    bad = from_data({"Name": "X", "Health": "Unhealthy", "Temp": 51, "Hours": 12000})
+    assert bad.level == "bad" and bad.temperature == 51 and bad.hours == 12000

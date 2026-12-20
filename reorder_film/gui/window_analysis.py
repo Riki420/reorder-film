@@ -363,7 +363,13 @@ class AnalysisMixin:
             return
         # prima di girare: file per file cosa succede (e si può togliere qualcosa)
         preview = ApplyPreview(changes, subs, self.root, self)
-        if not preview.exec():
+        answer = preview.exec()
+        if answer == ApplyPreview.SEARCH_FIRST:
+            self._org_filter("unmatched")   # i non riconosciuti, pronti da cercare a mano
+            self.progress_label.setText("Ecco i file da verificare: tasto destro → «Cerca il film o la serie giusta…». "
+                                        "Poi di nuovo «Ciak, si gira!».")
+            return
+        if not answer:
             return
         excluded = preview.excluded_movies()
         if excluded:

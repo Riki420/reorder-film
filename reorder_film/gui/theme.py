@@ -270,6 +270,10 @@ QPushButton#orgChip:hover, QPushButton#optChip:hover {{ border-color: {GOLD}; co
 QPushButton#orgChip:checked {{ background: rgba(233, 180, 76, 38); border-color: {GOLD}; color: {GOLD}; }}
 QPushButton#optChip:checked {{ background: rgba(233, 180, 76, 30); border-color: rgba(233, 180, 76, 140); color: {TEXT}; }}
 QPushButton#optChip:disabled {{ color: #4d4a58; border-color: #24242e; background: transparent; }}
+QFrame#reviewBanner {{ background: rgba(233, 180, 76, 22); border: 1px solid rgba(233, 180, 76, 120);
+    border-radius: 10px; }}
+QPushButton#healthButton {{ background: transparent; border: none; padding: 4px 6px; font-weight: 600; }}
+QPushButton#healthButton:hover {{ text-decoration: underline; }}
 QFrame#wizardStep {{ background: {SURFACE_2}; border: 1px solid {BTN_BORDER}; border-radius: 12px; }}
 QLabel#wizardNumber {{ background: {GOLD}; color: #17120a; border-radius: 15px; font-weight: 700; font-size: 15px; }}
 QLabel#playerEnds {{ color: {GOLD}; font-size: 12px; padding-left: 6px; }}

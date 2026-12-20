@@ -55,6 +55,13 @@ def appdata_isolata(tmp_path_factory, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def niente_powershell(monkeypatch):
+    """La salute del disco chiede a PowerShell: nei test una risposta immediata."""
+    from reorder_film import diskhealth
+    monkeypatch.setattr(diskhealth, "check", lambda root, timeout=20: None)
+
+
+@pytest.fixture(autouse=True)
 def niente_internet(monkeypatch):
     """Qualsiasi tentativo di chiamare TMDb fa fallire il test."""
     import requests
