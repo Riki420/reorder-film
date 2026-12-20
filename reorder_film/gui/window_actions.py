@@ -11,15 +11,18 @@ from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QAbstractItemView, QMenu, QMessageBox
 
 from .. import APP_NAME, organizer, trash
-from ..organizer import MovieFile
+from ..config import cache_dir
+from ..organizer import MovieFile, split_part
 from ..parser import parse_episode
 from . import theme
 from .dialogs import DEFAULT_GENRES, GenreDialog, ManualSearchDialog
 from .helpers import expand_series, human_size, trailer_url
 from .frost import glass_menu
 from .icons import icon
+from .player import episode_playlist
 from .series_dialog import SeriesDialog
 from .tonight import TonightDialog, candidates
+from .transfer_dialog import TransferDialog
 from .workers import AnalyzeWorker
 
 
@@ -364,9 +367,31 @@ class ActionsMixin:
                                                   Qt.CheckState.Unchecked if movie.selected else Qt.CheckState.Checked,
                                                   Qt.ItemDataRole.CheckStateRole))
         menu.addSeparator()
+        menu.addAction(icon("external", theme.TEXT),
+                       "Copia su…" if len(chosen) == 1 else f"Copia {len(chosen)} titoli su…",
+                       lambda: self.copy_to(chosen))
         menu.addAction(icon("folder", theme.TEXT), "Mostra nella cartella", lambda: self._reveal(movie))
         menu.addAction(icon("trash", "#e05a6b"), "Elimina file…", lambda: self.delete_movie(movie))
         menu.exec(view.viewport().mapToGlobal(pos))
+
+    def copy_to(self, movies: list[MovieFile]) -> None:
+        """«Copia su…»: i titoli scelti (una serie intera, tutte le parti di un film) su una
+        chiavetta, un altro disco o una cartella. Gli originali non si toccano."""
+        files: list[MovieFile] = []
+        for m in movies:
+            if m is None:
+                continue
+            group = m.series_group if m.series_rep and m.series_group else (
+                episode_playlist(m, self.model.movies) if split_part(m) else [m])
+            files.extend(x for x in group if x not in files)
+        files = [m for m in files if m.path.exists()]
+        if not files:
+            QMessageBox.information(self, APP_NAME, "Questi file non sono raggiungibili: collega il loro disco.")
+            return
+        poster_dirs = [d for d in (self.library.posters if self.library is not None else None,
+                                   self.catalog.posters, cache_dir() / "posters") if d is not None]
+        TransferDialog(files, self.root, poster_dirs, self).exec()
+        self._update_disk(force=True)
 
     def open_trailer(self, movie: MovieFile | None) -> None:
         """Apre il trailer su YouTube (quello trovato da TMDb, o una ricerca)."""

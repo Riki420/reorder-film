@@ -2000,3 +2000,61 @@ def test_vetrina_come_in_tv(window, monkeypatch):
     monkeypatch.setattr(window, "play", played.append)
     hero.play_btn.click()
     assert played == [film]
+
+
+# ------------------------------------------------ 4.28: «Copia su…»
+def test_copia_su_chiavetta(tmp_path, monkeypatch):
+    from pathlib import Path
+    from reorder_film import transfer
+    from reorder_film.organizer import scan_folder
+    src, dest = tmp_path / "HDD", tmp_path / "CHIAVETTA"
+    make_files(src / "Film" / "Azione", ["Heat (1995).mkv", "Heat (1995).ita.srt"])
+    make_files(src / "Film" / "Dramma", ["Big (1988).mkv"])
+    (src / "Film" / "Azione" / "Heat (1995).mkv").write_bytes(b"x" * 3000)
+    (src / "Film" / "Dramma" / "Big (1988).mkv").write_bytes(b"y" * 9000)
+    movies = scan_folder(src)
+    dest.mkdir()
+    plan = transfer.plan_copy(movies, src, dest)
+    names = sorted(str(i.dst.relative_to(dest)) for i in plan.items)
+    assert names == [str(Path("Film/Azione/Heat (1995).ita.srt")), str(Path("Film/Azione/Heat (1995).mkv")),
+                     str(Path("Film/Dramma/Big (1988).mkv"))]               # stessa struttura, con i sottotitoli
+    seen = []
+    result = transfer.copy_files(plan, lambda d, t, i: seen.append((d, t)))
+    assert len(result.copied) == 3 and not result.failed and seen[-1][0] == seen[-1][1]
+    assert (dest / "Film" / "Dramma" / "Big (1988).mkv").read_bytes() == b"y" * 9000
+    assert (src / "Film" / "Dramma" / "Big (1988).mkv").exists()          # l'originale resta
+    again = transfer.plan_copy(movies, src, dest)
+    assert all(i.skip for i in again.items) and not again.to_copy         # già tutto lì
+    # chiavetta FAT32: i file oltre il limite non ci stanno
+    monkeypatch.setattr(transfer, "filesystem_of", lambda p: "FAT32")
+    monkeypatch.setattr(transfer, "FAT32_LIMIT", 5000)
+    fat = transfer.plan_copy(movies, src, tmp_path / "ALTRA")
+    assert [i.src.name for i in fat.too_big] == ["Big (1988).mkv"] and len(fat.to_copy) == 2
+    # copia fermata: nessun file a metà
+    stop = transfer.plan_copy(movies, src, tmp_path / "STOP")
+    res = transfer.copy_files(stop, should_stop=lambda: True)
+    assert res.stopped and not list((tmp_path / "STOP").rglob("*.part"))
+
+
+def test_copia_scrive_l_archivio_sulla_destinazione(tmp_path, qt_app):
+    import sqlite3
+    from reorder_film import transfer
+    from reorder_film.gui.transfer_dialog import TransferDialog, _CopyWorker
+    from reorder_film.organizer import scan_folder
+    src, dest = tmp_path / "HDD", tmp_path / "USB"
+    make_files(src / "Film", ["Heat (1995).mkv"])
+    movies = scan_folder(src)
+    movies[0].match = match(949, "Heat - La sfida", 1995, ["Crime"])
+    dest.mkdir()
+    dlg = TransferDialog(movies, src, [])
+    dlg._set_dest(dest)
+    assert dlg.go_btn.isEnabled() and "Da copiare: 1 file" in dlg.check.text()
+    worker = _CopyWorker(transfer.plan_copy(movies, src, dest), movies, dest, [])
+    got = []
+    worker.finished_with.connect(lambda r, n: got.append((r, n)))
+    worker.run()
+    result, archived = got[0]
+    assert len(result.copied) == 1 and archived == 1
+    rows = sqlite3.connect(dest / ".reorderfilm" / "collezione.db").execute("SELECT path, tmdb_id FROM film").fetchall()
+    assert rows == [("Film/Heat (1995).mkv", 949)]                       # la chiavetta sa già che film è
+    dlg.close()

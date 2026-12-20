@@ -7,6 +7,15 @@ Le versioni seguono lo schema `MAGGIORE.MINORE.CORREZIONE`:
 
 Ogni versione ha il suo exe nella pagina **Releases** del repository GitHub.
 
+## 4.28.0 — 20 dicembre 2026
+
+### 📤 Copia su chiavetta, altro disco o cartella
+- **«Copia su…»** nel tasto destro (anche su più titoli selezionati con Ctrl o Maiusc) e nella scheda del film: una copia dei film scelti, con i loro sottotitoli; per una serie tutti gli episodi, per un film in più parti tutte le parti. Gli originali restano dove sono.
+- Si sceglie fra le **chiavette e i dischi collegati** (con spazio libero e formato) o una cartella qualsiasi.
+- **Controlli prima di partire**: spazio sufficiente, e il limite delle **chiavette FAT32** (niente file oltre 4 GB): l'app dice quali film non ci stanno e copia gli altri. I file già presenti con la stessa dimensione si saltano.
+- Durante la copia: barra, MB/s, tempo che manca e **Annulla** (nessun file lasciato a metà).
+- Sulla destinazione i film arrivano con la stessa struttura (`Film\Genere\Titolo (Anno).mkv`) e con un piccolo **archivio con dati e locandine**: collegata a un PC con Reorder Film, la collezione compare subito, anche senza internet.
+
 ## 4.27.1 — 20 dicembre 2026
 
 ### Ritocchi e correzioni

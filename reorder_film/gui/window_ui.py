@@ -656,7 +656,11 @@ class UiMixin:
         self.d_open = QPushButton("Mostra nella cartella", objectName="toolButton")
         set_icon(self.d_open, "folder", theme.MUTED)
         self.d_open.clicked.connect(lambda: self._reveal(self._detail_movie))
-        for b in (self.d_genre, self.d_search, self.d_external, self.d_open):
+        self.d_copy = QPushButton("Copia su…", objectName="toolButton")
+        set_icon(self.d_copy, "external", theme.MUTED)
+        self.d_copy.setToolTip("Una copia su una chiavetta, un altro disco o una cartella (l'originale resta qui)")
+        self.d_copy.clicked.connect(lambda: self.copy_to([self._detail_movie] if self._detail_movie else []))
+        for b in (self.d_genre, self.d_search, self.d_external, self.d_open, self.d_copy):
             b.setCursor(Qt.CursorShape.PointingHandCursor)
             right.addWidget(b)
         # Doppioni: le altre copie dello stesso film e il tasto per eliminarne una
