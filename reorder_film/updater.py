@@ -26,9 +26,8 @@ import requests
 
 from . import APP_NAME, APP_VERSION
 
-# Il repository PUBBLICO con le Releases, per esempio "Riki420/reorder-film-download".
-# Finché è None il controllo non è attivo (il repository dell'app è privato).
-UPDATE_REPO: str | None = None
+# Il repository PUBBLICO con le Releases (quello dell'app stessa).
+UPDATE_REPO: str | None = "Riki420/reorder-film"
 ASSET_NAME = "ReorderFilm.exe"
 USER_AGENT = f"{APP_NAME.replace(' ', '')}/{APP_VERSION} (controllo aggiornamenti)"
 TIMEOUT = 15

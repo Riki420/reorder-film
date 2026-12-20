@@ -3,7 +3,11 @@
 Riconosce, rinomina e organizza la tua collezione di film, e te la fa sfogliare come una videoteca: locandine, generi, saghe, registi, anni.
 
 ## Scaricare l'app
-L'ultima versione di `ReorderFilm.exe` si scarica dalla pagina **Releases** del repository GitHub (a destra, «Releases»). Le novità di ogni versione sono in [CHANGELOG.md](CHANGELOG.md).
+Dalla pagina **Releases** del repository GitHub (a destra, «Releases»):
+- **`ReorderFilmSetup.exe`**: installa l'app per il tuo utente (senza permessi da amministratore), con icona nel menu Start e sul desktop; si disinstalla da *Impostazioni di Windows → App*.
+- **`ReorderFilm.exe`**: la stessa app in un file unico, da avviare senza installare (per esempio da una chiavetta).
+
+Gli **aggiornamenti** arrivano dentro l'app: all'avvio controlla se c'è una versione nuova, e da *Impostazioni → Informazioni → Controlla aggiornamenti* la installa con un clic. La chiave TMDb è personale e non è dentro l'app: al primo avvio la inserisci tu (anche da un file di testo, con «Carica da file…»). Le novità di ogni versione sono in [CHANGELOG.md](CHANGELOG.md).
 
 ## Requisiti
 - Windows 10 o 11 a 64 bit.

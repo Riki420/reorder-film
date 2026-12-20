@@ -7,6 +7,16 @@ Le versioni seguono lo schema `MAGGIORE.MINORE.CORREZIONE`:
 
 Ogni versione ha il suo exe nella pagina **Releases** del repository GitHub.
 
+## 4.36.0 — 20 dicembre 2026
+
+### 📦 Setup e aggiornamenti
+- **`ReorderFilmSetup.exe`**: un setup vero. Installa per il tuo utente senza permessi da amministratore, con le icone nel menu Start e sul desktop, la guida PDF a portata di mano e la disinstallazione da Impostazioni di Windows. I tuoi dati non si toccano mai.
+- **Aggiornamenti attivi**: l'app controlla le nuove versioni nelle Releases di GitHub e si aggiorna con un clic (Impostazioni → Informazioni → Controlla aggiornamenti).
+- GitHub crea e pubblica da solo sia il setup sia l'exe a ogni nuova versione.
+
+### 🔑 Chiave da un file
+- **«Carica da file…»** nel benvenuto e nelle Impostazioni: scegli un file di testo con la chiave TMDb (per esempio dalla chiavetta) e l'app la trova e la verifica. La chiave non è mai dentro l'app né nel setup.
+
 ## 4.35.0 — 20 dicembre 2026
 
 ### 🎨 Ritocchi grafici (dalla revisione delle schermate)

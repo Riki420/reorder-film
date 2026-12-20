@@ -42,6 +42,19 @@ jobs:
       - name: Crea ReorderFilm.exe
         run: python -m PyInstaller --noconfirm --clean ReorderFilm.spec
 
+      - name: Crea il setup (ReorderFilmSetup.exe, con Inno Setup)
+        shell: pwsh
+        run: |
+          $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") |
+            Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $iscc) {
+            choco install innosetup -y --no-progress
+            $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          }
+          $version = "${{ github.ref_name }}".TrimStart("v")
+          & $iscc /Q "/DAppVersion=$version" installer\ReorderFilm.iss
+          if (-not (Test-Path dist\ReorderFilmSetup.exe)) { throw "Setup non creato" }
+
       - name: Novità di questa versione (dal CHANGELOG)
         shell: python
         run: |
@@ -57,7 +70,9 @@ jobs:
               if keep:
                   lines.append(line)
           body = "".join(lines).strip() or "Nuova versione."
-          body += "\n\n---\nScarica **ReorderFilm.exe** qui sotto e avvialo: non serve installare niente."
+          body += "\n\n---\n**ReorderFilmSetup.exe** installa l'app (menu Start, desktop, disinstallazione da Windows; "
+          body += "niente permessi da amministratore). Oppure **ReorderFilm.exe**: si avvia così, senza installare."
+          body += "\nGli aggiornamenti arrivano da soli dentro l'app (Impostazioni → Informazioni)."
           body += "\nPer la chiave gratuita di TMDb c'è la **Guida chiave TMDb.pdf**, con le immagini di ogni passaggio."
           open("release_notes.md", "w", encoding="utf-8").write(body)
 
@@ -67,6 +82,7 @@ jobs:
           name: Reorder Film ${{ github.ref_name }}
           body_path: release_notes.md
           files: |
+            dist/ReorderFilmSetup.exe
             dist/ReorderFilm.exe
             LICENZE.txt
             docs/Guida chiave TMDb.pdf

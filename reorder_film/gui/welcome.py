@@ -51,6 +51,26 @@ def open_guide() -> bool:
 STEPS = ("Benvenuto", "Chiave TMDb", "Cartella", "Pronti")
 
 
+
+def key_from_file(parent=None) -> str | None:
+    """Fa scegliere un file di testo e ci cerca una chiave TMDb. None se si annulla,
+    "" se il file non ne contiene."""
+    path, _f = QFileDialog.getOpenFileName(parent, "Il file con la chiave TMDb", "",
+                                          "File di testo (*.txt);;Tutti i file (*)")
+    if not path:
+        return None
+    try:
+        with open(path, encoding="utf-8-sig", errors="replace") as f:
+            text = f.read(5000)
+    except OSError:
+        return ""
+    for line in text.splitlines():            # anche con un'intestazione o due righe di spiegazione
+        key = find_api_key(line)
+        if key:
+            return key
+    return find_api_key(text) or ""
+
+
 class _Dots(QWidget):
     """I passaggi in alto: quello attuale in oro, quelli fatti pieni."""
 
@@ -224,7 +244,13 @@ class WelcomeWizard(QDialog):
         self.key_edit = QLineEdit(self.settings.api_key)
         self.key_edit.setPlaceholderText("La chiave comparirà qui (oppure incollala con Ctrl+V)")
         self.key_edit.returnPressed.connect(self._next)
-        v.addWidget(self.key_edit)
+        key_row = QHBoxLayout()
+        key_row.addWidget(self.key_edit, 1)
+        from_file = QPushButton("Carica da file…", objectName="ghostButton")
+        from_file.setToolTip("Hai già la chiave in un file di testo (per esempio su una chiavetta)? Sceglilo qui")
+        from_file.clicked.connect(self._key_from_file)
+        key_row.addWidget(from_file)
+        v.addLayout(key_row)
         self.key_status = QLabel("")
         self.key_status.setWordWrap(True)
         v.addWidget(self.key_status)
@@ -234,6 +260,17 @@ class WelcomeWizard(QDialog):
         if clipboard is not None:
             clipboard.dataChanged.connect(self._clipboard_changed)
         return page
+
+    def _key_from_file(self) -> None:
+        key = key_from_file(self)
+        if key is None:
+            return
+        if not key:
+            self._key_status("✖ In quel file non c'è una chiave TMDb.", theme.RED)
+            return
+        self.key_edit.setText(key)
+        self._key_status("✓ Chiave trovata nel file: la verifico…", theme.GOLD)
+        self._verify_key()
 
     def _copy(self, value: str, button: QPushButton) -> None:
         clipboard = QGuiApplication.clipboard()

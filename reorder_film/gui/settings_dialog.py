@@ -18,7 +18,7 @@ from ..tmdb import TMDbClient
 from . import theme
 from .icons import icon, set_icon
 from .player import paint_subtitles
-from .welcome import open_guide
+from .welcome import key_from_file, open_guide
 from .widgets import logo_pixmap
 from .workers import CallWorker, start_thread
 
@@ -398,6 +398,10 @@ class SettingsDialog(QDialog):
         self.show_btn.toggled.connect(
             lambda on: self.key_edit.setEchoMode(QLineEdit.EchoMode.Normal if on else QLineEdit.EchoMode.Password))
         row.addWidget(self.show_btn)
+        load = QPushButton("Carica da file…", objectName="ghostButton")
+        load.setToolTip("La chiave in un file di testo, per esempio su una chiavetta")
+        load.clicked.connect(self._load_key_file)
+        row.addWidget(load)
         kb.addLayout(row)
         card.addWidget(self.key_box)
         self.change_key.clicked.connect(self._open_key_box)
@@ -502,6 +506,16 @@ class SettingsDialog(QDialog):
         self.change_key.hide()
         self.key_edit.selectAll()
         self.key_edit.setFocus()
+
+    def _load_key_file(self) -> None:
+        key = key_from_file(self)
+        if key is None:
+            return
+        if key:
+            self.key_edit.setText(key)
+            self._set_status("✓ Chiave caricata dal file: premi «Salva» per verificarla.", theme.GREEN)
+        else:
+            self._set_status("✖ In quel file non c'è una chiave TMDb.", theme.RED)
 
     def _set_status(self, text: str, color: str) -> None:
         self.status.setText(text)

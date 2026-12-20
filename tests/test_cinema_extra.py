@@ -2286,3 +2286,25 @@ def test_impostazioni_a_sezioni(qt_app):
     assert empty.page_title.text() == "CHIAVE TMDB" and empty.key_box.isVisibleTo(empty)
     empty._verify()
     assert "Inserisci" in empty.status.text()
+
+
+def test_chiave_da_file_di_testo(tmp_path, qt_app, monkeypatch):
+    from PySide6.QtWidgets import QFileDialog
+    from reorder_film.gui.welcome import key_from_file
+    good = tmp_path / "chiave.txt"
+    good.write_text("Chiave TMDb per Reorder Film (personale)\n0123456789ABCDEF0123456789abcdef\n\nCome usarla…\n",
+                    encoding="utf-8")
+    bad = tmp_path / "altro.txt"
+    bad.write_text("niente qui", encoding="utf-8")
+    pick = {"path": str(good)}
+    monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *a, **k: (pick["path"], ""))
+    assert key_from_file() == "0123456789abcdef0123456789abcdef"
+    pick["path"] = str(bad)
+    assert key_from_file() == ""
+    pick["path"] = ""
+    assert key_from_file() is None                                     # annullato
+
+
+def test_aggiornamenti_dalla_repo_dell_app():
+    from reorder_film import updater
+    assert updater.update_repo({}) == "Riki420/reorder-film"
