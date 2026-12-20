@@ -293,8 +293,10 @@ class PosterDelegate(QStyledItemDelegate):
                 p.setBrush(c("#000000", alpha))
                 p.drawRoundedRect(poster_rect.adjusted(-grow, -grow + 6, grow, grow + 6), 12 + grow, 12 + grow)
         if selected or hover:
-            glow = c(theme.GOLD, 110) if selected else c("#ffffff", 55)
-            p.setPen(QPen(glow, 3 if selected else 1.5))
+            # come la locandina scelta in modalità TV: cornice oro (piena al passaggio del mouse)
+            glow = c(theme.GOLD, 230) if hover and not organize else (c(theme.GOLD, 110) if selected
+                                                                         else c("#ffffff", 55))
+            p.setPen(QPen(glow, 3 if (selected or not organize) else 1.5))
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.drawRoundedRect(poster_rect.adjusted(-2, -2, 2, 2), 12, 12)
 

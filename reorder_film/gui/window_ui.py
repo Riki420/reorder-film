@@ -376,6 +376,11 @@ class UiMixin:
         self.home.open_requested.connect(self.open_detail)
         self.home.favorite_requested.connect(self.toggle_favorite_from_poster)
         self.home.hero.set_source(self._backdrop_pixmap, self._logo_pixmap)
+        hero = self.home.hero
+        hero.progress = lambda m: self.progress_fraction(m)
+        hero.resume = lambda m: self._resume_for(m)
+        hero.watched = lambda m: self.is_watched(m)
+        hero.play_requested.connect(lambda m: self.open_detail(m) if m.series_rep else self.play(m))
         self.home.see_all.connect(self._see_all)
         self.home.context_menu.connect(self._context_menu)
         self.stack.addWidget(self.home)

@@ -1983,3 +1983,20 @@ def test_film_di_un_disco_scollegato_nella_finestra(window, monkeypatch, tmp_pat
     assert shown and "FILM 2" in shown[0]                     # «collega il disco»
     window._show_detail(heat)
     cat.close()
+
+
+# ------------------------------------------------ 4.27: Cineportale come la modalità TV
+def test_vetrina_come_in_tv(window, monkeypatch):
+    film = next(m for m in window.model.movies if m.kind == "film" and m.match)
+    film.match.backdrop_path, film.match.overview = "/bd.jpg", "Trama."
+    hero = window.home.hero
+    hero.set_movies([film])
+    monkeypatch.setattr(window, "_resume_for", lambda m: 2_712_000)
+    monkeypatch.setattr(window, "progress_fraction", lambda m: 0.4)
+    hero.resize(1400, 390)
+    hero.grab()
+    assert "Riprendi da 45:12" in hero.play_btn.text()          # come in modalità TV
+    played = []
+    monkeypatch.setattr(window, "play", played.append)
+    hero.play_btn.click()
+    assert played == [film]

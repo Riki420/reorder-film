@@ -6,16 +6,17 @@ from __future__ import annotations
 import random
 from typing import Callable
 
-from PySide6.QtCore import QEasingCurve, QRect, QRectF, Qt, QTimer, QVariantAnimation, Signal
-from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPainterPath, QPixmap
+from PySide6.QtCore import QEasingCurve, QPointF, QRect, QRectF, Qt, QTimer, QVariantAnimation, Signal
+from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPainterPath, QPixmap, QRadialGradient
 from PySide6.QtWidgets import QPushButton, QWidget
 
 from ..organizer import MovieFile, split_part
 from . import theme
-from .icons import set_icon
+from .icons import set_icon, spaced
 from .theme import c
-from .tv_mode import _clip
 from .title_art import paint_title
+from .tonight import describe
+from .tv_mode import _clip, _hms, _shadow_text, backdrop_tint, quality_tags
 from .widgets import paint_cover
 
 SLIDES = 6            # titoli in vetrina
@@ -57,7 +58,8 @@ def hero_picks(movies: list[MovieFile], content: str = "", n: int = SLIDES,
 
 
 class HomeHero(QWidget):
-    open_requested = Signal(object)  # MovieFile
+    open_requested = Signal(object)  # MovieFile: la scheda
+    play_requested = Signal(object)  # MovieFile: «Guarda» (per una serie: gli episodi)
 
     def __init__(self, backdrop: Callable[[MovieFile], QPixmap | None] | None = None, parent=None):
         super().__init__(parent)
@@ -70,9 +72,19 @@ class HomeHero(QWidget):
         self._previous: MovieFile | None = None
         self._fade = 1.0
         self._dots: list[tuple[QRect, int]] = []
-        self.open_btn = QPushButton("Apri la scheda", self, objectName="goldButton")
-        set_icon(self.open_btn, "info", "#17120a")
-        self.open_btn.setMinimumHeight(40)
+        # dalla finestra: punto raggiunto e visti (per «Riprendi da…» e la barretta)
+        self.progress: Callable[[MovieFile], float | None] = lambda _m: None
+        self.resume: Callable[[MovieFile], int] = lambda _m: 0
+        self.watched: Callable[[MovieFile], bool] = lambda _m: False
+        self.play_btn = QPushButton("Guarda", self, objectName="playButton")
+        set_icon(self.play_btn, "play", "#ffffff")
+        self.play_btn.setFixedHeight(44)
+        self.play_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.play_btn.clicked.connect(lambda: self.current is not None and self.play_requested.emit(self.current))
+        self.open_btn = QPushButton("Scheda", self, objectName="ghostButton")
+        set_icon(self.open_btn, "info", theme.TEXT)
+        self.open_btn.setFixedHeight(44)
+        self.open_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.open_btn.clicked.connect(self._open)
         self.timer = QTimer(self)
         self.timer.setInterval(INTERVAL_MS)
@@ -155,88 +167,87 @@ class HomeHero(QWidget):
         self._open()
 
     def resizeEvent(self, event) -> None:  # noqa: N802
-        self.open_btn.move(self._text_x(), self.height() - 92)
+        self._place_buttons()
         super().resizeEvent(event)
+
+    def _place_buttons(self) -> None:
+        y = self.height() - 70
+        self.play_btn.adjustSize()
+        self.open_btn.adjustSize()
+        self.play_btn.move(self._text_x(), y)
+        self.open_btn.move(self._text_x() + self.play_btn.width() + 10, y)
 
     def _text_x(self) -> int:
         return 40
 
     # -------------------------------------------------------------- disegno
     def paintEvent(self, _event) -> None:  # noqa: N802
+        """Come la modalità TV: l'immagine di scena sfuma nello sfondo, un alone del colore
+        del film dietro al testo, logo o titolo, dati, qualità, punto raggiunto e trama."""
         movie = self.current
         if movie is None:
             return
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-        r = QRectF(self.rect()).adjusted(8, 8, -8, -4)
-        frame = QPainterPath()
-        frame.addRoundedRect(r, 18, 18)
-        p.setClipPath(frame)
-        p.fillRect(r, c(theme.SURFACE))
-        area = QRect(int(r.left() + r.width() * 0.32), int(r.top()), int(r.width() * 0.68), int(r.height()))
+        r = QRectF(self.rect())
+        w, h = int(r.width()), int(r.height())
+        p.fillRect(r, c(theme.BG))
+        area = QRect(int(w * 0.30), 0, w - int(w * 0.30), h)
         # l'immagine di prima resta sotto mentre la nuova compare
         if self._previous is not None and self._fade < 1.0:
             self._paint_image(p, area, self._previous, 1.0)
         self._paint_image(p, area, movie, self._fade)
-        left = QLinearGradient(area.left(), 0, area.left() + area.width() * 0.55, 0)
-        left.setColorAt(0.0, c(theme.SURFACE, 255))
-        left.setColorAt(1.0, c(theme.SURFACE, 0))
+        left = QLinearGradient(area.left(), 0, area.left() + area.width() * 0.62, 0)
+        left.setColorAt(0.0, c(theme.BG, 255))
+        left.setColorAt(0.45, c(theme.BG, 205))
+        left.setColorAt(1.0, c(theme.BG, 0))
         p.fillRect(area, left)
-        bottom = QLinearGradient(0, r.bottom() - 120, 0, r.bottom())
-        bottom.setColorAt(0.0, c(theme.SURFACE, 0))
-        bottom.setColorAt(1.0, c(theme.SURFACE, 200))
+        bottom = QLinearGradient(0, h * 0.55, 0, h)
+        bottom.setColorAt(0.0, c(theme.BG, 0))
+        bottom.setColorAt(1.0, c(theme.BG, 255))
         p.fillRect(r, bottom)
+        top = QLinearGradient(0, 0, 0, 40)
+        top.setColorAt(0.0, c(theme.BG, 200))
+        top.setColorAt(1.0, c(theme.BG, 0))
+        p.fillRect(QRectF(0, 0, w, 40), top)
+        # l'alone del colore del film (anche lui in dissolvenza)
+        if self._previous is not None and self._fade < 1.0:
+            self._paint_glow(p, self._previous, 1.0 - self._fade, w, h)
+        self._paint_glow(p, movie, self._fade if self._previous is not None else 1.0, w, h)
 
-        # testi: dissolvenza anche per loro
         p.setOpacity(0.35 + 0.65 * self._fade)
-        x, w = self._text_x(), int(r.width() * 0.46)
-        y = int(r.top()) + 34
+        x, tw = self._text_x(), int(w * 0.44)
+        y = 30
         p.setPen(c(theme.GOLD))
-        kicker = QFont("Segoe UI")
-        kicker.setPixelSize(11)
-        kicker.setBold(True)
-        kicker.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 1.6)
-        p.setFont(kicker)
+        p.setFont(theme.display_font(16, bold=False))
         label = "NUOVO NELLA COLLEZIONE" if self.index < max(1, len(self.movies) // 2) else "IN EVIDENZA"
-        p.drawText(QRect(x, y, w, 18), Qt.AlignmentFlag.AlignLeft, label)
+        p.drawText(QRect(x, y, tw, 20), Qt.AlignmentFlag.AlignLeft, label)
         y += 26
-        used = paint_title(p, QRect(x, y, int(w * 0.85), 96), movie.display_title(), self._logo(movie), 40, 26)
-        y += used + 8
-        meta = []
-        if movie.display_year():
-            meta.append(str(movie.display_year()))
-        if movie.kind == "episode":
-            meta.append("Serie TV")
-        if movie.genres():
-            meta.append(", ".join(movie.genres()[:2]))
-        meta_font = QFont("Segoe UI")
-        meta_font.setPixelSize(14)
-        p.setFont(meta_font)
-        p.setPen(c(theme.MUTED))
-        meta_text = "  ·  ".join(meta)
-        p.drawText(QRect(x, y, w, 20), Qt.AlignmentFlag.AlignLeft, meta_text)
-        if movie.match and movie.match.vote:
-            vx = x + p.fontMetrics().horizontalAdvance(meta_text + "    ")
-            p.setPen(c(theme.GREEN if movie.match.vote >= 7 else theme.GOLD))
-            p.drawText(QRect(vx, y, 120, 20), Qt.AlignmentFlag.AlignLeft, f"★ {movie.match.vote:.1f}")
+        used = paint_title(p, QRect(x, y, int(tw * 0.85), 92), movie.display_title(), self._logo(movie), 42, 26)
+        y += used + 10
+        p.setFont(theme.display_font(17, bold=False))
+        _shadow_text(p, QRect(x, y, tw, 24), Qt.AlignmentFlag.AlignLeft, describe(movie), "#bdb8cc")
         y += 30
+        y += self._paint_tags(p, movie, x, y)
+        y += self._paint_progress(p, movie, x, y, tw)
         body = QFont("Segoe UI")
         body.setPixelSize(14)
         p.setFont(body)
-        p.setPen(QColor("#d6d2de"))
         overview = movie.match.overview if movie.match else ""
-        lines = max(1, (self.height() - 100 - y) // (p.fontMetrics().lineSpacing() or 1))
-        p.drawText(QRect(x, y, w, self.height() - 100 - y), Qt.TextFlag.TextWordWrap,
-                   _clip(overview, p.fontMetrics(), w, min(lines, 3)))
+        bottom_text = h - 82
+        lines = max(1, (bottom_text - y) // (p.fontMetrics().lineSpacing() or 1))
+        if overview and lines:
+            _shadow_text(p, QRect(x, y, tw, bottom_text - y), Qt.TextFlag.TextWordWrap,
+                         _clip(overview, p.fontMetrics(), tw, min(lines, 4)), QColor("#e6e2ee"))
         p.setOpacity(1.0)
 
         # pallini: quale titolo della vetrina si sta guardando
         self._dots = []
         n = len(self.movies)
         if n > 1:
-            dx = int(r.right()) - 24 - n * 18
-            dy = int(r.bottom()) - 26
+            dx = w - 40 - n * 18
+            dy = h - 34
             for i in range(n):
                 active = i == self.index
                 dot = QRect(dx + i * 18, dy, 22 if active else 8, 8)
@@ -246,16 +257,79 @@ class HomeHero(QWidget):
                 p.setBrush(c(theme.GOLD) if active else c("#ffffff", 90))
                 p.drawRoundedRect(QRectF(dot), 4, 4)
                 self._dots.append((dot, i))
-        p.setClipping(False)
-        p.setPen(c(theme.BORDER))
-        p.setBrush(Qt.BrushStyle.NoBrush)
-        p.drawRoundedRect(r, 18, 18)
         p.end()
+        self._update_buttons(movie)
+
+    def _paint_glow(self, p: QPainter, movie: MovieFile, opacity: float, w: int, h: int) -> None:
+        image = self._backdrop(movie)
+        if image is None or image.isNull() or opacity <= 0:
+            return
+        tint = backdrop_tint(image)
+        glow = QRadialGradient(QPointF(w * 0.14, h * 0.3), h * 1.1)
+        glow.setColorAt(0.0, QColor(tint.red(), tint.green(), tint.blue(), 115))
+        glow.setColorAt(0.6, QColor(tint.red(), tint.green(), tint.blue(), 40))
+        glow.setColorAt(1.0, QColor(tint.red(), tint.green(), tint.blue(), 0))
+        p.setOpacity(opacity)
+        p.fillRect(self.rect(), glow)
+        p.setOpacity(1.0)
+
+    def _paint_tags(self, p: QPainter, movie: MovieFile, x: int, y: int) -> int:
+        """Le etichette della qualità, come in modalità TV; ritorna l'altezza usata."""
+        tags = quality_tags(movie)
+        if not tags:
+            return 0
+        font = QFont("Segoe UI")
+        font.setPixelSize(12)
+        font.setBold(True)
+        p.setFont(font)
+        fm = p.fontMetrics()
+        th = fm.height() + 8
+        for i, tag in enumerate(tags):
+            tw = fm.horizontalAdvance(tag) + 18
+            rect = QRectF(x, y, tw, th)
+            path = QPainterPath()
+            path.addRoundedRect(rect, 6, 6)
+            gold = i == 0
+            p.fillPath(path, c(theme.GOLD, 230) if gold else QColor(0, 0, 0, 150))
+            p.setPen(c(theme.GOLD if gold else "#ffffff", 220 if gold else 90))
+            p.drawPath(path)
+            p.setPen(c("#17120a") if gold else c(theme.TEXT))
+            p.drawText(rect, Qt.AlignmentFlag.AlignCenter, tag)
+            x += tw + 8
+        return th + 12
+
+    def _paint_progress(self, p: QPainter, movie: MovieFile, x: int, y: int, width: int) -> int:
+        """«Arrivato a 45:12» con la barretta, oppure «✓ Già visto»."""
+        done = None if movie.series_rep else self.progress(movie)
+        if not self.watched(movie) and not (done is not None and 0 < done < 1):
+            return 0
+        p.setFont(theme.display_font(15, bold=False))
+        line_h = p.fontMetrics().height()
+        if self.watched(movie):
+            _shadow_text(p, QRect(x, y, width, line_h), Qt.AlignmentFlag.AlignLeft, "✓  GIÀ VISTO", c(theme.GOLD))
+            return line_h + 8
+        bar_w = int(width * 0.4)
+        by = y + (line_h - 5) // 2
+        p.fillRect(QRect(x, by, bar_w, 5), QColor(255, 255, 255, 50))
+        p.fillRect(QRect(x, by, int(bar_w * done), 5), c(theme.RED))
+        resume = self.resume(movie)
+        text = f"Arrivato a {_hms(resume)}" if resume else f"Visto al {int(done * 100)}%"
+        _shadow_text(p, QRect(x + bar_w + 12, y, width - bar_w - 12, line_h), Qt.AlignmentFlag.AlignLeft,
+                     text, "#d8d3e2")
+        return line_h + 10
+
+    def _update_buttons(self, movie: MovieFile) -> None:
+        resume = 0 if movie.series_rep else self.resume(movie)
+        text = "Episodi" if movie.series_rep else (f"Riprendi da {_hms(resume)}" if resume else "Guarda")
+        if self.play_btn.text().strip() != text:
+            spaced(self.play_btn, text)
+            self.play_btn.adjustSize()
+            self._place_buttons()
 
     def _paint_image(self, p: QPainter, area: QRect, movie: MovieFile, opacity: float) -> None:
         image = self._backdrop(movie)
         if image is None or image.isNull():
             return
         p.setOpacity(opacity)
-        paint_cover(p, area, image, anchor_y=0.3)
+        paint_cover(p, area, image, anchor_y=0.25)
         p.setOpacity(1.0)

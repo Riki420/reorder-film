@@ -7,6 +7,14 @@ Le versioni seguono lo schema `MAGGIORE.MINORE.CORREZIONE`:
 
 Ogni versione ha il suo exe nella pagina **Releases** del repository GitHub.
 
+## 4.27.0 — 20 dicembre 2026
+
+### 🎬 Il Cineportale come la modalità TV
+- **Vetrina senza riquadro**: l'immagine di scena sfuma nello sfondo, con l'**alone del colore del film** dietro al testo (anche lui in dissolvenza da un titolo all'altro).
+- Logo o titolo, la riga dei dati e le **etichette della qualità** (1080p/4K, HDR, audio, sottotitoli) come in TV; sotto, «Arrivato a 45:12» con la barretta o «✓ Già visto»; testi con l'ombra, leggibili anche su immagini chiare.
+- Due pulsanti: **▶ Guarda** (che diventa «Riprendi da…»; per una serie apre gli episodi) e **Scheda**.
+- Nelle righe, la locandina sotto il mouse ha la **cornice oro** come quella scelta in modalità TV.
+
 ## 4.26.0 — 20 dicembre 2026
 
 ### 💽 Catalogo di tutti i dischi
