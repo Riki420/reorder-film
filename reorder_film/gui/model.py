@@ -180,13 +180,13 @@ class MovieModel(QAbstractTableModel):
         if role == Qt.ItemDataRole.ForegroundRole:
             if col == 4:
                 if movie.is_manual and movie.status not in ("Fatto", "Ricerca…", "Errore"):
-                    return QColor(theme.GOLD)
+                    return QColor(theme.GOLD_TEXT)
                 return QColor({
                     "Riconosciuto": theme.GREEN, "Fatto": theme.GREEN, "Non trovato": theme.ORANGE,
-                    "Errore": theme.RED, "Ricerca…": theme.GOLD, "Offline": theme.MUTED,
+                    "Errore": theme.RED, "Ricerca…": theme.GOLD_TEXT, "Offline": theme.MUTED,
                 }.get(movie.status, theme.MUTED))
             if col == 1:
-                return QColor(theme.GOLD)
+                return QColor(theme.GOLD_TEXT)
             if col == 3 and movie.selected and movie.target and str(movie.target) == str(movie.path):
                 return QColor(theme.GREEN)  # già in ordine
             if col in (2, 3) or not movie.selected:

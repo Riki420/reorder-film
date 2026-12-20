@@ -118,8 +118,39 @@ class SettingsDialog(QDialog):
         self.text_size.setToolTip("Ingrandisce testi, pulsanti e locandine (dal prossimo avvio) e i testi della "
                                   "modalità TV (subito)")
         text_row.addWidget(self.text_size)
+        text_row.addSpacing(18)
+        text_row.addWidget(QLabel("Tema"))
+        self.theme_mode = QComboBox()
+        self.theme_mode.addItem("Scuro (sala)", "scuro")
+        self.theme_mode.addItem("Chiaro (foyer)", "chiaro")
+        self.theme_mode.setCurrentIndex(max(0, self.theme_mode.findData(settings.extra.get("tema", "scuro"))))
+        self.theme_mode.setToolTip("Vale dal prossimo avvio. Il lettore e la modalità TV restano sempre al buio")
+        text_row.addWidget(self.theme_mode)
         text_row.addStretch(1)
         lay.addLayout(text_row)
+        # sottotitoli (.srt): dimensione, colore, riquadro scuro
+        sub = dict(settings.extra.get("sottotitoli") or {})
+        sub_row = QHBoxLayout()
+        sub_row.addWidget(QLabel("Sottotitoli"))
+        self.sub_size = QComboBox()
+        for label, value in (("Piccoli", "small"), ("Normali", "medium"), ("Grandi", "large"),
+                             ("Molto grandi", "xlarge")):
+            self.sub_size.addItem(label, value)
+        self.sub_size.setCurrentIndex(max(0, self.sub_size.findData(sub.get("size", "medium"))))
+        self.sub_color = QComboBox()
+        self.sub_color.addItem("Bianchi", "white")
+        self.sub_color.addItem("Gialli", "yellow")
+        self.sub_color.setCurrentIndex(max(0, self.sub_color.findData(sub.get("color", "white"))))
+        self.sub_box = QCheckBox("Riquadro scuro dietro il testo")
+        self.sub_box.setChecked(bool(sub.get("box")))
+        for w in (self.sub_size, self.sub_color, self.sub_box):
+            sub_row.addWidget(w)
+        sub_row.addStretch(1)
+        lay.addLayout(sub_row)
+        sub_note = QLabel("Valgono per i sottotitoli in file .srt; quelli dentro il file video li disegna il "
+                          "lettore e restano com'è.", objectName="muted")
+        sub_note.setWordWrap(True)
+        lay.addWidget(sub_note)
 
         if not first_run:
             label = QLabel("CATALOGO DI TUTTI I DISCHI")
@@ -235,6 +266,10 @@ class SettingsDialog(QDialog):
         self.settings.include_subfolders = self.subfolders.isChecked()
         self.settings.extra["lettore_esterno"] = self.external_player.isChecked()
         self.settings.extra["scala_testo"] = self.text_size.currentData()
+        self.settings.extra["tema"] = self.theme_mode.currentData()
+        self.settings.extra["sottotitoli"] = {"size": self.sub_size.currentData(),
+                                              "color": self.sub_color.currentData(),
+                                              "box": self.sub_box.isChecked()}
         if hasattr(self, "_catalog_dir"):
             if self._catalog_dir:
                 self.settings.extra["catalogo_dir"] = self._catalog_dir

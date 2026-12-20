@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
+
+os.environ.setdefault("REORDERFILM_TEMA", "scuro")   # i test non dipendono dal tema scelto sul PC
 
 import pytest
 

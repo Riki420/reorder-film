@@ -124,7 +124,7 @@ def backdrop_tint(pm: QPixmap) -> QColor:
                 weight = 0.05 + col.saturationF() * col.valueF()
                 r, g, b = r + col.redF() * weight, g + col.greenF() * weight, b + col.blueF() * weight
                 total += weight
-        col = QColor.fromRgbF(r / total, g / total, b / total) if total else QColor(theme.BG)
+        col = QColor.fromRgbF(r / total, g / total, b / total) if total else QColor(theme.NIGHT.BG)
         hue = col.hsvHueF() if col.hsvHueF() >= 0 else 0.0
         _tints[key] = QColor.fromHsvF(hue, min(0.8, col.hsvSaturationF() * 1.4), 0.42)
     return _tints[key]
@@ -187,6 +187,8 @@ class TvView(QWidget):
                  filters: TvFilters | None = None, choices: TvChoices | None = None, text_scale: float = 1.0,
                  hooks: TvHooks | None = None):
         super().__init__(parent)
+        if theme.MODE == "chiaro":                 # la TV resta al buio anche col tema chiaro
+            self.setStyleSheet(theme.night_stylesheet())
         self.hooks = hooks or TvHooks()
         # la saga a tutto schermo (dal pulsante «La saga» della scheda)
         self.saga: dict | None = None
@@ -339,7 +341,7 @@ class TvView(QWidget):
             p.fillPath(path, c(theme.GOLD, 230) if gold else QColor(0, 0, 0, 150))
             p.setPen(QPen(c(theme.GOLD if gold else "#ffffff", 220 if gold else 90), 1.2))
             p.drawPath(path)
-            p.setPen(c("#17120a") if gold else c(theme.TEXT))
+            p.setPen(c("#17120a") if gold else c(theme.NIGHT.TEXT))
             p.drawText(rect, Qt.AlignmentFlag.AlignCenter, tag)
             x += tw + 8
         return th
@@ -798,7 +800,7 @@ class TvView(QWidget):
         if self.saver:
             self._paint_saver(p, w, h)
             return
-        p.fillRect(self.rect(), c(theme.BG))
+        p.fillRect(self.rect(), c(theme.NIGHT.BG))
         self._hits = []
         if self.saga is not None:
             self._paint_saga(p, w, h)
@@ -808,7 +810,7 @@ class TvView(QWidget):
             return
         movie = self.current
         if movie is None:
-            p.setPen(c(theme.MUTED))
+            p.setPen(c(theme.NIGHT.MUTED))
             p.setFont(theme.display_font(28))
             msg = ("Nessun titolo con questi filtri  ·  ✕ Azzera o Esc" if self.filters.narrowed()
                    or self.filters.content else "Nessun titolo da mostrare  ·  Esc per uscire")
@@ -830,13 +832,13 @@ class TvView(QWidget):
             paint_cover(p, self.rect(), image, anchor_y=0.3)
         # sfumatura più scura dove c'è il testo: si legge anche sopra immagini accese
         left = QLinearGradient(0, 0, w * 0.85, 0)
-        left.setColorAt(0.0, c(theme.BG, 252))
-        left.setColorAt(0.6, c(theme.BG, 232))
-        left.setColorAt(1.0, c(theme.BG, 90))
+        left.setColorAt(0.0, c(theme.NIGHT.BG, 252))
+        left.setColorAt(0.6, c(theme.NIGHT.BG, 232))
+        left.setColorAt(1.0, c(theme.NIGHT.BG, 90))
         p.fillRect(self.rect(), left)
         bottom = QLinearGradient(0, h * 0.55, 0, h)
-        bottom.setColorAt(0.0, c(theme.BG, 0))
-        bottom.setColorAt(1.0, c(theme.BG, 235))
+        bottom.setColorAt(0.0, c(theme.NIGHT.BG, 0))
+        bottom.setColorAt(1.0, c(theme.NIGHT.BG, 235))
         p.fillRect(self.rect(), bottom)
 
         x = int(w * 0.06)
@@ -852,7 +854,7 @@ class TvView(QWidget):
         if pm is not None and not pm.isNull():
             paint_cover(p, prect, pm, anchor_y=0.5)
         else:
-            p.fillRect(prect, c(theme.SURFACE_2))
+            p.fillRect(prect, c(theme.NIGHT.SURFACE_2))
         p.restore()
 
         tx = prect.right() + int(w * 0.04)
@@ -912,18 +914,18 @@ class TvView(QWidget):
             else:
                 p.fillPath(path_btn, c("#ffffff", 40 if focused else 18))
             if focused:
-                p.setPen(QPen(c(theme.TEXT), 3))
+                p.setPen(QPen(c(theme.NIGHT.TEXT), 3))
                 p.drawPath(path_btn)
             if active.get(key):
                 p.setPen(c("#ff5470" if key == "fav" else theme.GOLD))
             else:
-                p.setPen(c(theme.TEXT if focused or key == "play" else theme.MUTED))
+                p.setPen(c(theme.NIGHT.TEXT if focused or key == "play" else theme.NIGHT.MUTED))
             p.drawText(rect, Qt.AlignmentFlag.AlignCenter, label)
             self._detail_hits.append((rect, i))
             bx += bw + gap
         hint = QFont(theme.display_font(self._fs(13, 60, h), bold=False))
         p.setFont(hint)
-        p.setPen(c(theme.MUTED))
+        p.setPen(c(theme.NIGHT.MUTED))
         p.drawText(QRect(x, h - h // 14, w - 2 * x, h // 30), Qt.AlignmentFlag.AlignLeft,
                    "←  →  scegli     Invio  conferma     Esc  torna alla collezione")
 
@@ -947,11 +949,11 @@ class TvView(QWidget):
             if active:
                 p.fillPath(path, c(theme.GOLD, 230))
             else:
-                p.fillPath(path, c(theme.SURFACE_2, 200))
+                p.fillPath(path, c(theme.NIGHT.SURFACE_2, 200))
             if focused:
-                p.setPen(QPen(c(theme.TEXT), 3))
+                p.setPen(QPen(c(theme.NIGHT.TEXT), 3))
                 p.drawPath(path)
-            p.setPen(c(theme.BG if active else (theme.TEXT if focused else theme.MUTED)))
+            p.setPen(c(theme.NIGHT.BG if active else (theme.NIGHT.TEXT if focused else theme.NIGHT.MUTED)))
             align = Qt.AlignmentFlag.AlignVCenter | (Qt.AlignmentFlag.AlignLeft if key == "search"
                                                      else Qt.AlignmentFlag.AlignHCenter)
             p.drawText(rect.adjusted(pad, 0, -pad, 0) if key == "search" else rect, align, label)
@@ -971,7 +973,7 @@ class TvView(QWidget):
         """Il menu a tendina aperto, al centro, con la voce scelta in oro."""
         self._picker_hits = []
         options = getattr(self.choices, self.picker)
-        p.fillRect(self.rect(), c(theme.BG, 170))
+        p.fillRect(self.rect(), c(theme.NIGHT.BG, 170))
         p.setFont(theme.display_font(self._fs(16, 45, h), bold=False))
         fm = p.fontMetrics()
         line = int(fm.height() * 1.9)
@@ -982,8 +984,8 @@ class TvView(QWidget):
         box = QRect((w - width) // 2, (h - height) // 2, width, height)
         path = QPainterPath()
         path.addRoundedRect(QRectF(box), 18, 18)
-        p.fillPath(path, c(theme.SURFACE))
-        p.setPen(QPen(c(theme.BORDER), 1))
+        p.fillPath(path, c(theme.NIGHT.SURFACE))
+        p.setPen(QPen(c(theme.NIGHT.BORDER), 1))
         p.drawPath(path)
         title = {"genre": "Genere", "period": "Anni", "list": "Liste"}[self.picker]
         p.setPen(c(theme.GOLD))
@@ -997,8 +999,8 @@ class TvView(QWidget):
             if selected:
                 sel = QPainterPath()
                 sel.addRoundedRect(QRectF(rect), 10, 10)
-                p.fillPath(sel, c(theme.SURFACE_3))
-            p.setPen(c(theme.GOLD if selected else theme.TEXT))
+                p.fillPath(sel, c(theme.NIGHT.SURFACE_3))
+            p.setPen(c(theme.GOLD if selected else theme.NIGHT.TEXT))
             p.drawText(rect.adjusted(16, 0, -16, 0), Qt.AlignmentFlag.AlignVCenter,
                        ("✓  " if current else "    ") + options[i][0])
             self._picker_hits.append((rect, i))
@@ -1049,13 +1051,13 @@ class TvView(QWidget):
                 paint_cover(p, area, image, anchor_y=0.25)
                 p.setOpacity(1.0)
             left = QLinearGradient(area.left(), 0, area.left() + area.width() * 0.62, 0)
-            left.setColorAt(0.0, c(theme.BG, 255))
-            left.setColorAt(0.45, c(theme.BG, 205))
-            left.setColorAt(1.0, c(theme.BG, 0))
+            left.setColorAt(0.0, c(theme.NIGHT.BG, 255))
+            left.setColorAt(0.45, c(theme.NIGHT.BG, 205))
+            left.setColorAt(1.0, c(theme.NIGHT.BG, 0))
             p.fillRect(area, left)
             bottom = QLinearGradient(0, hero.height() * 0.55, 0, hero.height())
-            bottom.setColorAt(0.0, c(theme.BG, 0))
-            bottom.setColorAt(1.0, c(theme.BG, 255))
+            bottom.setColorAt(0.0, c(theme.NIGHT.BG, 0))
+            bottom.setColorAt(1.0, c(theme.NIGHT.BG, 255))
             p.fillRect(hero, bottom)
         # l'alone del colore del film, sopra tutto e senza bordi (sfuma da solo)
         self._paint_tint(p, prev, 1.0 - t, w, h)
@@ -1089,7 +1091,7 @@ class TvView(QWidget):
             lines = max(1, plot_rect.height() // (p.fontMetrics().lineSpacing() or 1))
             _shadow_text(p, plot_rect, Qt.TextFlag.TextWordWrap, _clip(plot, p.fontMetrics(), text_w, lines),
                          QColor("#e6e2ee"))
-        p.setPen(c(theme.MUTED))
+        p.setPen(c(theme.NIGHT.MUTED))
         p.setFont(small)
         p.drawText(QRect(x, int(h * 0.62) - h // 22, w - 2 * x, h // 30), Qt.AlignmentFlag.AlignLeft,
                    "Invio  apri la scheda     ←  →  ↑  ↓  scegli     scrivi per cercare"
@@ -1117,7 +1119,7 @@ class TvView(QWidget):
             row = self.rows[r]
             focused_row = r == self.row and not self.in_bar
             p.setFont(theme.display_font(self._fs(18, 40, h)))
-            p.setPen(c(theme.TEXT if focused_row else theme.MUTED))
+            p.setPen(c(theme.NIGHT.TEXT if focused_row else theme.NIGHT.MUTED))
             p.drawText(QRect(x0, y, w - 2 * x0, title_h), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
                        f"{row.title}   {len(row.movies)}")
             y += title_h + 8
@@ -1162,7 +1164,7 @@ class TvView(QWidget):
         p.save()
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setPen(QPen(c(theme.GOLD, 235 if focused else 170), max(2.0, card_h / 110)))
-        p.setBrush(c(theme.BG, 235))
+        p.setBrush(c(theme.NIGHT.BG, 235))
         p.drawPath(path)
         p.restore()
 
@@ -1182,13 +1184,13 @@ class TvView(QWidget):
         if pm is not None and not pm.isNull():
             paint_cover(p, rect, pm, anchor_y=0.5)
         else:
-            p.fillRect(rect, c(theme.SURFACE_2))
-            p.setPen(c(theme.TEXT))
+            p.fillRect(rect, c(theme.NIGHT.SURFACE_2))
+            p.setPen(c(theme.NIGHT.TEXT))
             p.setFont(theme.display_font(max(14, rect.width() // 10)))
             p.drawText(rect.adjusted(10, 10, -10, -10), Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap,
                        movie.display_title())
         if amount < 1.0:
-            p.fillRect(rect, c(theme.BG, int(70 * (1.0 - amount))))
+            p.fillRect(rect, c(theme.NIGHT.BG, int(70 * (1.0 - amount))))
         done = None if movie.series_rep else self.hooks.progress(movie)
         if done is not None and 0 < done < 1:  # a metà: la barretta rossa in basso
             bar_h = max(4, rect.height() // 60)
@@ -1237,9 +1239,9 @@ class TvView(QWidget):
         if image is not None:
             paint_cover(p, self.rect(), image, anchor_y=0.3)
         shade = QLinearGradient(0, 0, 0, h)
-        shade.setColorAt(0.0, c(theme.BG, 110))
-        shade.setColorAt(0.45, c(theme.BG, 215))
-        shade.setColorAt(1.0, c(theme.BG, 252))
+        shade.setColorAt(0.0, c(theme.NIGHT.BG, 110))
+        shade.setColorAt(0.45, c(theme.NIGHT.BG, 215))
+        shade.setColorAt(1.0, c(theme.NIGHT.BG, 252))
         p.fillRect(self.rect(), shade)
         self._paint_tint(p, image, 0.8, w, h)
         x = int(w * 0.05)
@@ -1280,9 +1282,9 @@ class TvView(QWidget):
             focused = self.saga_idx == 0
             p.fillPath(path, c(theme.RED if focused else "#8e1b2b"))
             if focused:
-                p.setPen(QPen(c(theme.TEXT), 3))
+                p.setPen(QPen(c(theme.NIGHT.TEXT), 3))
                 p.drawPath(path)
-            p.setPen(c(theme.TEXT))
+            p.setPen(c(theme.NIGHT.TEXT))
             p.drawText(rect, Qt.AlignmentFlag.AlignCenter, label)
             self._saga_hits.append((rect, 0))
             index = 1
@@ -1311,8 +1313,8 @@ class TvView(QWidget):
             if pm is not None and not pm.isNull():
                 paint_cover(p, rect, pm, anchor_y=0.5)
             else:
-                p.fillRect(rect, c(theme.SURFACE_2))
-                p.setPen(c(theme.TEXT))
+                p.fillRect(rect, c(theme.NIGHT.SURFACE_2))
+                p.setPen(c(theme.NIGHT.TEXT))
                 p.setFont(theme.display_font(max(14, rect.width() // 9)))
                 p.drawText(rect.adjusted(10, 10, -10, -10), Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap,
                            e.title)
@@ -1320,7 +1322,7 @@ class TvView(QWidget):
                 p.fillRect(rect, QColor(10, 10, 16, 165))
                 band = QRect(rect.left(), rect.bottom() - rect.height() // 7, rect.width(), rect.height() // 7 + 1)
                 p.fillRect(band, QColor(0, 0, 0, 200))
-                p.setPen(c(theme.MUTED))
+                p.setPen(c(theme.NIGHT.MUTED))
                 p.setFont(theme.display_font(max(12, band.height() // 2), bold=False))
                 p.drawText(band, Qt.AlignmentFlag.AlignCenter, "NON CE L'HAI")
             elif e.watched:
@@ -1331,14 +1333,14 @@ class TvView(QWidget):
                 p.setBrush(Qt.BrushStyle.NoBrush)
                 p.drawRoundedRect(QRectF(rect).adjusted(-2, -2, 2, 2), 14, 14)
             p.setFont(theme.display_font(self._fs(13, 62, h), bold=False))
-            p.setPen(c(theme.TEXT if focused else theme.MUTED))
+            p.setPen(c(theme.NIGHT.TEXT if focused else theme.NIGHT.MUTED))
             caption = QRect(cx - gap // 2, top + card_h + h // 40, card_w + gap, h // 16)
             p.drawText(caption, Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop | Qt.TextFlag.TextWordWrap,
                        e.title + (f"  ·  {e.year}" if e.year else "  ·  prossimamente"))
             self._saga_hits.append((rect, i + index))
             cx += card_w + gap
         p.setFont(theme.display_font(self._fs(13, 60, h), bold=False))
-        p.setPen(c(theme.MUTED))
+        p.setPen(c(theme.NIGHT.MUTED))
         p.drawText(QRect(x, h - h // 14, w - 2 * x, h // 30), Qt.AlignmentFlag.AlignLeft,
                    "←  →  scegli     Invio  apri la scheda     Esc  torna al film")
         self._paint_clock(p, w, h)

@@ -90,7 +90,7 @@ class Splash(QWidget):
         path.addRoundedRect(card, 22, 22)
         bg = QLinearGradient(0, 0, 0, h)
         bg.setColorAt(0.0, QColor("#17141f"))
-        bg.setColorAt(1.0, QColor(theme.BG))
+        bg.setColorAt(1.0, QColor(theme.NIGHT.BG))
         p.fillPath(path, bg)
         p.save()
         p.setClipPath(path)
@@ -104,7 +104,7 @@ class Splash(QWidget):
 
         size = 96
         p.drawPixmap(QRect((w - size) // 2, int(h * 0.12), size, size), self._icon)
-        p.setPen(QColor(theme.TEXT))
+        p.setPen(QColor(theme.NIGHT.TEXT))
         p.setFont(theme.display_font(54))
         p.drawText(QRect(0, int(h * 0.42), w, 70), Qt.AlignmentFlag.AlignCenter, "REORDER FILM")
         p.setPen(QColor(theme.GOLD))
@@ -127,7 +127,7 @@ class Splash(QWidget):
         p.setBrush(bar)
         p.drawRoundedRect(QRectF(x, track.top(), seg, track.height()), 2, 2)
 
-        p.setPen(QColor(theme.MUTED))
+        p.setPen(QColor(theme.NIGHT.MUTED))
         font = p.font()
         font.setPixelSize(13)
         p.setFont(font)

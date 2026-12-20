@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import time
 
-from PySide6.QtCore import QEvent, QLocale, QObject, QPoint, QRect, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QEvent, QLocale, QObject, QPoint, QRect, QRectF, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QAction, QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPen
 from PySide6.QtMultimedia import QAudioOutput, QMediaMetaData, QMediaPlayer
 from PySide6.QtMultimediaWidgets import QVideoWidget
@@ -22,6 +22,7 @@ from .frost import glass_menu
 from .helpers import film_key
 from .icons import set_icon, spaced
 from .player_osd import PauseInfo, PlayerOsd
+from .seek_preview import FrameGrabber, PreviewPopup
 from .power import keep_awake
 
 SEEK_MS = 10_000          # ← → avanti e indietro
@@ -101,6 +102,10 @@ def _track_label(meta: QMediaMetaData, index: int) -> tuple[str, str]:
 SUB_STEP_MS = 500  # G / H: sottotitoli 0,5 secondi prima o dopo
 
 
+SUB_SIZES = {"small": 0.8, "medium": 1.0, "large": 1.25, "xlarge": 1.5}
+SUB_COLORS = {"white": "#ffffff", "yellow": "#ffe14d"}
+
+
 class SubtitleOverlay(QWidget):
     """Il testo dei sottotitoli .srt sopra il video. È una finestrella trasparente a parte,
     perché il video di Qt sta in una finestra sua e non si può disegnarci sopra."""
@@ -112,7 +117,13 @@ class SubtitleOverlay(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
         self.text = ""
+        # dalle Impostazioni: dimensione, colore e riquadro scuro dietro il testo
+        self.style = {"size": "medium", "color": "white", "box": False}
         self.hide()
+
+    def set_style(self, style: dict | None) -> None:
+        self.style.update({k: v for k, v in (style or {}).items() if k in self.style})
+        self.update()
 
     def set_text(self, text: str) -> None:
         if text != self.text:
@@ -130,19 +141,31 @@ class SubtitleOverlay(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         font = QFont("Segoe UI")
-        font.setPixelSize(max(20, self.height() // 22))
+        scale = SUB_SIZES.get(self.style.get("size"), 1.0)
+        font.setPixelSize(int(max(20, self.height() // 22) * scale))
         font.setWeight(QFont.Weight.DemiBold)
         fm = QFontMetrics(font)
         lines = self.text.split("\n")
         line_h = fm.height()
         y = self.height() - int(self.height() * 0.08) - line_h * len(lines)
+        color = QColor(SUB_COLORS.get(self.style.get("color"), "#ffffff"))
+        if self.style.get("box"):
+            # un riquadro scuro dietro tutte le righe: si leggono anche su scene chiare
+            width = max(fm.horizontalAdvance(line) for line in lines)
+            pad = font.pixelSize() // 2
+            box = QRectF((self.width() - width) / 2 - pad, y - pad / 2, width + 2 * pad,
+                         line_h * len(lines) + pad)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(0, 0, 0, 175))
+            p.drawRoundedRect(box, pad / 2, pad / 2)
         for line in lines:
             path = QPainterPath()
             x = (self.width() - fm.horizontalAdvance(line)) / 2
             path.addText(x, y + fm.ascent(), font, line)
-            p.strokePath(path, QPen(QColor(0, 0, 0, 230), max(4, font.pixelSize() // 6),
-                                    Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
-            p.fillPath(path, QColor("#ffffff"))
+            if not self.style.get("box"):
+                p.strokePath(path, QPen(QColor(0, 0, 0, 230), max(4, font.pixelSize() // 6),
+                                        Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+            p.fillPath(path, color)
             y += line_h
         p.end()
 
@@ -154,11 +177,13 @@ class PlayerWindow(QWidget):
     closed = Signal()
 
     def __init__(self, movie: MovieFile, resume_ms: int = 0, playlist: list[MovieFile] | None = None,
-                 resume_of=None, parent: QWidget | None = None, volume: int = 90):
+                 resume_of=None, parent: QWidget | None = None, volume: int = 90,
+                 subtitle_style: dict | None = None):
         super().__init__(parent, Qt.WindowType.Window)
         self.setObjectName("playerWindow")
         self.setWindowTitle("Reorder Film · Lettore")
-        self.setStyleSheet("QWidget#playerWindow { background: #000; }")
+        self.setStyleSheet((theme.night_stylesheet() if theme.MODE == "chiaro" else "")
+                           + "QWidget#playerWindow { background: #000; }")
         self.playlist = playlist or [movie]
         self.movie = movie
         self._resume_of = resume_of or (lambda _m: 0)
@@ -174,6 +199,11 @@ class PlayerWindow(QWidget):
         self.video.setStyleSheet("background: #000;")
         self.player.setVideoOutput(self.video)
         self.overlay = SubtitleOverlay(self)
+        self.overlay.set_style(subtitle_style)
+        # la miniatura sopra la barra del tempo
+        self.grabber = FrameGrabber(self)
+        self.preview = PreviewPopup(self)
+        self.grabber.frame_ready.connect(lambda _ms, img: self.preview.set_image(img))
         self.osd = PlayerOsd(self)                # indicatore al centro e schermata di pausa
         self._remaining = False                   # clic sulla durata: mostra il tempo che manca
         self.ext_subs: list[SubtitleFile] = []   # .srt accanto al film
@@ -189,7 +219,7 @@ class PlayerWindow(QWidget):
         tl = QHBoxLayout(self.top)
         tl.setContentsMargins(22, 12, 16, 12)
         self.back_btn = QPushButton("", objectName="playerIcon")
-        set_icon(self.back_btn, "left", theme.TEXT, size=22)
+        set_icon(self.back_btn, "left", theme.NIGHT.TEXT, size=22)
         self.back_btn.setToolTip("Torna alla collezione (Esc)")
         self.back_btn.clicked.connect(self.close)
         tl.addWidget(self.back_btn)
@@ -240,7 +270,7 @@ class PlayerWindow(QWidget):
         buttons.setSpacing(6)
         self.play_btn = self._icon_btn("play", "Pausa / riprendi (Spazio)", self.toggle_play, size=24)
         self.play_btn.setObjectName("playerPlay")  # il pulsante grande, tondo e chiaro (icona scura)
-        set_icon(self.play_btn, "play", theme.BG, size=24)
+        set_icon(self.play_btn, "play", theme.NIGHT.BG, size=24)
         self.back10 = self._icon_btn("undo", "Indietro di 10 secondi (←)", lambda: self.seek(-SEEK_MS))
         self.fwd10 = self._icon_btn("right", "Avanti di 10 secondi (→)", lambda: self.seek(SEEK_MS))
         for b in (self.play_btn, self.back10, self.fwd10):
@@ -256,20 +286,20 @@ class PlayerWindow(QWidget):
         buttons.addWidget(self.volume)
         buttons.addStretch(1)
         self.audio_btn = QPushButton("Audio", objectName="playerText")
-        set_icon(self.audio_btn, "audio", theme.TEXT)
+        set_icon(self.audio_btn, "audio", theme.NIGHT.TEXT)
         self.audio_btn.clicked.connect(lambda: self._tracks_menu(self.audio_btn, audio=True))
         self.subs_btn = QPushButton("Sottotitoli", objectName="playerText")
-        set_icon(self.subs_btn, "subtitles", theme.TEXT)
+        set_icon(self.subs_btn, "subtitles", theme.NIGHT.TEXT)
         self.subs_btn.clicked.connect(lambda: self._tracks_menu(self.subs_btn, audio=False))
         self.speed_btn = QPushButton(speed_label(1.0), objectName="playerText")
         self.speed_btn.setToolTip("Velocità ( − e + )")
         self.speed_btn.clicked.connect(self._speed_menu)
         self.next_btn = QPushButton("Prossimo episodio", objectName="playerText")
-        set_icon(self.next_btn, "right", theme.TEXT)
+        set_icon(self.next_btn, "right", theme.NIGHT.TEXT)
         self.next_btn.setToolTip("Episodio successivo (N)")
         self.next_btn.clicked.connect(self.play_next)
         self.ext_btn = QPushButton("Lettore esterno", objectName="playerText")
-        set_icon(self.ext_btn, "external", theme.TEXT)
+        set_icon(self.ext_btn, "external", theme.NIGHT.TEXT)
         self.ext_btn.setToolTip("Apri questo file con il lettore di Windows (per esempio VLC)")
         self.ext_btn.clicked.connect(self._external)
         self.full_btn = self._icon_btn("tv", "Schermo intero (F)", self.toggle_fullscreen)
@@ -304,7 +334,7 @@ class PlayerWindow(QWidget):
 
     def _icon_btn(self, name: str, tip: str, slot, size: int = 20) -> QPushButton:
         b = QPushButton("", objectName="playerIcon")
-        set_icon(b, name, theme.TEXT, size=size)
+        set_icon(b, name, theme.NIGHT.TEXT, size=size)
         b.setToolTip(tip)
         b.setCursor(Qt.CursorShape.PointingHandCursor)
         b.clicked.connect(slot)
@@ -406,7 +436,7 @@ class PlayerWindow(QWidget):
 
     def toggle_mute(self) -> None:
         self.audio.setMuted(not self.audio.isMuted())
-        set_icon(self.mute_btn, "x" if self.audio.isMuted() else "audio", theme.TEXT)
+        set_icon(self.mute_btn, "x" if self.audio.isMuted() else "audio", theme.NIGHT.TEXT)
         self._flash("🔇" if self.audio.isMuted() else "🔊", "Muto" if self.audio.isMuted() else "Audio acceso")
 
     # --------------------------------------------------- schermata di pausa
@@ -598,7 +628,7 @@ class PlayerWindow(QWidget):
             self.osd.set_pause(None)
         elif state == QMediaPlayer.PlaybackState.PausedState:
             self._pause_timer.start()
-        set_icon(self.play_btn, "pause" if playing else "play", theme.BG, size=24)
+        set_icon(self.play_btn, "pause" if playing else "play", theme.NIGHT.BG, size=24)
 
     def _on_status(self, status) -> None:
         if status in (QMediaPlayer.MediaStatus.LoadedMedia, QMediaPlayer.MediaStatus.BufferedMedia) \
@@ -704,7 +734,14 @@ class PlayerWindow(QWidget):
             # il tempo sotto il mouse, sopra la barra
             x = int(event.position().x())
             value = QStyle.sliderValueFromPosition(self.slider.minimum(), self.slider.maximum(), x, self.slider.width())
-            QToolTip.showText(self.slider.mapToGlobal(QPoint(x - 20, -42)), fmt_time(value), self.slider)
+            if self.slider.maximum() > 0:
+                self.grabber.set_source(self.movie.path)
+                self.grabber.request(value)
+                self.preview.show_at(self.slider.mapToGlobal(QPoint(x, 0)), fmt_time(value))
+            else:
+                QToolTip.showText(self.slider.mapToGlobal(QPoint(x - 20, -42)), fmt_time(value), self.slider)
+        if obj is self.slider and event.type() == QEvent.Type.Leave:
+            self.preview.hide()
         if obj is self.slider and event.type() == QEvent.Type.MouseButtonPress \
                 and event.button() == Qt.MouseButton.LeftButton:
             # un clic sulla barra porta proprio lì (non a scatti)
@@ -812,6 +849,8 @@ class PlayerWindow(QWidget):
             timer.stop()
         self.osd.shutdown()
         self.osd.close()
+        self.preview.close()
+        self.grabber.close()
         self.overlay.close()
         QToolTip.hideText()
         self._save()

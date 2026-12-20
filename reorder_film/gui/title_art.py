@@ -30,7 +30,7 @@ def logo_is_visible(logo: QPixmap) -> bool:
 
 
 def paint_title(p: QPainter, rect: QRect, title: str, logo: QPixmap | None, size: int, minimum: int,
-                color: QColor | str = theme.TEXT) -> int:
+                color: QColor | str = theme.NIGHT.TEXT) -> int:
     """Disegna il titolo in `rect` e ritorna l'altezza usata."""
     if logo is not None and not logo.isNull() and logo_is_visible(logo):
         lw, lh = logo.width(), logo.height()

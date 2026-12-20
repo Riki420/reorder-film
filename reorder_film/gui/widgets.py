@@ -51,7 +51,7 @@ def paint_clapper(p: QPainter, rect: QRectF) -> None:
     path = QPainterPath()
     path.addRoundedRect(bar, radius * 0.7, radius * 0.7)
     p.setClipPath(path)
-    p.fillRect(bar, c(theme.TEXT))
+    p.fillRect(bar, c(theme.NIGHT.TEXT))
     p.setPen(Qt.PenStyle.NoPen)
     p.setBrush(c(theme.RED))
     stripe = bar.width() / 5
@@ -114,7 +114,7 @@ class FilmStripHeader(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         r = self.rect()
-        p.fillRect(r, c("#0c0c11"))
+        p.fillRect(r, c("#0c0c11") if theme.MODE != "chiaro" else c(theme.SURFACE))
         glow = QRadialGradient(QPointF(r.width() * 0.08, r.height() * 0.5), r.width() * 0.32)
         glow.setColorAt(0, c(theme.RED, 34))
         glow.setColorAt(1, c(theme.RED, 0))
@@ -451,8 +451,8 @@ class PosterDelegate(QStyledItemDelegate):
             p.setPen(QPen(c("#ffffff", 50), 1))
             p.setBrush(c("#0b0b10", 215))
             p.drawRoundedRect(tag, 11, 11)
-            p.drawPixmap(QRectF(tag.x() + 7, tag.y() + 4, 14, 14).toRect(), icon_pixmap("folder", theme.MUTED, 14))
-            p.setPen(c(theme.MUTED))
+            p.drawPixmap(QRectF(tag.x() + 7, tag.y() + 4, 14, 14).toRect(), icon_pixmap("folder", theme.NIGHT.MUTED, 14))
+            p.setPen(c(theme.NIGHT.MUTED))
             p.drawText(tag.adjusted(24, 0, -6, 0), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
                        p.fontMetrics().elidedText(text, Qt.TextElideMode.ElideRight, int(tag.width() - 30)))
 
@@ -489,7 +489,7 @@ class PosterDelegate(QStyledItemDelegate):
             p.setBrush(c("#0b0b10", 205))
             p.drawRoundedRect(tag, 11, 11)
             p.drawPixmap(QRectF(tag.x() + 8, tag.y() + 4, 14, 14).toRect(), icon_pixmap("tv", theme.GOLD, 14))
-            p.setPen(c(theme.TEXT))
+            p.setPen(c(theme.NIGHT.TEXT))
             p.drawText(QRectF(tag.x() + 26, tag.y(), tw + 4, tag.height()),
                        Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, text)
 
@@ -579,7 +579,7 @@ class PosterDelegate(QStyledItemDelegate):
         f.setPixelSize(12)
         f.setBold(True)
         p.setFont(f)
-        p.setPen(c(theme.TEXT, 200))
+        p.setPen(c(theme.NIGHT.TEXT, 200))
         p.drawText(QRectF(r.x() + 22, r.y() + 128, r.width() - 44, 60),
                    Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop | Qt.TextFlag.TextWordWrap,
                    movie.display_title())

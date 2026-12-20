@@ -1,24 +1,63 @@
 """Palette e foglio di stile "sala cinematografica"."""
 
+import json
+import os
+from types import SimpleNamespace
+
 from PySide6.QtGui import QColor, QFont, QFontDatabase
 
-BG = "#0a0a0e"
-SURFACE = "#131319"
-SURFACE_2 = "#1b1b24"
-SURFACE_3 = "#252531"
-BORDER = "#2b2b38"
-TEXT = "#f3efe6"
-MUTED = "#8e8a9c"
-GOLD = "#e9b44c"
-GOLD_DARK = "#b9862a"
-RED = "#d7263d"
-RED_DARK = "#9e1a2c"
-GREEN = "#3ecf8e"
-ORANGE = "#f08a4b"
-BTN = "#1c1c25"            # pulsanti secondari
-BTN_HOVER = "#252530"
-BTN_BORDER = "#2f2f3c"
-BTN_BORDER_HOVER = "#454557"
+# la sala buia (sempre usata dal lettore, dalla modalità TV e sopra le immagini)
+_DARK = {
+    "BG": "#0a0a0e", "SURFACE": "#131319", "SURFACE_2": "#1b1b24", "SURFACE_3": "#252531",
+    "BORDER": "#2b2b38", "TEXT": "#f3efe6", "MUTED": "#8e8a9c",
+    "GOLD": "#e9b44c", "GOLD_DARK": "#b9862a", "RED": "#d7263d", "RED_DARK": "#9e1a2c",
+    "GREEN": "#3ecf8e", "ORANGE": "#f08a4b",
+    "BTN": "#1c1c25", "BTN_HOVER": "#252530", "BTN_BORDER": "#2f2f3c", "BTN_BORDER_HOVER": "#454557",
+}
+# il foyer illuminato: carta calda, inchiostro scuro, lo stesso oro e rosso
+_LIGHT = dict(_DARK, **{
+    "BG": "#f3f0e9", "SURFACE": "#fbf9f5", "SURFACE_2": "#ece7dd", "SURFACE_3": "#e1dbcf",
+    "BORDER": "#d9d2c4", "TEXT": "#1d1b22", "MUTED": "#6c6676",
+    "GOLD_DARK": "#a8761c", "GREEN": "#1f9d68", "ORANGE": "#d8692a",
+    "BTN": "#fbf9f5", "BTN_HOVER": "#f1ece3", "BTN_BORDER": "#d6cebf", "BTN_BORDER_HOVER": "#b9ae9b",
+})
+
+
+def _wanted_mode() -> str:
+    """Il tema scelto nelle Impostazioni (vale dal prossimo avvio)."""
+    env = os.environ.get("REORDERFILM_TEMA")
+    if env:
+        return env
+    try:
+        from ..config import app_data_dir
+        data = json.loads((app_data_dir() / "config.json").read_text(encoding="utf-8"))
+        return str((data.get("extra") or {}).get("tema", "scuro"))
+    except Exception:  # noqa: BLE001 - nel dubbio, la sala buia
+        return "scuro"
+
+
+MODE = "chiaro" if _wanted_mode() == "chiaro" else "scuro"
+_P = _LIGHT if MODE == "chiaro" else _DARK
+NIGHT = SimpleNamespace(**_DARK)
+
+BG = _P["BG"]
+SURFACE = _P["SURFACE"]
+SURFACE_2 = _P["SURFACE_2"]
+SURFACE_3 = _P["SURFACE_3"]
+BORDER = _P["BORDER"]
+TEXT = _P["TEXT"]
+MUTED = _P["MUTED"]
+GOLD = _P["GOLD"]
+GOLD_DARK = _P["GOLD_DARK"]
+RED = _P["RED"]
+RED_DARK = _P["RED_DARK"]
+GREEN = _P["GREEN"]
+ORANGE = _P["ORANGE"]
+BTN = _P["BTN"]            # pulsanti secondari
+BTN_HOVER = _P["BTN_HOVER"]
+BTN_BORDER = _P["BTN_BORDER"]
+BTN_BORDER_HOVER = _P["BTN_BORDER_HOVER"]
+GOLD_TEXT = GOLD_DARK if MODE == "chiaro" else GOLD   # scritte dorate sul fondo (più scure sul chiaro)
 
 
 def c(hex_color: str, alpha: int = 255) -> QColor:
@@ -68,7 +107,23 @@ def display_font(size: int, bold: bool = True) -> QFont:
     return font
 
 
-STYLESHEET = f"""
+def _sheet(pal: dict) -> str:
+    BG = pal["BG"]
+    SURFACE = pal["SURFACE"]
+    SURFACE_2 = pal["SURFACE_2"]
+    SURFACE_3 = pal["SURFACE_3"]
+    BORDER = pal["BORDER"]
+    TEXT = pal["TEXT"]
+    MUTED = pal["MUTED"]
+    GOLD = pal["GOLD"]
+    GOLD_DARK = pal["GOLD_DARK"]
+    RED = pal["RED"]
+    RED_DARK = pal["RED_DARK"]
+    BTN = pal["BTN"]
+    BTN_HOVER = pal["BTN_HOVER"]
+    BTN_BORDER = pal["BTN_BORDER"]
+    BTN_BORDER_HOVER = pal["BTN_BORDER_HOVER"]
+    return f"""
 * {{
     color: {TEXT};
 }}
@@ -351,3 +406,32 @@ QMessageBox {{ background: {SURFACE}; }}
 QMessageBox QLabel {{ color: {TEXT}; }}
 QStatusBar {{ background: {SURFACE}; color: {MUTED}; border-top: 1px solid {BORDER}; }}
 """
+
+
+# nel tema chiaro i dettagli pensati per lo scuro si rovesciano: veli neri al posto di
+# quelli bianchi, bordi e maniglie chiari
+_LIGHT_SWAPS = {
+    "rgba(255, 255, 255, ": "rgba(0, 0, 0, ", "#33323f": "#c8c0b1", "#4a4858": "#b8af9f", "#6b6778": "#a39a89",
+    "#3a3222": "#e6dac0", "#6d6450": "#a3967a", "#3a1c22": "#efd3d7", "#7a5a60": "#a47c83",
+    "#5a4720": "#d6b670", "#16161e": "#e9e3d8", "#2d2d3a": "#d3cbbd",
+    "#0e0e13": "#f6f3ed", "#17171f": "#e7e1d6", "#121218": "#ece7de", "#22222c": "#ddd5c7", "#55525f": "#a69e90",
+    "#24242e": "#e0d9cc", "#4d4a58": "#b3aa9a",
+}
+
+
+def _light(sheet: str) -> str:
+    for a, b in _LIGHT_SWAPS.items():
+        sheet = sheet.replace(a, b)
+    return sheet
+
+
+STYLESHEET = _light(_sheet(_LIGHT)) if MODE == "chiaro" else _sheet(_DARK)
+NIGHT_STYLESHEET = _sheet(_DARK)        # il lettore e la TV restano sempre al buio
+
+
+def night_stylesheet() -> str:
+    """Il foglio scuro per le finestre che restano al buio anche col tema chiaro."""
+    from ..config import app_data_dir
+    return (NIGHT_STYLESHEET.replace("__CHECK__", (app_data_dir() / "check.svg").as_posix())
+            .replace("__ARROW__", (app_data_dir() / "arrow.svg").as_posix()))
+

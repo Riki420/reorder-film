@@ -2224,3 +2224,43 @@ def test_finestra_copia_scegli_i_titoli(tmp_path, qt_app):
     dlg._click_row(heat_item)
     assert len(dlg.chosen_titles()) == 2 and "<b>2</b> titoli" in dlg.total.text()
     dlg.close()
+
+
+def test_tema_chiaro_rovescia_i_colori_scuri():
+    from reorder_film.gui import theme
+    light = theme._light(theme._sheet(theme._LIGHT))
+    assert theme._LIGHT["BG"] in light and theme._DARK["BG"] not in light
+    for dark in theme._LIGHT_SWAPS:
+        assert dark not in light                                        # nessun velo bianco o grigio scuro
+    assert "#121219" in theme.NIGHT_STYLESHEET                          # il lettore resta al buio
+    assert theme.NIGHT.TEXT == theme._DARK["TEXT"]
+
+
+def test_stile_dei_sottotitoli(qt_app):
+    from reorder_film.gui.player import SubtitleOverlay
+    from PySide6.QtWidgets import QWidget
+    owner = QWidget()
+    ov = SubtitleOverlay(owner)
+    ov.set_style({"size": "large", "color": "yellow", "box": True, "ignoto": 1})
+    assert ov.style == {"size": "large", "color": "yellow", "box": True}
+    ov.resize(800, 450)
+    ov.set_text("Prima riga\nseconda riga")
+    ov.grab()                                                           # si disegna senza errori
+    owner.deleteLater()
+
+
+def test_anteprima_della_barra(qt_app):
+    from PySide6.QtCore import QPoint
+    from PySide6.QtGui import QImage
+    from PySide6.QtWidgets import QWidget
+    from reorder_film.gui.seek_preview import PreviewPopup
+    owner = QWidget()
+    pop = PreviewPopup(owner)
+    pop.show_at(QPoint(400, 600), "1:02:03")
+    img = QImage(240, 100, QImage.Format.Format_RGB32)
+    img.fill(0x334455)
+    pop.set_image(img)
+    assert pop.height() == 140 and pop.text == "1:02:03"
+    pop.grab()
+    pop.hide()
+    owner.deleteLater()

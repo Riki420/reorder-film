@@ -133,7 +133,8 @@ class PlayerMixin:
             self._player.close()
         playlist = episode_playlist(movie, self.model.movies)
         player = PlayerWindow(movie, self._resume_for(movie), playlist, resume_of=self._resume_for,
-                              volume=int(self.settings.extra.get("volume_lettore", 90)))
+                              volume=int(self.settings.extra.get("volume_lettore", 90)),
+                              subtitle_style=self.settings.extra.get("sottotitoli"))
         player.volume_changed.connect(lambda v: self.settings.extra.__setitem__("volume_lettore", int(v)))
         player.setWindowIcon(self.windowIcon())
         player.progress_changed.connect(self._save_progress)

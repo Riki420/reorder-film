@@ -7,6 +7,17 @@ Le versioni seguono lo schema `MAGGIORE.MINORE.CORREZIONE`:
 
 Ogni versione ha il suo exe nella pagina **Releases** del repository GitHub.
 
+## 4.33.0 — 20 dicembre 2026
+
+### 🔤 Sottotitoli a modo tuo
+- Nelle Impostazioni: **dimensione** (piccoli, normali, grandi, molto grandi), **colore** (bianchi o gialli) e **riquadro scuro dietro il testo**, per leggerli bene anche sulle scene chiare e da lontano. Valgono per i sottotitoli in file .srt.
+
+### 🎞️ Anteprima sulla barra del tempo
+- Nel lettore, passando il mouse sulla barra compare il **fotogramma di quel punto** con il minuto, come su YouTube.
+
+### ☀️ Tema chiaro
+- Nelle Impostazioni, **Tema: Scuro (sala) / Chiaro (foyer)**, dal prossimo avvio. Con il chiaro le pagine, gli elenchi e le finestre diventano color carta; **il lettore, la modalità TV e la vetrina** restano al buio, come al cinema.
+
 ## 4.32.0 — 20 dicembre 2026
 
 ### 📤 «Copia su…» più semplice

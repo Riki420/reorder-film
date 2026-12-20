@@ -63,6 +63,8 @@ class HomeHero(QWidget):
 
     def __init__(self, backdrop: Callable[[MovieFile], QPixmap | None] | None = None, parent=None):
         super().__init__(parent)
+        if theme.MODE == "chiaro":                 # la vetrina resta al buio: scritte chiare sulle immagini
+            self.setStyleSheet(theme.night_stylesheet())
         self.setFixedHeight(HEIGHT)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self._backdrop = backdrop or (lambda _m: None)
@@ -82,7 +84,7 @@ class HomeHero(QWidget):
         self.play_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.play_btn.clicked.connect(lambda: self.current is not None and self.play_requested.emit(self.current))
         self.open_btn = QPushButton("Scheda", self, objectName="ghostButton")
-        set_icon(self.open_btn, "info", theme.TEXT)
+        set_icon(self.open_btn, "info", theme.NIGHT.TEXT)
         self.open_btn.setFixedHeight(44)
         self.open_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.open_btn.clicked.connect(self._open)
@@ -192,24 +194,24 @@ class HomeHero(QWidget):
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         r = QRectF(self.rect())
         w, h = int(r.width()), int(r.height())
-        p.fillRect(r, c(theme.BG))
+        p.fillRect(r, c(theme.NIGHT.BG))
         area = QRect(int(w * 0.30), 0, w - int(w * 0.30), h)
         # l'immagine di prima resta sotto mentre la nuova compare
         if self._previous is not None and self._fade < 1.0:
             self._paint_image(p, area, self._previous, 1.0)
         self._paint_image(p, area, movie, self._fade)
         left = QLinearGradient(area.left(), 0, area.left() + area.width() * 0.62, 0)
-        left.setColorAt(0.0, c(theme.BG, 255))
-        left.setColorAt(0.45, c(theme.BG, 205))
-        left.setColorAt(1.0, c(theme.BG, 0))
+        left.setColorAt(0.0, c(theme.NIGHT.BG, 255))
+        left.setColorAt(0.45, c(theme.NIGHT.BG, 205))
+        left.setColorAt(1.0, c(theme.NIGHT.BG, 0))
         p.fillRect(area, left)
         bottom = QLinearGradient(0, h * 0.55, 0, h)
-        bottom.setColorAt(0.0, c(theme.BG, 0))
-        bottom.setColorAt(1.0, c(theme.BG, 255))
+        bottom.setColorAt(0.0, c(theme.NIGHT.BG, 0))
+        bottom.setColorAt(1.0, c(theme.NIGHT.BG, 255))
         p.fillRect(r, bottom)
         top = QLinearGradient(0, 0, 0, 40)
-        top.setColorAt(0.0, c(theme.BG, 200))
-        top.setColorAt(1.0, c(theme.BG, 0))
+        top.setColorAt(0.0, c(theme.NIGHT.BG, 200))
+        top.setColorAt(1.0, c(theme.NIGHT.BG, 0))
         p.fillRect(QRectF(0, 0, w, 40), top)
         # l'alone del colore del film (anche lui in dissolvenza)
         if self._previous is not None and self._fade < 1.0:
@@ -293,7 +295,7 @@ class HomeHero(QWidget):
             p.fillPath(path, c(theme.GOLD, 230) if gold else QColor(0, 0, 0, 150))
             p.setPen(c(theme.GOLD if gold else "#ffffff", 220 if gold else 90))
             p.drawPath(path)
-            p.setPen(c("#17120a") if gold else c(theme.TEXT))
+            p.setPen(c("#17120a") if gold else c(theme.NIGHT.TEXT))
             p.drawText(rect, Qt.AlignmentFlag.AlignCenter, tag)
             x += tw + 8
         return th + 12
