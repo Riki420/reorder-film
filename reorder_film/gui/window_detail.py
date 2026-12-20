@@ -12,7 +12,7 @@ from . import theme
 from .detail_widgets import FlowBox, link_chip
 from .animated import check_pixmap, draw_check, pulse
 from .icons import set_icon, spaced
-from .helpers import BACKDROP_SIZE, breakable, human_size, rounded, series_html, similar_link
+from .helpers import BACKDROP_SIZE, breakable, human_size, rounded, series_html
 from .model import MOVIE_ROLE, SIZE
 from .saga_page import SagaDialog, saga_entries
 from .title_art import LOGO_SIZE
@@ -61,17 +61,12 @@ class DetailMixin:
         tv = movie is not None and movie.kind == "episode"
         owned_by_id = self._owned_cards(tv)
         owned = [owned_by_id[s["id"]] for s in similar if s.get("id") in owned_by_id][:8]
-        others = [s for s in similar if s.get("id") not in owned_by_id][:6]
-        self.d_similar_title.setText("SERIE SIMILI" if tv else "FILM SIMILI")
-        self.d_similar_title.setVisible(bool(owned or others))
+        # solo quelli che hai: niente elenco «da scoprire» su TMDb
+        self.d_similar_title.setText(("SERIE SIMILI" if tv else "FILM SIMILI") + "  ·  NELLA TUA COLLEZIONE")
+        self.d_similar_title.setVisible(bool(owned))
         self.d_similar.setVisible(bool(owned))
         self.d_similar.set_movies(owned, self._poster_for_strip, self._go_to_movie)
-        if owned:
-            self.d_similar_title.setText(self.d_similar_title.text() + "  ·  NELLA TUA COLLEZIONE")
-        self.d_similar_more.setVisible(bool(others))
-        if others:
-            links = "<br>".join(similar_link(s, "tv" if tv else "movie") for s in others)
-            self.d_similar_more.setText(f"<span style='color:{theme.MUTED}'>Da scoprire (su TMDb)</span><br>{links}")
+        self.d_similar_more.setVisible(False)
 
     def _show_saga(self, movie: MovieFile | None) -> None:
         """I film della stessa saga che hai, in ordine di uscita (almeno due)."""

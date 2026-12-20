@@ -386,7 +386,7 @@ def test_scheda_laterale(window):
     assert len(saga) == 2 and sum("è questo" in t for t in saga) == 1
     # simili: quello che hai come locandina, l'altro come link a TMDb
     assert len(window.d_similar.findChildren(QtWidgets.QToolButton)) == 1
-    assert "Altro" in window.d_similar_more.text()
+    assert window.d_similar_more.isHidden()                      # niente «Da scoprire su TMDb»
     # un clic sul regista filtra la collezione
     tags["Christopher Nolan"].click()
     assert window.director_combo.currentData() == "Christopher Nolan"

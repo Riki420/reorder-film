@@ -146,14 +146,18 @@ class Catalog:
         return True
 
     def close(self) -> None:
-        if self._conn is not None:
-            self._conn.close()
-            self._conn = None
+        # aspetta la scrittura in corso (l'aggiornamento gira in un thread a parte)
+        with self._lock:
+            if self._conn is not None:
+                self._conn.close()
+                self._conn = None
 
     def _run(self, fn):
         if not self.open():
             return None
         with self._lock:
+            if self._conn is None:  # chiuso nel frattempo
+                return None
             try:
                 result = fn(self._conn)
                 self._conn.commit()

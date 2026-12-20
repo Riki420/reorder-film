@@ -7,6 +7,12 @@ Le versioni seguono lo schema `MAGGIORE.MINORE.CORREZIONE`:
 
 Ogni versione ha il suo exe nella pagina **Releases** del repository GitHub.
 
+## 4.27.1 — 20 dicembre 2026
+
+### Ritocchi e correzioni
+- Nella scheda dei film non c'è più l'elenco «Da scoprire (su TMDb)»: restano solo i film simili che hai nella collezione (e se non ce n'è nessuno la sezione non compare).
+- Il catalogo di tutti i dischi non si può più chiudere mentre si sta aggiornando in sottofondo (poteva far chiudere l'app, per esempio cambiando la sua cartella durante un aggiornamento).
+
 ## 4.27.0 — 20 dicembre 2026
 
 ### 🎬 Il Cineportale come la modalità TV
