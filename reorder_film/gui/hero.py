@@ -21,7 +21,7 @@ from .widgets import paint_cover
 SLIDES = 6            # titoli in vetrina
 INTERVAL_MS = 6000    # ogni quanto cambia
 FADE_MS = 700         # durata della dissolvenza
-HEIGHT = 340
+HEIGHT = 390  # la vetrina in cima alla Home (era 340: un po' più di respiro)
 
 
 def _added(m: MovieFile) -> float:

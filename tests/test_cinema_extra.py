@@ -1912,3 +1912,13 @@ def test_la_guida_pdf_c_e_e_si_trova(qt_app):
     doc = QPdfDocument()
     doc.load(str(path))
     assert doc.pageCount() >= 6                                                  # copertina, passi, app
+
+
+def test_il_numero_10_non_esce_dal_suo_spazio():
+    from reorder_film.gui import theme
+    from reorder_film.gui.widgets import rank_path
+    font = theme.display_font(150)
+    one = rank_path("9", font, 96, 300, 92).boundingRect()
+    ten = rank_path("10", font, 96, 300, 92).boundingRect()
+    assert ten.left() >= 96 - 92 - 1 and abs(ten.right() - 96) < 3        # stretto nello spazio, a destra
+    assert abs(ten.height() - one.height()) < 3                             # alto come gli altri

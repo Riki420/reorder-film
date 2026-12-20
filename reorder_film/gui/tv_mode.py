@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from typing import Callable
 
 from PySide6.QtCore import QEvent, QObject, QPointF, QRect, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import (QColor, QFont, QFontMetrics, QLinearGradient, QPainter, QPainterPath, QPen,
+from PySide6.QtGui import (QColor, QFont, QLinearGradient, QPainter, QPainterPath, QPen,
                            QPixmap, QRadialGradient)
 from PySide6.QtWidgets import QWidget
 
@@ -24,7 +24,7 @@ from .helpers import BACKDROP_SIZE, film_key
 from .theme import c
 from .tonight import describe
 from .title_art import LOGO_SIZE, paint_title
-from .widgets import paint_cover
+from .widgets import paint_cover, rank_path
 
 
 @dataclass
@@ -1155,12 +1155,10 @@ class TvView(QWidget):
                     focused: bool) -> None:
         """Il grande numero della classifica: contorno oro, la locandina gli si appoggia sopra."""
         font = theme.display_font(int(card_h * 0.82))
-        text = str(rank)
-        width = QFontMetrics(font).horizontalAdvance(text)
-        # il numero si allinea a destra nello spazio e si infila un po' sotto la locandina
-        base_x = x + rank_w + int(card_w * 0.12) - width
-        path = QPainterPath()
-        path.addText(QPointF(base_x, y + card_h - card_h * 0.04), font, text)
+        # il numero si allinea a destra nello spazio e si infila un po' sotto la locandina;
+        # «10» si stringe invece di finire sopra la locandina di prima
+        path = rank_path(str(rank), font, x + rank_w + int(card_w * 0.12), y + card_h - card_h * 0.04,
+                         rank_w + card_w * 0.12 - card_w * 0.06)
         p.save()
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setPen(QPen(c(theme.GOLD, 235 if focused else 170), max(2.0, card_h / 110)))

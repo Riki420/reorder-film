@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from PySide6.QtCore import QPointF, QRect, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import (
-    QColor, QFont, QFontMetricsF, QIcon, QLinearGradient, QPainter, QPainterPath, QPen,
-    QPixmap, QPolygonF, QRadialGradient,
+    QColor, QFont, QIcon, QLinearGradient, QPainter, QPainterPath, QPen,
+    QPixmap, QPolygonF, QRadialGradient, QTransform,
 )
 from PySide6.QtWidgets import (
     QFrame, QHBoxLayout, QLabel, QStyle, QStyledItemDelegate, QStyleOptionViewItem, QVBoxLayout, QWidget,
@@ -570,6 +570,19 @@ class PosterDelegate(QStyledItemDelegate):
             p.drawText(QRectF(r.x(), r.y() + 30, r.width(), 20), Qt.AlignmentFlag.AlignCenter, "Ricerca in corso…")
 
 
+def rank_path(text: str, font: QFont, right: float, baseline: float, room: float) -> QPainterPath:
+    """Il numero della classifica allineato a destra in `room` pixel: se non ci sta («10»),
+    si stringe in larghezza (stessa altezza) invece di finire sopra la locandina accanto."""
+    path = QPainterPath()
+    path.addText(QPointF(0, 0), font, text)
+    width = path.boundingRect().right()
+    sx = min(1.0, room / width) if width > 0 else 1.0
+    t = QTransform()
+    t.translate(right - width * sx, baseline)
+    t.scale(sx, 1.0)
+    return t.map(path)
+
+
 class RankDelegate(PosterDelegate):
     """Riga «I più votati»: accanto a ogni locandina un grande numero di classifica."""
 
@@ -591,11 +604,9 @@ class RankDelegate(PosterDelegate):
         rank = index.row() + 1
         r = QRectF(option.rect)
         font = theme.display_font(150)
-        path = QPainterPath()
         text = str(rank)
-        fm_w = QFontMetricsF(font).horizontalAdvance(text)
-        base_x = r.x() + self.RANK_W + 26 - fm_w
-        path.addText(QPointF(base_x, r.y() + 8 + self.POSTER_H - 6), font, text)
+        right = r.x() + self.RANK_W + 26                  # il numero finisce un po' sotto la locandina
+        path = rank_path(text, font, right, r.y() + 8 + self.POSTER_H - 6, self.RANK_W + 22)
         p.save()
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setPen(QPen(c(theme.GOLD, 210), 2.4))

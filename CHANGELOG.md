@@ -7,6 +7,12 @@ Le versioni seguono lo schema `MAGGIORE.MINORE.CORREZIONE`:
 
 Ogni versione ha il suo exe nella pagina **Releases** del repository GitHub.
 
+## 4.25.1 — 20 dicembre 2026
+
+### Ritocchi
+- Nella riga **I più votati** il numero **10** non finisce più sopra la locandina del 9: i numeri a due cifre si stringono in larghezza e restano alti come gli altri (anche in modalità TV).
+- La **vetrina** in cima alla Home è un po' più alta (390 pixel invece di 340).
+
 ## 4.25.0 — 20 dicembre 2026
 
 ### 🔑 La chiave TMDb, facile
