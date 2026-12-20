@@ -6,7 +6,8 @@ a = Analysis(
     pathex=[],
     binaries=[],
     datas=[('LICENZE.txt', '.'),                            # licenze di terze parti, in Informazioni
-           ('assets/fonts/BebasNeue-Regular.ttf', 'assets/fonts')],  # titoli da cinema (SIL OFL)
+           ('assets/fonts/BebasNeue-Regular.ttf', 'assets/fonts'),  # titoli da cinema (SIL OFL)
+           ('docs/Guida chiave TMDb.pdf', 'docs')],                # come ottenere la chiave, con le immagini
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},

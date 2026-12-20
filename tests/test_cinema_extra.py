@@ -1871,3 +1871,44 @@ def test_ultimi_nomi_difficili():
     assert loose_fallbacks("Vendetta del Mostro della Palude") == []    # niente tagli a caso
     assert "Pagemaster" in title_fallbacks("Page Master")
     assert "Grano Rosso Sangue genesis" in title_fallbacks("Grano Rosso Sangue-genesis", 2011)
+
+
+# ------------------------------------------------ 4.25: chiave TMDb facile
+def test_riconosce_la_chiave_copiata():
+    from reorder_film.tmdb import find_api_key
+    key = "0123456789abcdef0123456789abcdef"
+    assert find_api_key(key) == key
+    assert find_api_key(f"  Chiave API   {key.upper()}  ") == key                 # anche con spazi e maiuscole
+    token = "eyJhbGciOiJIUzI1NiJ9." + "a" * 120 + ".sig_" + "b" * 30
+    assert find_api_key(f"Token di accesso in lettura\n{token}") == token        # il token lungo vince
+    assert find_api_key("Reorder Film") is None and find_api_key("") is None
+    assert find_api_key("x" * 6000) is None                                     # niente testi enormi
+
+
+def test_la_guidata_prende_la_chiave_dagli_appunti(qt_app, monkeypatch):
+    from PySide6.QtGui import QGuiApplication
+    from reorder_film.config import Settings
+    from reorder_film.gui import welcome
+    monkeypatch.setattr(Settings, "save", lambda self: None)
+    w = welcome.WelcomeWizard(Settings(api_key="", last_folder=""))
+    checked = []
+    monkeypatch.setattr(w, "_verify_key", lambda: checked.append(w.key_edit.text()))
+    w.show()
+    w.go(1)
+    w._copy(welcome.FORM_TEXTS[0][1], w.copy_buttons[0])                         # «Copia» del modulo
+    qt_app.processEvents()
+    assert w.copy_buttons[0].text() == "✓ Copiato" and checked == []            # non è una chiave
+    QGuiApplication.clipboard().setText("la mia chiave: 0123456789abcdef0123456789abcdef")
+    w._clipboard_changed()
+    assert w.key_edit.text() == "0123456789abcdef0123456789abcdef" and checked   # trovata e verificata
+    w.close()
+
+
+def test_la_guida_pdf_c_e_e_si_trova(qt_app):
+    from PySide6.QtPdf import QPdfDocument
+    from reorder_film.gui.welcome import GUIDE_NAME, guide_path
+    path = guide_path()
+    assert path is not None and path.name == GUIDE_NAME
+    doc = QPdfDocument()
+    doc.load(str(path))
+    assert doc.pageCount() >= 6                                                  # copertina, passi, app

@@ -255,6 +255,8 @@ QFrame#playerTop {{ background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #
     border-bottom: 1px solid #1c1c26; }}
 QFrame#playerBar {{ background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #08080c, stop:1 #121219);
     border-top: 1px solid #1c1c26; }}
+QFrame#wizardStep {{ background: {SURFACE_2}; border: 1px solid {BTN_BORDER}; border-radius: 12px; }}
+QLabel#wizardNumber {{ background: {GOLD}; color: #17120a; border-radius: 15px; font-weight: 700; font-size: 15px; }}
 QLabel#playerEnds {{ color: {GOLD}; font-size: 12px; padding-left: 6px; }}
 QPushButton#playerPlay {{ background: #f3efe6; border: none; border-radius: 22px; padding: 10px; margin-right: 4px; }}
 QPushButton#playerPlay:hover {{ background: #ffffff; }}

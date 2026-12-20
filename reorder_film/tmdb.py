@@ -126,6 +126,22 @@ SPORT_KEYWORDS = {
 }
 
 
+_KEY_RE = re.compile(r"\b[0-9a-f]{32}\b")
+_TOKEN_RE = re.compile(r"\beyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{20,}\.[A-Za-z0-9_\-]{10,}")
+
+
+def find_api_key(text: str | None) -> str | None:
+    """Una chiave TMDb in un testo copiato: la «Chiave API» (32 cifre esadecimali) o il
+    «Token di accesso in lettura» (lungo, comincia con eyJ). None se non c'è."""
+    if not text or len(text) > 5000:
+        return None
+    token = _TOKEN_RE.search(text)
+    if token:
+        return token.group(0)
+    key = _KEY_RE.search(text.strip().lower())
+    return key.group(0) if key else None
+
+
 def best_logo(logos: list[dict]) -> str:
     """Il logo del titolo da mostrare: italiano, poi inglese, poi senza lingua; fra quelli
     della stessa lingua il più votato. Solo PNG (gli SVG Qt li disegnerebbe male)."""

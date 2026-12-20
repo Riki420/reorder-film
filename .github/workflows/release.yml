@@ -58,6 +58,7 @@ jobs:
                   lines.append(line)
           body = "".join(lines).strip() or "Nuova versione."
           body += "\n\n---\nScarica **ReorderFilm.exe** qui sotto e avvialo: non serve installare niente."
+          body += "\nPer la chiave gratuita di TMDb c'è la **Guida chiave TMDb.pdf**, con le immagini di ogni passaggio."
           open("release_notes.md", "w", encoding="utf-8").write(body)
 
       - name: Pubblica nelle Releases
@@ -68,3 +69,4 @@ jobs:
           files: |
             dist/ReorderFilm.exe
             LICENZE.txt
+            docs/Guida chiave TMDb.pdf

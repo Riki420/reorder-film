@@ -4,13 +4,15 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import sys
+
 from PySide6.QtCore import Qt, QUrl
-from PySide6.QtGui import QDesktopServices, QPainter
-from PySide6.QtWidgets import (QDialog, QFileDialog, QHBoxLayout, QLabel, QLineEdit, QPushButton, QStackedWidget,
-                               QVBoxLayout, QWidget)
+from PySide6.QtGui import QDesktopServices, QGuiApplication, QPainter
+from PySide6.QtWidgets import (QDialog, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
+                               QPushButton, QStackedWidget, QVBoxLayout, QWidget)
 
 from ..config import Settings
-from ..tmdb import TMDbClient
+from ..tmdb import TMDbClient, find_api_key
 from . import theme
 from .icons import set_icon
 from .theme import c
@@ -18,6 +20,34 @@ from .widgets import logo_pixmap
 from .workers import CallWorker, start_thread
 
 TMDB_API_PAGE = "https://www.themoviedb.org/settings/api"
+TMDB_SIGNUP_PAGE = "https://www.themoviedb.org/signup"
+GUIDE_NAME = "Guida chiave TMDb.pdf"
+
+# I testi da mettere nel modulo di richiesta della chiave (i nomi dei campi come su TMDb)
+FORM_TEXTS = (
+    ("Nome Applicazione", "Reorder Film"),
+    ("URL Applicazione", "http://localhost"),
+    ("Sommario Applicazione", "Personal desktop app to organize my own movie collection: it shows titles, "
+                            "posters and plots from TMDB for the video files on my hard disk. "
+                            "Non-commercial, personal use only."),
+)
+
+
+def guide_path() -> Path | None:
+    """La guida illustrata: accanto all'exe, dentro l'exe o nella cartella del progetto."""
+    places = [Path(sys.executable).parent / GUIDE_NAME]
+    if getattr(sys, "_MEIPASS", None):
+        places.append(Path(sys._MEIPASS) / "docs" / GUIDE_NAME)
+    places.append(Path(__file__).resolve().parents[2] / "docs" / GUIDE_NAME)
+    return next((p for p in places if p.is_file()), None)
+
+
+def open_guide() -> bool:
+    path = guide_path()
+    if path is None:
+        QDesktopServices.openUrl(QUrl(TMDB_API_PAGE))
+        return False
+    return QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
 STEPS = ("Benvenuto", "Chiave TMDb", "Cartella", "Pronti")
 
 
@@ -57,7 +87,7 @@ class WelcomeWizard(QDialog):
         self.folder: Path | None = None
         self._worker = None
         self.setWindowTitle("Benvenuto in Reorder Film")
-        self.setMinimumSize(640, 520)
+        self.setMinimumSize(660, 700)
 
         lay = QVBoxLayout(self)
         lay.setContentsMargins(34, 26, 34, 26)
@@ -121,33 +151,112 @@ class WelcomeWizard(QDialog):
         v.addStretch(1)
         return page
 
+    def _step(self, number: int, title: str, text: str, button: QPushButton | None = None) -> QFrame:
+        box = QFrame(objectName="wizardStep")
+        h = QHBoxLayout(box)
+        h.setContentsMargins(14, 10, 14, 10)
+        h.setSpacing(14)
+        num = QLabel(str(number), objectName="wizardNumber")
+        num.setFixedSize(30, 30)
+        num.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        h.addWidget(num, 0, Qt.AlignmentFlag.AlignTop)
+        col = QVBoxLayout()
+        col.setSpacing(2)
+        head = QLabel(f"<b>{title}</b>")
+        head.setTextFormat(Qt.TextFormat.RichText)
+        col.addWidget(head)
+        body = QLabel(text, objectName="muted")
+        body.setWordWrap(True)
+        body.setTextFormat(Qt.TextFormat.RichText)
+        col.addWidget(body)
+        h.addLayout(col, 1)
+        if button is not None:
+            h.addWidget(button, 0, Qt.AlignmentFlag.AlignVCenter)
+        return box
+
     def _page_key(self) -> QWidget:
         page = QWidget()
         v = QVBoxLayout(page)
-        v.setSpacing(14)
+        v.setSpacing(10)
         v.addWidget(self._title("La chiave di TMDb",
-                                "Serve per riconoscere i titoli. È gratuita e si richiede una volta sola."))
-        steps = QLabel(
-            "<ol style='margin-left:-20px; line-height:160%'>"
-            "<li>Crea un account gratuito su <b>themoviedb.org</b></li>"
-            "<li>Vai su <i>Impostazioni → API</i> e richiedi una chiave (uso personale)</li>"
-            "<li>Copia la <b>Chiave API</b> o il <b>Token di accesso in lettura</b> e incollalo qui sotto</li></ol>")
-        steps.setTextFormat(Qt.TextFormat.RichText)
-        steps.setWordWrap(True)
-        v.addWidget(steps)
-        open_btn = QPushButton("Apri la pagina delle chiavi TMDb", objectName="ghostButton")
-        set_icon(open_btn, "external", theme.TEXT)
-        open_btn.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(TMDB_API_PAGE)))
-        v.addWidget(open_btn, 0, Qt.AlignmentFlag.AlignLeft)
+                                "Serve per riconoscere i titoli. È gratuita, ci vogliono circa 5 minuti e si "
+                                "fa una volta sola."))
+        guide = QPushButton("Guida illustrata (PDF)", objectName="ghostButton")
+        set_icon(guide, "info", theme.TEXT)
+        guide.setToolTip("Ogni passaggio con le immagini: dove cliccare e cosa scrivere")
+        guide.clicked.connect(open_guide)
+        v.addWidget(guide, 0, Qt.AlignmentFlag.AlignLeft)
+
+        signup = QPushButton("Apri TMDb")
+        set_icon(signup, "external", theme.TEXT)
+        signup.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(TMDB_SIGNUP_PAGE)))
+        v.addWidget(self._step(1, "Crea l'account gratuito",
+                               "Il modo più semplice: <i>Continue with Google</i>, oppure <i>Email me a sign-in "
+                               "link</i> (ti arriva un'email con un link, niente password).", signup))
+        request = QPushButton("Pagina API")
+        set_icon(request, "external", theme.TEXT)
+        request.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(TMDB_API_PAGE)))
+        v.addWidget(self._step(2, "Richiedi la chiave",
+                               "<i>Impostazioni → API → + Creare</i>; rispondi <i>Yes</i> (uso personale) e "
+                               "conferma. Nel modulo copia questi testi; i tuoi dati li scrivi tu, poi "
+                               "<i>Subscribe</i>:", request))
+        texts = QGridLayout()
+        texts.setContentsMargins(58, 0, 0, 0)
+        texts.setHorizontalSpacing(10)
+        texts.setVerticalSpacing(4)
+        self.copy_buttons: list[QPushButton] = []
+        for row, (label, value) in enumerate(FORM_TEXTS):
+            name = QLabel(label, objectName="muted")
+            shown = QLabel(value if len(value) < 46 else value[:44] + "…")
+            shown.setToolTip(value)
+            copy = QPushButton("Copia", objectName="ghostButton")
+            copy.setCursor(Qt.CursorShape.PointingHandCursor)
+            copy.clicked.connect(lambda _c=False, val=value, b=copy: self._copy(val, b))
+            self.copy_buttons.append(copy)
+            texts.addWidget(name, row, 0)
+            texts.addWidget(shown, row, 1)
+            texts.addWidget(copy, row, 2)
+        texts.setColumnStretch(1, 1)
+        v.addLayout(texts)
+        v.addWidget(self._step(3, "Copia la chiave",
+                               "Nella pagina API copia la <b>Chiave API</b> (o l'<b>API Read Access Token</b>, "
+                               "va bene anche quello): l'app se ne accorge da sola e la inserisce qui sotto."))
         self.key_edit = QLineEdit(self.settings.api_key)
-        self.key_edit.setPlaceholderText("Incolla qui la chiave…")
+        self.key_edit.setPlaceholderText("La chiave comparirà qui (oppure incollala con Ctrl+V)")
         self.key_edit.returnPressed.connect(self._next)
         v.addWidget(self.key_edit)
         self.key_status = QLabel("")
         self.key_status.setWordWrap(True)
         v.addWidget(self.key_status)
         v.addStretch(1)
+        # la chiave copiata dalla pagina di TMDb: la si prende dagli appunti
+        clipboard = QGuiApplication.clipboard()
+        if clipboard is not None:
+            clipboard.dataChanged.connect(self._clipboard_changed)
         return page
+
+    def _copy(self, value: str, button: QPushButton) -> None:
+        clipboard = QGuiApplication.clipboard()
+        if clipboard is not None:
+            self._own_copy = value
+            clipboard.setText(value)
+        for b in self.copy_buttons:
+            b.setText("Copia")
+        button.setText("✓ Copiato")
+
+    def _clipboard_changed(self) -> None:
+        """Appena l'utente copia la chiave da TMDb, la si mette nella casella e la si verifica."""
+        if self.pages.currentIndex() != 1 or not self.isVisible():
+            return
+        clipboard = QGuiApplication.clipboard()
+        text = clipboard.text() if clipboard is not None else ""
+        if text == getattr(self, "_own_copy", None):
+            return  # è uno dei testi del modulo copiati con «Copia»
+        key = find_api_key(text)
+        if key and key != self.key_edit.text().strip():
+            self.key_edit.setText(key)
+            self._key_status("✓ Chiave trovata negli appunti: la verifico…", theme.GOLD)
+            self._verify_key()
 
     def _page_folder(self) -> QWidget:
         page = QWidget()
@@ -204,6 +313,13 @@ class WelcomeWizard(QDialog):
         self.next_btn.setEnabled(True)
         if index == 2:
             self._check_folder()
+        if index == 1 and not self.key_edit.text().strip():
+            # copiata prima di arrivare qui? la si prende subito
+            clipboard = QGuiApplication.clipboard()
+            key = find_api_key(clipboard.text() if clipboard is not None else "")
+            if key:
+                self.key_edit.setText(key)
+                self._key_status("Ho trovato una chiave negli appunti: premi «Verifica e continua».", theme.GOLD)
         if index == 3:
             self.ready_label.setText(f"Cartella: <b>{self.folder}</b><br>Chiave TMDb: "
                                      f"<span style='color:{theme.GREEN}'>✓ verificata</span>")

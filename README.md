@@ -15,7 +15,7 @@ L'ultima versione di `ReorderFilm.exe` si scarica dalla pagina **Releases** del 
 > - alcuni antivirus (per esempio **Avast**) lo chiudono in una sandbox o lo mettono in quarantena. In quel caso gli spostamenti falliscono con «accesso negato» oppure l'exe sparisce. Aggiungi la cartella dell'exe alle eccezioni dell'antivirus. Se invece è la «Protezione ransomware» o l'«Accesso alle cartelle controllato» a bloccare Desktop e Documenti, consenti `ReorderFilm.exe` oppure tieni i film su un disco esterno.
 
 ## Come si usa
-1. Avvia `ReorderFilm.exe`: la prima volta una **configurazione guidata** in quattro passaggi (benvenuto, chiave TMDb, cartella dei film, «Analizza ora») ti porta fino alla prima analisi.
+1. Avvia `ReorderFilm.exe`: la prima volta una **configurazione guidata** in quattro passaggi (benvenuto, chiave TMDb, cartella dei film, «Analizza ora») ti porta fino alla prima analisi. Per la chiave gratuita di TMDb ci sono i pulsanti che aprono le pagine giuste, i testi del modulo pronti da copiare e la **Guida chiave TMDb.pdf** con le schermate di ogni passaggio; appena copi la chiave dalla pagina di TMDb, l'app la trova da sola.
 2. Sotto l'intestazione, a destra, scrivi la cartella dei film (per esempio `E:\`) o clicca l'icona della cartella per sceglierla, poi premi **Analizza**.
 3. Sfoglia il risultato e correggi quello che non ti convince (vedi *Correggere a mano*). Togli la spunta ai film da non toccare.
 4. Controlla il riepilogo in basso («26 film da sistemare · 25 rinomine · 26 spostamenti») e premi **Ciak, si gira!**

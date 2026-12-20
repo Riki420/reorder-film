@@ -7,6 +7,13 @@ Le versioni seguono lo schema `MAGGIORE.MINORE.CORREZIONE`:
 
 Ogni versione ha il suo exe nella pagina **Releases** del repository GitHub.
 
+## 4.25.0 — 20 dicembre 2026
+
+### 🔑 La chiave TMDb, facile
+- **Configurazione guidata nuova**: tre passaggi numerati con i pulsanti che aprono le pagine giuste di TMDb; i testi da mettere nel modulo di TMDb (Nome, URL e Sommario dell'applicazione) già pronti, ognuno con il suo pulsante **Copia**.
+- **La chiave si trova da sola**: quando copi la chiave dalla pagina di TMDb (la Chiave API o l'API Read Access Token), l'app se ne accorge, la inserisce e la verifica.
+- **Guida illustrata in PDF** («Guida chiave TMDb.pdf»): ogni passaggio con la schermata vera di TMDb e i punti dove cliccare cerchiati e numerati. Si apre dal pulsante *Guida illustrata (PDF)* nella configurazione guidata e nelle Impostazioni, e sta anche accanto all'exe, da mandare a chi ne ha bisogno.
+
 ## 4.24.0 — 19 dicembre 2026
 
 ### 🔎 Gli ultimi «da verificare»

@@ -18,6 +18,7 @@ from ..tmdb import MovieMatch, TMDbClient
 from . import theme
 from .icons import set_icon
 from .widgets import logo_pixmap
+from .welcome import open_guide
 from .workers import CallWorker, PosterLoader, start_thread
 
 TMDB_API_PAGE = "https://www.themoviedb.org/settings/api"
@@ -66,7 +67,15 @@ class SettingsDialog(QDialog):
         open_btn = QPushButton("Apri la pagina delle chiavi TMDb  ↗")
         open_btn.setObjectName("ghostButton")
         open_btn.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(TMDB_API_PAGE)))
-        lay.addWidget(open_btn, 0, Qt.AlignmentFlag.AlignLeft)
+        guide_btn = QPushButton("Guida illustrata (PDF)")
+        guide_btn.setObjectName("ghostButton")
+        guide_btn.setToolTip("Ogni passaggio con le immagini: dove cliccare e cosa scrivere")
+        guide_btn.clicked.connect(open_guide)
+        links = QHBoxLayout()
+        links.addWidget(open_btn)
+        links.addWidget(guide_btn)
+        links.addStretch(1)
+        lay.addLayout(links)
 
         label = QLabel("CHIAVE API TMDB")
         label.setObjectName("sectionTitle")
