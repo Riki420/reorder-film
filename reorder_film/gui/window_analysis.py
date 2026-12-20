@@ -8,7 +8,7 @@ import threading
 import time
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QFileDialog, QInputDialog, QMessageBox
 
 from .. import APP_NAME, organizer, updater
@@ -18,6 +18,7 @@ from ..library import Library
 from ..organizer import MovieFile
 from ..parser import parse_filename
 from ..tmdb import TMDbClient
+from .apply_preview import ApplyPreview
 from .attribution import AboutDialog
 from .dialogs import SettingsDialog
 from .helpers import antivirus_name
@@ -360,26 +361,16 @@ class AnalysisMixin:
         if not changes and not subs:
             QMessageBox.information(self, APP_NAME, "Niente da fare: i film selezionati sono già in ordine.")
             return
-        renames = sum(1 for m in changes if m.target.name != m.path.name)
-        moves = sum(1 for m in changes if m.target.parent != m.path.parent)
-        folders = len({m.target.parent for m in changes if m.target.parent != m.path.parent})
-        text = (
-            f"Stai per sistemare <b>{len(changes)}</b> film:<br><br>"
-            f"• {renames} file verranno rinominati<br>"
-            f"• {moves} file verranno spostati in {folders} cartelle<br><br>"
-            + (f"• {len(subs)} sottotitoli trovati da soli andranno accanto al loro film<br><br>" if subs else "")
-            + "I sottotitoli con lo stesso nome seguiranno il loro film.<br>"
-            "Potrai sempre annullare con <i>Annulla ultima operazione</i>."
-        )
-        box = QMessageBox(self)
-        box.setWindowTitle("Ciak, si gira!")
-        box.setTextFormat(Qt.TextFormat.RichText)
-        box.setText(text)
-        go = box.addButton("Procedi", QMessageBox.ButtonRole.AcceptRole)
-        box.addButton("Annulla", QMessageBox.ButtonRole.RejectRole)
-        box.exec()
-        if box.clickedButton() is not go:
+        # prima di girare: file per file cosa succede (e si può togliere qualcosa)
+        preview = ApplyPreview(changes, subs, self.root, self)
+        if not preview.exec():
             return
+        excluded = preview.excluded_movies()
+        if excluded:
+            self.model.set_selected(excluded, False)
+            self._replan()
+            if not self._changes() and not organizer.pending_subtitles(self.model.movies):
+                return
         self.worker = ApplyWorker(self.model.movies, self.root)
         self.worker.progress.connect(self._on_progress)
         self.worker.finished_with.connect(self._on_applied)

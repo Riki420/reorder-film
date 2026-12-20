@@ -7,6 +7,14 @@ Le versioni seguono lo schema `MAGGIORE.MINORE.CORREZIONE`:
 
 Ogni versione ha il suo exe nella pagina **Releases** del repository GitHub.
 
+## 4.29.0 — 20 dicembre 2026
+
+### 🎬 «Prima del ciak»: l'anteprima di cosa succede
+- Premendo **«Ciak, si gira!»** si apre una finestra con **file per file** cosa sta per succedere: come si chiama ora e dove era, come si chiamerà e dove andrà.
+- In alto il riepilogo: quanti file, quanti rinominati, quanti spostati e in quante cartelle (e quante nuove), quanti finiscono in «Da verificare» (in oro), quanti sottotitoli vanno accanto al loro film.
+- Filtri **Tutti / Rinominati / Spostati / Da verificare / Sottotitoli** e una casella per **cercare** un titolo.
+- **Togli la spunta** a quello che non ti convince: resta com'è (la riga diventa grigia) e il pulsante dice quanti file si sistemeranno davvero.
+
 ## 4.28.0 — 20 dicembre 2026
 
 ### 📤 Copia su chiavetta, altro disco o cartella

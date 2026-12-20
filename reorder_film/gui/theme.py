@@ -255,6 +255,14 @@ QFrame#playerTop {{ background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #
     border-bottom: 1px solid #1c1c26; }}
 QFrame#playerBar {{ background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #08080c, stop:1 #121219);
     border-top: 1px solid #1c1c26; }}
+QTreeWidget#previewTree {{ background: {SURFACE}; alternate-background-color: {SURFACE_2}; color: {TEXT};
+    border: 1px solid {BTN_BORDER}; border-radius: 10px; outline: none; }}
+QTreeWidget#previewTree::item {{ padding: 6px 4px; border: none; }}
+QTreeWidget#previewTree::indicator {{ width: 16px; height: 16px; border-radius: 4px;
+    border: 1px solid #6b6778; background: {SURFACE_2}; }}
+QTreeWidget#previewTree::indicator:hover {{ border-color: {GOLD}; }}
+QTreeWidget#previewTree::indicator:checked {{ background: {GOLD}; border-color: {GOLD}; image: url(__CHECK__); }}
+QTreeWidget#previewTree::item:selected {{ background: rgba(233, 180, 76, 40); color: {TEXT}; }}
 QFrame#wizardStep {{ background: {SURFACE_2}; border: 1px solid {BTN_BORDER}; border-radius: 12px; }}
 QLabel#wizardNumber {{ background: {GOLD}; color: #17120a; border-radius: 15px; font-weight: 700; font-size: 15px; }}
 QLabel#playerEnds {{ color: {GOLD}; font-size: 12px; padding-left: 6px; }}

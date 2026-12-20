@@ -2058,3 +2058,43 @@ def test_copia_scrive_l_archivio_sulla_destinazione(tmp_path, qt_app):
     rows = sqlite3.connect(dest / ".reorderfilm" / "collezione.db").execute("SELECT path, tmdb_id FROM film").fetchall()
     assert rows == [("Film/Heat (1995).mkv", 949)]                       # la chiavetta sa già che film è
     dlg.close()
+
+
+# ------------------------------------------------ 4.29: anteprima del «Ciak, si gira!»
+def test_anteprima_prima_del_ciak(tmp_path, qt_app):
+    from PySide6.QtCore import Qt
+    from reorder_film.gui.apply_preview import ApplyPreview, describe_change
+    from reorder_film.organizer import pending_changes, plan, scan_folder
+    make_files(tmp_path, ["heat.1995.1080p.mkv", "Matrix (1999).mkv", "zzz sconosciuto.avi"])
+    movies = scan_folder(tmp_path)
+    by = {m.path.name: m for m in movies}
+    by["heat.1995.1080p.mkv"].match = match(949, "Heat - La sfida", 1995, ["Crime"])
+    by["Matrix (1999).mkv"].match = match(603, "Matrix", 1999, ["Fantascienza"])
+    by["zzz sconosciuto.avi"].status = "Non trovato"
+    plan(movies, tmp_path, rename=True, organize=True, unmatched_folder=True)
+    changes = pending_changes(movies)
+    kinds = {m.path.name: describe_change(m) for m in changes}
+    assert kinds["heat.1995.1080p.mkv"] >= {"rename", "move"}
+    assert "review" in kinds["zzz sconosciuto.avi"]                     # va in «Da verificare»
+    dlg = ApplyPreview(changes, [], tmp_path)
+    assert "(3)" in dlg.go.text()
+    dlg._set_filter("review")
+    visible = [i.text(1) for i, _m, _k in dlg.rows if not i.isHidden()]
+    assert len(visible) == 1
+    dlg._set_filter("all")
+    dlg.search.setText("heat")
+    assert [i.text(1) for i, _m, _k in dlg.rows if not i.isHidden()][0].startswith("Heat")
+    row = next(i for i, m, _k in dlg.rows if m is by["Matrix (1999).mkv"])
+    row.setCheckState(0, Qt.CheckState.Unchecked)                       # «questo no»
+    assert dlg.excluded_movies() == [by["Matrix (1999).mkv"]] and "(2)" in dlg.go.text()
+    dlg.close()
+
+
+def test_annullare_l_anteprima_non_tocca_niente(window, monkeypatch):
+    from reorder_film.gui import window_analysis
+    monkeypatch.setattr(window_analysis.ApplyPreview, "exec", lambda self: 0)
+    started = []
+    monkeypatch.setattr(window_analysis, "start_thread", started.append)
+    window._replan()
+    window.apply()
+    assert started == [] and window.worker is None
