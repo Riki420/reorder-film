@@ -7,6 +7,13 @@ Le versioni seguono lo schema `MAGGIORE.MINORE.CORREZIONE`:
 
 Ogni versione ha il suo exe nella pagina **Releases** del repository GitHub.
 
+## 4.35.0 — 20 dicembre 2026
+
+### 🎨 Ritocchi grafici (dalla revisione delle schermate)
+- **Vetrina più compatta**: etichetta, titolo, dati e trama si appoggiano sopra «Guarda» e «Scheda» invece di partire dall'alto; niente più vuoto in mezzo, l'immagine del film resta più libera.
+- **Anno e voto subito sotto il titolo** nelle schede delle locandine (prima restavano in fondo, staccati).
+- **Riorganizza**: le intestazioni delle colonne sono allineate a sinistra come il testo sotto.
+
 ## 4.34.0 — 20 dicembre 2026
 
 ### ⚙️ Impostazioni ridisegnate

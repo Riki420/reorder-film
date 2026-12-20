@@ -7,7 +7,7 @@ import random
 from typing import Callable
 
 from PySide6.QtCore import QEasingCurve, QPointF, QRect, QRectF, Qt, QTimer, QVariantAnimation, Signal
-from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPainterPath, QPixmap, QRadialGradient
+from PySide6.QtGui import QColor, QFont, QImage, QLinearGradient, QPainter, QPainterPath, QPixmap, QRadialGradient
 from PySide6.QtWidgets import QPushButton, QWidget
 
 from ..organizer import MovieFile, split_part
@@ -73,6 +73,7 @@ class HomeHero(QWidget):
         self.index = 0
         self._previous: MovieFile | None = None
         self._fade = 1.0
+        self._block_h: dict = {}   # altezza del blocco di testo, misurata una volta per film e misura
         self._dots: list[tuple[QRect, int]] = []
         # dalla finestra: punto raggiunto e visti (per «Riprendi da…» e la barretta)
         self.progress: Callable[[MovieFile], float | None] = lambda _m: None
@@ -182,6 +183,34 @@ class HomeHero(QWidget):
     def _text_x(self) -> int:
         return 40
 
+    def _paint_text(self, p: QPainter, movie: MovieFile, x: int, y: int, tw: int, h: int) -> int:
+        """Etichetta, titolo (o logo), dati, qualità, punto raggiunto e trama da `y` in giù;
+        restituisce dove finisce."""
+        start = y
+        p.setPen(c(theme.GOLD))
+        p.setFont(theme.display_font(16, bold=False))
+        label = "NUOVO NELLA COLLEZIONE" if self.index < max(1, len(self.movies) // 2) else "IN EVIDENZA"
+        p.drawText(QRect(x, y, tw, 20), Qt.AlignmentFlag.AlignLeft, label)
+        y += 26
+        used = paint_title(p, QRect(x, y, int(tw * 0.85), 92), movie.display_title(), self._logo(movie), 42, 26)
+        y += used + 10
+        p.setFont(theme.display_font(17, bold=False))
+        _shadow_text(p, QRect(x, y, tw, 24), Qt.AlignmentFlag.AlignLeft, describe(movie), "#bdb8cc")
+        y += 30
+        y += self._paint_tags(p, movie, x, y)
+        y += self._paint_progress(p, movie, x, y, tw)
+        body = QFont("Segoe UI")
+        body.setPixelSize(14)
+        p.setFont(body)
+        overview = movie.match.overview if movie.match else ""
+        room = max(1, (h - 96 - 26 - (y - start)) // (p.fontMetrics().lineSpacing() or 1))
+        if overview:
+            text = _clip(overview, p.fontMetrics(), tw, max(1, min(room, 4)))
+            height = p.fontMetrics().boundingRect(QRect(0, 0, tw, 10000), Qt.TextFlag.TextWordWrap, text).height()
+            _shadow_text(p, QRect(x, y, tw, height + 4), Qt.TextFlag.TextWordWrap, text, QColor("#e6e2ee"))
+            y += height
+        return y
+
     # -------------------------------------------------------------- disegno
     def paintEvent(self, _event) -> None:  # noqa: N802
         """Come la modalità TV: l'immagine di scena sfuma nello sfondo, un alone del colore
@@ -220,28 +249,15 @@ class HomeHero(QWidget):
 
         p.setOpacity(0.35 + 0.65 * self._fade)
         x, tw = self._text_x(), int(w * 0.44)
-        y = 30
-        p.setPen(c(theme.GOLD))
-        p.setFont(theme.display_font(16, bold=False))
-        label = "NUOVO NELLA COLLEZIONE" if self.index < max(1, len(self.movies) // 2) else "IN EVIDENZA"
-        p.drawText(QRect(x, y, tw, 20), Qt.AlignmentFlag.AlignLeft, label)
-        y += 26
-        used = paint_title(p, QRect(x, y, int(tw * 0.85), 92), movie.display_title(), self._logo(movie), 42, 26)
-        y += used + 10
-        p.setFont(theme.display_font(17, bold=False))
-        _shadow_text(p, QRect(x, y, tw, 24), Qt.AlignmentFlag.AlignLeft, describe(movie), "#bdb8cc")
-        y += 30
-        y += self._paint_tags(p, movie, x, y)
-        y += self._paint_progress(p, movie, x, y, tw)
-        body = QFont("Segoe UI")
-        body.setPixelSize(14)
-        p.setFont(body)
-        overview = movie.match.overview if movie.match else ""
-        bottom_text = h - 82
-        lines = max(1, (bottom_text - y) // (p.fontMetrics().lineSpacing() or 1))
-        if overview and lines:
-            _shadow_text(p, QRect(x, y, tw, bottom_text - y), Qt.TextFlag.TextWordWrap,
-                         _clip(overview, p.fontMetrics(), tw, min(lines, 4)), QColor("#e6e2ee"))
+        # il blocco di testo si appoggia sopra i pulsanti (niente vuoto in mezzo): prima si misura
+        key = (id(movie), w, h, self._logo(movie) is not None)   # il logo arriva dopo: cambia altezza
+        if key not in self._block_h:
+            scratch = QImage(w, h, QImage.Format.Format_ARGB32_Premultiplied)
+            mp = QPainter(scratch)
+            self._block_h[key] = self._paint_text(mp, movie, x, 0, tw, h)
+            mp.end()
+        top = max(26, h - 96 - self._block_h[key])
+        self._paint_text(p, movie, x, top, tw, h)
         p.setOpacity(1.0)
 
         # pallini: quale titolo della vetrina si sta guardando

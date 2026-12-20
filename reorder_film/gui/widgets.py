@@ -534,7 +534,9 @@ class PosterDelegate(QStyledItemDelegate):
         meta = str(year) if year else "Anno sconosciuto"
         if movie.match and movie.match.vote:
             meta += f"   ★ {movie.match.vote:.1f}"
-        p.drawText(QRectF(rect.x() + 2, rect.bottom() - 16, rect.width(), 16),
+        # subito sotto il titolo (una o due righe), non in fondo alla cella: anno e voto restano attaccati al film
+        meta_y = min(title_rect.y() + len(lines) * line_h + 1, rect.bottom() - 16)
+        p.drawText(QRectF(rect.x() + 2, meta_y, rect.width(), 16),
                    Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, meta)
         p.restore()
 
