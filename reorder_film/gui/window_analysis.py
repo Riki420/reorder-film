@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import shutil
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -10,6 +12,8 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QFileDialog, QInputDialog, QMessageBox
 
 from .. import APP_NAME, organizer, updater
+from .. import catalog as catalog_mod
+from ..catalog import Catalog
 from ..library import Library
 from ..organizer import MovieFile
 from ..parser import parse_filename
@@ -38,8 +42,79 @@ class AnalysisMixin:
         if dlg.exec():
             self.client = TMDbClient(self.settings.api_key)
             self.loader.client = self.client
+            self._move_catalog()
+            self.client.catalog_posters = self.catalog.posters
             return True
         return False
+
+    # ------------------------------------------------- catalogo di tutti i dischi
+    def _move_catalog(self) -> None:
+        """Cartella del catalogo cambiata nelle Impostazioni: ci si copia quello che c'è."""
+        wanted = Path(self.settings.extra["catalogo_dir"]) if self.settings.extra.get("catalogo_dir") else None
+        new = Catalog(wanted)
+        if new.folder == self.catalog.folder:
+            return
+        old = self.catalog
+        old.close()
+        try:
+            if (old.folder / catalog_mod.DB_NAME).exists() and not (new.folder / catalog_mod.DB_NAME).exists():
+                shutil.copytree(old.folder, new.folder, dirs_exist_ok=True)
+        except OSError as exc:
+            QMessageBox.warning(self, APP_NAME, f"Non riesco a copiare il catalogo nella nuova cartella:\n{exc}")
+        self.catalog = new
+
+    def _merge_catalog(self) -> None:
+        """Fine analisi: il disco aperto va nel catalogo, e accanto ai suoi film compaiono
+        quelli degli altri dischi (anche scollegati), con liste e punto raggiunto."""
+        lib = self.library
+        cid = lib.collection_id if lib is not None and lib.available else None
+        own = [m for m in self.model.movies if not m.elsewhere]
+        if cid and self.root is not None:
+            lists = {name: list(items) for name, items in self.lists.items()}
+            progress = dict(getattr(self, "watch_progress", {}) or {})
+            threading.Thread(target=self.catalog.update_disk, name="catalogo",
+                             args=(cid, self.root, list(own), lib.posters),
+                             kwargs={"lists": lists, "progress": progress}, daemon=True).start()
+        others = self.catalog.load_others(exclude=cid)
+        if not others:
+            return
+        self.model.set_movies(own + others, self.root)
+        organizer.mark_series(self.model.movies)
+        self._add_catalog_user_data(cid)
+
+    def _add_catalog_user_data(self, exclude) -> None:
+        lists, progress = self.catalog.user_data(exclude=exclude)
+        for name, items in lists.items():
+            merged = self.lists.setdefault(name, [])
+            merged.extend(i for i in items if i not in merged)
+        watch = getattr(self, "watch_progress", None)
+        if watch is None:
+            self.watch_progress = watch = {}
+        for key, entry in progress.items():
+            watch.setdefault(key, entry)
+        self._lists_changed(rebuild=False)
+
+    def show_catalog_only(self) -> None:
+        """Nessun disco aperto (o scollegato): la collezione dal catalogo, per guardarla e cercarla."""
+        if self.model.movies or self.busy:
+            return
+        others = self.catalog.load_others(exclude=None)
+        if not others:
+            return
+        root = Path(self.settings.last_folder) if self.settings.last_folder else Path.home()
+        self.model.set_movies(others, root)
+        organizer.mark_series(self.model.movies)
+        self.lists = {}
+        self.watch_progress = {}
+        self._load_lists()
+        self._add_catalog_user_data(None)
+        self._update_source_box()
+        self._set_view(self._view_mode(), save=False)
+        self._update_stats()
+        disks = {m.elsewhere for m in others}
+        self.progress_label.setText(f"Catalogo: {len(others)} file da {len(disks)} "
+                                    f"{'disco' if len(disks) == 1 else 'dischi'} (nessun disco aperto). "
+                                    "Collega un disco e premi Analizza per aggiornarlo.")
 
     def open_welcome(self) -> bool:
         """Primo avvio: benvenuto, chiave TMDb, cartella e prima analisi."""
@@ -249,6 +324,7 @@ class AnalysisMixin:
         self._apply_series_prefs()
         self._load_lists()
         self._load_progress()
+        self._merge_catalog()
         self._update_stats()
         self._refresh_genres()
         self._replan()

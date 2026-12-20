@@ -23,3 +23,6 @@ config.json
 
 # Generato dal flusso di Release
 release_notes.md
+
+# catalogo di tutti i dischi (dati personali e di TMDb: mai su GitHub)
+Catalogo/

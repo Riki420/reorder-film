@@ -532,6 +532,9 @@ class DetailMixin:
                 self._fact("Sottotitoli", ", ".join(subs))
         if movie.size:
             self._fact("Dimensione", human_size(movie.size))
+        if movie.elsewhere:
+            on = movie.path.exists()
+            self._fact("Disco", f"{movie.elsewhere}  ·  " + ("collegato" if on else "non collegato"))
         self.d_facts.setVisible(self.d_facts_grid.count() > 0)
         note = ""
         if movie.manual_genre:

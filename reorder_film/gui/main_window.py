@@ -8,6 +8,7 @@ from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QMainWindow, QMessageBox
 
 from .. import APP_NAME, updater
+from ..catalog import Catalog
 from ..config import Settings
 from ..library import DB_NAME, Library, LIBRARY_DIR
 from ..tmdb import TMDbClient
@@ -46,6 +47,10 @@ class MainWindow(UiMixin, ViewsMixin, AnalysisMixin, ActionsMixin, ListsMixin, T
         self.worker = None
         self.root: Path | None = None
         self.library: Library | None = None
+        self.catalog = Catalog(Path(self.settings.extra["catalogo_dir"]) if self.settings.extra.get("catalogo_dir")
+                               else None)
+        if self.client is not None:
+            self.client.catalog_posters = self.catalog.posters
         self.busy = False
         self.lists: dict[str, list[str]] = {}  # liste personali (♥ Preferiti, …)
         self.watch_progress: dict[str, tuple] = {}  # lettore integrato: dove sei arrivato
@@ -93,6 +98,9 @@ class MainWindow(UiMixin, ViewsMixin, AnalysisMixin, ActionsMixin, ListsMixin, T
             if has_library:
                 self.opening_collection = True
                 QTimer.singleShot(250, self.analyze)
+        if not self.opening_collection and self.settings.api_key:
+            # nessun disco da aprire: si mostra il catalogo di tutti i dischi (anche senza internet)
+            QTimer.singleShot(400, self.show_catalog_only)
 
 
     def closeEvent(self, event) -> None:  # noqa: N802

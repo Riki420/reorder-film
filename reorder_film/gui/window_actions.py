@@ -266,6 +266,12 @@ class ActionsMixin:
             # mentre si spostano i file, un film aperto resterebbe bloccato
             QMessageBox.information(self, APP_NAME, "Attendi la fine dell'operazione, poi potrai guardare il film.")
             return
+        if movie.elsewhere and not movie.path.exists():
+            QMessageBox.information(
+                self, APP_NAME,
+                f"«{movie.display_title()}» è sul disco «{movie.elsewhere}».\n\nCollegalo al PC e premi Guarda di nuovo "
+                "(se Windows gli ha dato un'altra lettera, apri la sua cartella con «Analizza»).")
+            return
         if not movie.path.exists():
             QMessageBox.warning(
                 self, APP_NAME,

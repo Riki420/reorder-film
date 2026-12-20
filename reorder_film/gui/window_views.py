@@ -315,6 +315,8 @@ class ViewsMixin:
         (self.organize_btn if organize else self.cinema_btn).setChecked(True)
         # nel Cineportale le locandine sono pulite: spunta, qualità e generi solo in Riorganizza
         PosterDelegate.organize = organize
+        self.proxy.hide_elsewhere = organize
+        self.proxy.invalidateFilter()
         self.grid.viewport().update()
         for view in self.home._carousels:
             view.viewport().update()
@@ -362,7 +364,7 @@ class ViewsMixin:
         self._update_filter_chips()
         # una scheda per film e una per serie (non per episodio)
         organizer.mark_series(self.model.movies)
-        movies = [m for m in self.model.movies if m.kind == "film" or m.series_rep]
+        movies = [m for m in self.model.movies if (m.kind == "film" or m.series_rep) and not m.elsewhere]
         if self.proxy.content == "film":
             movies = [m for m in movies if m.kind == "film"]
         elif self.proxy.content == "tv":

@@ -254,6 +254,7 @@ Da quella versione in poi chi ha l'app si aggiorna da solo, senza che tu gli pas
 |---|---|
 | `Film\.reorderfilm\` | archivio della collezione e locandine (viaggia con l'hard disk) |
 | `%APPDATA%\ReorderFilm\config.json` | impostazioni e chiave TMDb |
+| `%APPDATA%\ReorderFilm\catalogo\` (o la cartella scelta nelle Impostazioni) | il catalogo di tutti i dischi: i film di ogni disco analizzato, con dati TMDb e locandine, per vederli anche a disco scollegato |
 | `%APPDATA%\ReorderFilm\cache\` | cache di questo PC (riconoscimenti, saghe, locandine) |
 | `%APPDATA%\ReorderFilm\undo\` | registri per «Annulla ultima operazione» |
 | `%APPDATA%\ReorderFilm\backup\` | copie di sicurezza dell'archivio (ultime 10 per collezione) |

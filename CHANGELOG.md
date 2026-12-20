@@ -7,6 +7,16 @@ Le versioni seguono lo schema `MAGGIORE.MINORE.CORREZIONE`:
 
 Ogni versione ha il suo exe nella pagina **Releases** del repository GitHub.
 
+## 4.26.0 — 20 dicembre 2026
+
+### 💽 Catalogo di tutti i dischi
+- Ogni disco analizzato entra in un **catalogo unico**: accanto ai film del disco aperto compaiono quelli degli altri dischi, anche **scollegati** e **senza internet**, con locandina, scheda, trama e ricerca come sempre.
+- Sulle locandine un'etichetta con il **nome del disco** («4T FILM»); se il disco è scollegato la locandina è un po' velata e «Guarda» dice quale disco collegare. Se il disco è collegato, il film parte normalmente.
+- In **Riorganizza** si vede solo il disco aperto: i film degli altri dischi non si spostano né si rinominano da qui.
+- Visti, punto raggiunto e liste degli altri dischi compaiono anche a disco scollegato (restano salvati sul disco di ogni film).
+- Senza nessun disco collegato, all'avvio si apre direttamente il catalogo.
+- Il catalogo sta in `%APPDATA%\ReorderFilm\catalogo`; nelle **Impostazioni → Catalogo di tutti i dischi** si può scegliere un'altra cartella (quello che c'è viene copiato). I dati di TMDb si rinnovano ogni 6 mesi, come chiedono le loro regole; titoli, posizione dei file e i tuoi dati restano per sempre.
+
 ## 4.25.1 — 20 dicembre 2026
 
 ### Ritocchi

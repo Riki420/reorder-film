@@ -200,6 +200,7 @@ class TMDbClient:
         self._cache: dict[str, dict | None] = self._load_cache()
         # Cartella locandine dell'archivio sull'hard disk (vedi library.py), se c'è
         self.library_posters: Path | None = None
+        self.catalog_posters: Path | None = None   # le locandine del catalogo di tutti i dischi
         # Saghe: {tmdb_id: {"t": data, "id": id_saga | None, "name": nome | None}}
         self._coll_path = cache_dir() / "saghe.json"
         self._collections: dict[str, dict] = self._load_collections()
@@ -686,6 +687,15 @@ class TMDbClient:
         folders = [cache_dir() / "posters"]
         if self.library_posters is not None and size != "w92":
             folders.insert(0, self.library_posters)
+        if self.catalog_posters is not None and size != "w92":
+            # il catalogo di tutti i dischi: si legge e basta (non si copia sul disco aperto)
+            try:
+                st = (self.catalog_posters / name).stat()
+                if st.st_size > 0 and time.time() - st.st_mtime < CACHE_MAX_AGE \
+                        and not any((f / name).exists() for f in folders):
+                    return self.catalog_posters / name
+            except OSError:
+                pass
         for folder in folders:
             try:
                 st = (folder / name).stat()

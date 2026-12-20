@@ -70,6 +70,10 @@ class MovieFile:
     # Un corto di una raccolta riconosciuta dal nome (Looney Tunes): niente TMDb, resta dov'è
     local: bool = False
     short_date: tuple | None = None   # (anno, mese, giorno) di uscita
+    # Dal catalogo: il film sta su un altro disco (il suo nome); None = disco aperto
+    elsewhere: str | None = None
+    known_size: int = 0               # dimensione ricordata, per quando il file non è raggiungibile
+    disk_online: bool = False         # quel disco è collegato adesso (il film si può guardare)
     # calcolati dal piano
     target: Path | None = None
 
@@ -82,7 +86,7 @@ class MovieFile:
         try:
             return self.path.stat().st_size
         except OSError:
-            return 0
+            return self.known_size
 
     def display_title(self) -> str:
         if self.match:
@@ -125,7 +129,8 @@ class MovieFile:
 
     @property
     def needs_review(self) -> bool:
-        return not self.identified and not self.manual_genre and self.status in ("Non trovato", "Errore")
+        return (not self.identified and not self.manual_genre and self.status in ("Non trovato", "Errore")
+                and not self.elsewhere)  # i film degli altri dischi si sistemano dal loro disco
 
 
 # ------------------------------------------------------------------ Scansione
@@ -534,8 +539,8 @@ def plan(
         movie.target = None
         if not movie.selected or (movie.status == OFFLINE_STATUS and not movie.is_manual):
             continue
-        if movie.local:
-            continue  # i corti riconosciuti dal nome (Looney Tunes) restano dove sono, con il loro nome
+        if movie.local or movie.elsewhere:
+            continue  # i corti (Looney Tunes) e i film degli altri dischi restano dove sono
         if movie.kind == "episode" or is_tv_episode(movie.path, root):
             planned = _plan_episode(movie, root, rename, organize)
             if planned is None:

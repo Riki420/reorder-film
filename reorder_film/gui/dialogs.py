@@ -2,18 +2,21 @@
 
 from __future__ import annotations
 
-from ..parser import season_name
+from pathlib import Path
+
 
 from PySide6.QtCore import QSize, Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices, QIcon, QImage, QPixmap
 from PySide6.QtWidgets import (
-    QButtonGroup, QCheckBox, QComboBox, QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget,
+    QButtonGroup, QCheckBox, QComboBox, QDialog, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
+    QListWidget,
     QListWidgetItem, QPushButton, QSpinBox, QStackedWidget, QVBoxLayout, QWidget,
 )
 
+from .. import catalog as catalog_mod
 from ..config import Settings
 from ..organizer import MovieFile, episode_order, is_generic_title, new_base_name, season_listing
-from ..parser import safe_filename
+from ..parser import safe_filename, season_name
 from ..tmdb import MovieMatch, TMDbClient
 from . import theme
 from .icons import set_icon
@@ -118,6 +121,35 @@ class SettingsDialog(QDialog):
         text_row.addStretch(1)
         lay.addLayout(text_row)
 
+        if not first_run:
+            label = QLabel("CATALOGO DI TUTTI I DISCHI")
+            label.setObjectName("sectionTitle")
+            lay.addWidget(label)
+            note = QLabel("Ogni disco analizzato entra nel catalogo: i suoi film si vedono e si cercano anche con il "
+                          "disco scollegato e senza internet. I dati di TMDb si rinnovano ogni 6 mesi.")
+            note.setObjectName("muted")
+            note.setWordWrap(True)
+            lay.addWidget(note)
+            cat_row = QHBoxLayout()
+            self._catalog_dir = settings.extra.get("catalogo_dir") or ""
+            self.catalog_label = QLabel(self._catalog_dir or str(catalog_mod.default_folder()))
+            self.catalog_label.setWordWrap(True)
+            cat_row.addWidget(self.catalog_label, 1)
+            change = QPushButton("Cambia cartella…")
+            change.setObjectName("ghostButton")
+            change.clicked.connect(self._choose_catalog)
+            cat_row.addWidget(change)
+            lay.addLayout(cat_row)
+            disks = catalog_mod.Catalog(Path(self._catalog_dir) if self._catalog_dir else None)
+            known = disks.disks() if (disks.folder / catalog_mod.DB_NAME).exists() else []
+            disks.close()
+            if known:
+                summary = QLabel("Dischi nel catalogo:  " + "   ·   ".join(
+                    f"{d['label']} ({d['films']} file)" for d in known))
+                summary.setObjectName("muted")
+                summary.setWordWrap(True)
+                lay.addWidget(summary)
+
         if on_backups is not None:
             label = QLabel("COPIE DI SICUREZZA DELL'ARCHIVIO")
             label.setObjectName("sectionTitle")
@@ -203,8 +235,20 @@ class SettingsDialog(QDialog):
         self.settings.include_subfolders = self.subfolders.isChecked()
         self.settings.extra["lettore_esterno"] = self.external_player.isChecked()
         self.settings.extra["scala_testo"] = self.text_size.currentData()
+        if hasattr(self, "_catalog_dir"):
+            if self._catalog_dir:
+                self.settings.extra["catalogo_dir"] = self._catalog_dir
+            else:
+                self.settings.extra.pop("catalogo_dir", None)
         self.settings.save()
         self.accept()
+
+    def _choose_catalog(self) -> None:
+        folder = QFileDialog.getExistingDirectory(self, "Cartella del catalogo di tutti i dischi",
+                                                  self._catalog_dir or str(catalog_mod.default_folder()))
+        if folder:
+            self._catalog_dir = folder.replace("/", "\\")
+            self.catalog_label.setText(self._catalog_dir)
 
     def _fail(self, message: str) -> None:
         self.save_btn.setEnabled(True)

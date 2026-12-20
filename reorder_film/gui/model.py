@@ -248,6 +248,7 @@ SORTS = {
 class MovieFilter(QSortFilterProxyModel):
     def __init__(self, parent=None):
         super().__init__(parent)
+        self.hide_elsewhere = False  # Riorganizza: niente film degli altri dischi
         self.text = ""
         self.genre = ""
         self.director = ""
@@ -291,6 +292,8 @@ class MovieFilter(QSortFilterProxyModel):
 
     def filterAcceptsRow(self, row, parent) -> bool:  # noqa: N802
         movie: MovieFile = self.sourceModel().movies[row]
+        if self.hide_elsewhere and movie.elsewhere:
+            return False  # in Riorganizza solo il disco aperto
         if self.cards and movie.kind == "episode" and movie.series_group and not movie.series_rep:
             return False
         if self.content == "film" and movie.kind != "film":

@@ -435,6 +435,25 @@ class PosterDelegate(QStyledItemDelegate):
                 QPointF(dot.x() + 6, dot.y() + 11.5), QPointF(dot.x() + 9.5, dot.y() + 15), QPointF(dot.x() + 16, dot.y() + 7.5),
             ]))
 
+        # su un altro disco (dal catalogo): un velo e il nome del disco in basso
+        if getattr(movie, "elsewhere", None):
+            if not movie.disk_online:
+                p.fillRect(poster_rect, c("#0b0b10", 95))  # disco scollegato: un velo
+            disk_font = QFont("Segoe UI")
+            disk_font.setPixelSize(11)
+            disk_font.setBold(True)
+            p.setFont(disk_font)
+            text = movie.elsewhere.upper()
+            tw = min(p.fontMetrics().horizontalAdvance(text) + 30, poster_rect.width() - 16)
+            tag = QRectF(poster_rect.x() + 8, poster_rect.bottom() - 30, tw, 22)
+            p.setPen(QPen(c("#ffffff", 50), 1))
+            p.setBrush(c("#0b0b10", 215))
+            p.drawRoundedRect(tag, 11, 11)
+            p.drawPixmap(QRectF(tag.x() + 7, tag.y() + 4, 14, 14).toRect(), icon_pixmap("folder", theme.MUTED, 14))
+            p.setPen(c(theme.MUTED))
+            p.drawText(tag.adjusted(24, 0, -6, 0), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
+                       p.fontMetrics().elidedText(text, Qt.TextElideMode.ElideRight, int(tag.width() - 30)))
+
         # film diviso in più file: etichetta CD1 / CD2 (in alto a sinistra)
         part = split_part(movie)
         if part:

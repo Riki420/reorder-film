@@ -1922,3 +1922,64 @@ def test_il_numero_10_non_esce_dal_suo_spazio():
     ten = rank_path("10", font, 96, 300, 92).boundingRect()
     assert ten.left() >= 96 - 92 - 1 and abs(ten.right() - 96) < 3        # stretto nello spazio, a destra
     assert abs(ten.height() - one.height()) < 3                             # alto come gli altri
+
+
+# ------------------------------------------------ 4.26: catalogo di tutti i dischi
+def test_catalogo_di_due_dischi(tmp_path):
+    import time
+    from reorder_film.catalog import Catalog
+    from reorder_film.organizer import plan, scan_folder
+    disk_a, disk_b = tmp_path / "A", tmp_path / "B"
+    make_files(disk_a / "Film", ["Matrix (1999).mkv", "Up (2009).mkv"])
+    make_files(disk_b / "Film", ["Alien (1979).mkv"])
+    a = scan_folder(disk_a)
+    a[0].match = match(603, "Matrix", 1999, ["Fantascienza"])
+    a[0].match.fetched = time.time()
+    cat = Catalog(tmp_path / "catalogo")
+    n = cat.update_disk("disco-a", disk_a, a, lists={"Preferiti": ["tmdb:603"]},
+                        progress={"tmdb:603": (60_000, 8_000_000, time.time(), False)}, label="FILM 1")
+    assert n == 2 and cat.disks()[0]["label"] == "FILM 1"
+    others = cat.load_others(exclude="disco-b")             # si lavora sul disco B
+    titles = {m.display_title(): m for m in others}
+    assert set(titles) == {"Matrix", "Up"}
+    matrix = titles["Matrix"]
+    assert matrix.elsewhere == "FILM 1" and matrix.match.tmdb_id == 603 and not matrix.selected
+    assert matrix.known_size >= 0 and matrix.path == disk_a / "Film" / "Matrix (1999).mkv"
+    assert not titles["Up"].needs_review                    # si sistema dal suo disco, non da qui
+    plan(others, disk_b, rename=True, organize=True, unmatched_folder=True)
+    assert all(m.target is None for m in others)            # mai spostati dall'altro disco
+    lists, progress = cat.user_data(exclude="disco-b")
+    assert lists["Preferiti"] == ["tmdb:603"] and progress["tmdb:603"][0] == 60_000
+    assert cat.load_others(exclude="disco-a") == []         # il disco aperto non si ripete
+    # dopo 6 mesi i dati TMDb vanno via, il film resta (con il suo titolo letto dal nome)
+    cat._run(lambda c: c.execute("UPDATE tmdb SET fetched = 0"))
+    assert cat.purge_expired() == 1
+    again = {m.display_title() for m in cat.load_others(exclude="disco-b")}
+    assert "Matrix" in again
+    cat.close()
+
+
+def test_film_di_un_disco_scollegato_nella_finestra(window, monkeypatch, tmp_path):
+    from reorder_film.catalog import Catalog
+    from reorder_film.organizer import MovieFile
+    from reorder_film.parser import parse_filename
+    cat = Catalog(tmp_path / "catalogo")
+    far = MovieFile(tmp_path / "NONCE" / "Film" / "Heat (1995).mkv", parse_filename("Heat (1995)"))
+    far.match = match(949, "Heat - La sfida", 1995, ["Crime"])
+    cat.update_disk("disco-lontano", tmp_path / "NONCE", [far], label="FILM 2")
+    window.catalog = cat
+    before = len(window.model.movies)
+    window._merge_catalog()
+    heat = next(m for m in window.model.movies if m.elsewhere)
+    assert len(window.model.movies) == before + 1 and heat.elsewhere == "FILM 2"
+    window._set_mode("organize", save=False)
+    assert all(not window.model.movies[window.proxy.mapToSource(window.proxy.index(r, 0)).row()].elsewhere
+               for r in range(window.proxy.rowCount()))      # in Riorganizza non c'è
+    window._set_mode("cinema", save=False)
+    shown = []
+    monkeypatch.setattr("reorder_film.gui.window_actions.QMessageBox.information",
+                        lambda *a, **k: shown.append(a[2]))
+    window.play(heat)
+    assert shown and "FILM 2" in shown[0]                     # «collega il disco»
+    window._show_detail(heat)
+    cat.close()
