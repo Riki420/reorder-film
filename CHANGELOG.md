@@ -7,6 +7,13 @@ Le versioni seguono lo schema `MAGGIORE.MINORE.CORREZIONE`:
 
 Ogni versione ha il suo exe nella pagina **Releases** del repository GitHub.
 
+## 4.37.0 — 21 dicembre 2026
+
+### 🎨 Colori dal film
+- Nella Home lo sfondo della finestra e la barra in alto si tingono piano del colore del titolo in vetrina: rosso per Alien, verde per Jaws. Il colore scivola dall'uno all'altro quando la vetrina cambia titolo e si spegne nelle altre schermate.
+- Con il tema chiaro diventa un pastello leggero dello stesso tono.
+- Si spegne in Impostazioni → Aspetto → «Colori dal film».
+
 ## 4.36.0 — 20 dicembre 2026
 
 ### 📦 Setup e aggiornamenti

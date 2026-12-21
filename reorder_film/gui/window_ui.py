@@ -31,6 +31,7 @@ from PySide6.QtWidgets import (
 )
 
 from . import theme
+from .ambient import Ambient, AmbientBackground
 from .attribution import TmdbBadge
 from .home import HomeView
 from .detail_popup import DetailPopup
@@ -47,7 +48,10 @@ DARK = "#17120a"  # colore delle icone sui pulsanti oro
 class UiMixin:
     # ================================================================== UI
     def _build_ui(self) -> None:
-        central = QWidget(objectName="central")
+        # i colori dal film: fondo e barra in alto si tingono piano dell'immagine in vetrina
+        self.ambient = Ambient(self)
+        self.ambient.set_enabled(self.settings.extra.get("colori_dal_film", True))
+        central = AmbientBackground(self.ambient)
         self.setCentralWidget(central)
         outer = QVBoxLayout(central)
         outer.setContentsMargins(0, 0, 0, 0)
@@ -55,6 +59,7 @@ class UiMixin:
 
         # --- intestazione: logo a sinistra, Cineportale / Riorganizza al centro, il resto a destra
         header = FilmStripHeader()
+        header.set_ambient(self.ambient)
         hl = QGridLayout(header)
         hl.setContentsMargins(24, 12, 24, 12)
         hl.setHorizontalSpacing(12)
@@ -413,6 +418,7 @@ class UiMixin:
         hero.progress = lambda m: self.progress_fraction(m)
         hero.resume = lambda m: self._resume_for(m)
         hero.watched = lambda m: self.is_watched(m)
+        hero.tint_changed.connect(self.ambient.set_target)
         hero.play_requested.connect(lambda m: self.open_detail(m) if m.series_rep else self.play(m))
         self.home.see_all.connect(self._see_all)
         self.home.context_menu.connect(self._context_menu)

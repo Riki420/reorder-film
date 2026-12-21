@@ -45,6 +45,9 @@ class AnalysisMixin:
             self.loader.client = self.client
             self._move_catalog()
             self.client.catalog_posters = self.catalog.posters
+            self.ambient.set_enabled(self.settings.extra.get("colori_dal_film", True))
+            if self.ambient.enabled:
+                self.ambient.set_target(self.home.hero.tint() if self.home.hero.isVisible() else None)
             return True
         return False
 

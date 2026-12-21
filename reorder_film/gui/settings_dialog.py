@@ -319,6 +319,10 @@ class SettingsDialog(QDialog):
                       objectName="muted")
         note.setWordWrap(True)
         card.addWidget(note)
+        self.ambient_colors = Switch(bool(self.settings.extra.get("colori_dal_film", True)))
+        self._row(card, "Colori dal film",
+                  "Nella Home lo sfondo e la barra in alto si tingono piano del colore del titolo in vetrina.",
+                  self.ambient_colors)
         card = self._card(v, "Testo")
         box, self.size_group = self._chips(TEXT_SIZES, float(self.settings.extra.get("scala_testo", 1.0)),
                                            self._look_changed)
@@ -546,6 +550,7 @@ class SettingsDialog(QDialog):
         self.settings.extra["lettore_esterno"] = self.external_player.isChecked()
         self.settings.extra["scala_testo"] = float(self._value(self.size_group) or 1.0)
         self.settings.extra["tema"] = self._value(self.theme_group) or "scuro"
+        self.settings.extra["colori_dal_film"] = self.ambient_colors.isChecked()
         self.settings.extra["sottotitoli"] = self._subs_style()
         if self._catalog_dir:
             self.settings.extra["catalogo_dir"] = self._catalog_dir

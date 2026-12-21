@@ -2308,3 +2308,53 @@ def test_chiave_da_file_di_testo(tmp_path, qt_app, monkeypatch):
 def test_aggiornamenti_dalla_repo_dell_app():
     from reorder_film import updater
     assert updater.update_repo({}) == "Riki420/reorder-film"
+
+
+def test_colori_dal_film(qt_app):
+    from PySide6.QtGui import QColor, QPixmap
+    from PySide6.QtWidgets import QWidget
+    from reorder_film.gui.ambient import Ambient, AmbientBackground, ambient_color
+    from reorder_film.gui.hero import HomeHero
+    from reorder_film.gui.widgets import FilmStripHeader
+    amb = Ambient()
+    bg = AmbientBackground(amb)
+    header = FilmStripHeader()
+    header.set_ambient(amb)
+    amb.set_target(QColor("#b03030"), animate=False)                     # rosso, come Alien
+    assert amb.strength == 1.0 and amb.color.red() > amb.color.green()
+    bg.resize(600, 400)
+    bg.grab()
+    header.resize(600, 64)
+    header.grab()                                                       # si disegnano senza errori
+    amb.set_target(None, animate=False)                                 # fuori dalla Home: si spegne
+    assert amb.strength == 0.0
+    amb.set_enabled(False)
+    amb.set_target(QColor("#30b030"), animate=False)                    # spento nelle Impostazioni
+    assert amb.strength == 0.0
+    assert ambient_color(QColor("#20a040")).green() > ambient_color(QColor("#20a040")).red()
+
+    # la vetrina manda il colore del film solo mentre si vede
+    pm = QPixmap(160, 90)
+    pm.fill(QColor("#2a8a3a"))
+    host = QWidget()
+    hero = HomeHero(lambda _m: pm, host)
+    got = []
+    hero.tint_changed.connect(got.append)
+    m = type("M", (), {"display_title": lambda self: "Jaws", "match": None, "series_rep": None})()
+    hero.set_movies([m])
+    host.show()
+    assert got and got[-1] is not None and got[-1].green() > got[-1].red()
+    host.hide()
+    assert got[-1] is None
+    host.deleteLater()
+
+
+def test_interruttore_colori_dal_film(qt_app):
+    from reorder_film.config import Settings
+    from reorder_film.gui.settings_dialog import SettingsDialog
+    st = Settings(api_key="abcdef0123456789abcdef0123456789")
+    dlg = SettingsDialog(st)
+    assert dlg.ambient_colors.isChecked()                               # acceso di base
+    dlg.ambient_colors.click()
+    dlg._verify()
+    assert st.extra["colori_dal_film"] is False

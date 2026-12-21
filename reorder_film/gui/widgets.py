@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
 
 from ..organizer import split_part
 from . import theme
+from .ambient import paint_header_glow
 from .icons import pixmap as icon_pixmap
 from .theme import c
 
@@ -109,16 +110,24 @@ class FilmStripHeader(QWidget):
         super().__init__(parent)
         self.setFixedHeight(self.HEIGHT)
         self._logo = logo_pixmap(128)
+        self.ambient = None  # i colori dal film (ambient.Ambient), se la finestra li usa
+
+    def set_ambient(self, ambient) -> None:
+        self.ambient = ambient
+        ambient.changed.connect(self.update)
 
     def paintEvent(self, _event) -> None:  # noqa: N802
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         r = self.rect()
         p.fillRect(r, c("#0c0c11") if theme.MODE != "chiaro" else c(theme.SURFACE))
+        # la luce calda di sempre lascia il posto, piano, a quella del film in vetrina
+        strength = self.ambient.strength if self.ambient is not None else 0.0
         glow = QRadialGradient(QPointF(r.width() * 0.08, r.height() * 0.5), r.width() * 0.32)
-        glow.setColorAt(0, c(theme.RED, 34))
+        glow.setColorAt(0, c(theme.RED, int(34 * (1.0 - strength))))
         glow.setColorAt(1, c(theme.RED, 0))
         p.fillRect(r, glow)
+        paint_header_glow(p, self.ambient, r.width(), r.height())
         p.setPen(QPen(c(theme.BORDER), 1))
         p.drawLine(0, r.height() - 1, r.width(), r.height() - 1)
 

@@ -60,6 +60,7 @@ def hero_picks(movies: list[MovieFile], content: str = "", n: int = SLIDES,
 class HomeHero(QWidget):
     open_requested = Signal(object)  # MovieFile: la scheda
     play_requested = Signal(object)  # MovieFile: «Guarda» (per una serie: gli episodi)
+    tint_changed = Signal(object)    # QColor del film in vetrina, o None: per i colori dal film
 
     def __init__(self, backdrop: Callable[[MovieFile], QPixmap | None] | None = None, parent=None):
         super().__init__(parent)
@@ -98,6 +99,7 @@ class HomeHero(QWidget):
         self.anim.setEndValue(1.0)
         self.anim.setEasingCurve(QEasingCurve.Type.InOutQuad)
         self.anim.valueChanged.connect(self._on_fade)
+        self._tint_key = None  # l'ultimo colore mandato alla finestra
 
     # ------------------------------------------------------------ contenuto
     def set_source(self, backdrop: Callable[[MovieFile], QPixmap | None],
@@ -116,6 +118,7 @@ class HomeHero(QWidget):
             self.timer.start()
         for m in self.movies[:2]:
             self._backdrop(m)  # chiede subito le prime immagini
+        self._send_tint()
         self.update()
 
     @property
@@ -133,11 +136,29 @@ class HomeHero(QWidget):
         self._backdrop(self.movies[(index + 1) % len(self.movies)])  # prepara la successiva
         self.anim.stop()
         self.anim.start()
+        self._send_tint()
         if self.timer.isActive():
             self.timer.start()  # riparte da capo dopo un cambio a mano
 
     def image_loaded(self) -> None:
+        self._send_tint()
         self.update()
+
+    def tint(self) -> QColor | None:
+        """Il colore dell'immagine del titolo in vetrina (None finché l'immagine non c'è)."""
+        movie = self.current
+        image = self._backdrop(movie) if movie is not None else None
+        if image is None or image.isNull():
+            return None
+        return backdrop_tint(image)
+
+    def _send_tint(self) -> None:
+        """Dice alla finestra di che colore tingersi: solo mentre la vetrina si vede."""
+        tint = self.tint() if self.isVisible() and self.movies else None
+        key = tint.rgb() if tint is not None else None
+        if key != self._tint_key:
+            self._tint_key = key
+            self.tint_changed.emit(tint)
 
     def _on_fade(self, value) -> None:
         self._fade = float(value)
@@ -154,10 +175,12 @@ class HomeHero(QWidget):
         if len(self.movies) > 1:
             self.timer.start()
         super().showEvent(event)
+        self._send_tint()
 
     def hideEvent(self, event) -> None:  # noqa: N802
         self.timer.stop()
         super().hideEvent(event)
+        self._send_tint()
 
     def mouseReleaseEvent(self, event) -> None:  # noqa: N802
         if event.button() != Qt.MouseButton.LeftButton:
