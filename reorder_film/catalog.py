@@ -86,6 +86,7 @@ def _serialize(m: MovieFile, rel: str) -> dict:
         "episode_title": m.episode_title,
         "manual": [m.manual_title, m.manual_year, m.manual_genre, m.manual_kind, m.manual_season, m.manual_episode],
         "local": m.local,
+        "short_set": m.short_set,
         "short_date": list(m.short_date) if m.short_date else None,
         "added": m.added,
         "mtime": m.mtime,
@@ -107,6 +108,7 @@ def _deserialize(d: dict, root: Path, label: str, matches: dict[int, MovieMatch]
      movie.manual_season, movie.manual_episode) = (list(d.get("manual") or []) + [None] * 6)[:6]
     movie.local = bool(d.get("local"))
     movie.short_date = tuple(d["short_date"]) if d.get("short_date") else None
+    movie.short_set = d.get("short_set")
     if movie.local and movie.kind == "episode":   # prima della 4.38 i corti erano una «serie»
         title = (movie.episode_title or "").split("  (")[0].strip()
         movie.kind, movie.episode, movie.episode_title = "film", None, None

@@ -72,6 +72,8 @@ class MovieFile:
     # Un corto riconosciuto dal nome del file (Looney Tunes «LT_02_11_1946_…»): resta dov'è
     local: bool = False
     short_date: tuple | None = None   # (anno, mese, giorno) di uscita
+    # La raccolta di corti in cui sta il file, capita dagli altri file: vale anche se TMDb non lo trova
+    short_set: str | None = None
     # Dal catalogo: il film sta su un altro disco (il suo nome); None = disco aperto
     elsewhere: str | None = None
     known_size: int = 0               # dimensione ricordata, per quando il file non è raggiungibile
@@ -93,7 +95,7 @@ class MovieFile:
     def display_title(self) -> str:
         if self.match:
             return self.match.title
-        return self.manual_title or self.parsed.title
+        return self.manual_title or (set_title(self) if self.short_set else self.parsed.title)
 
     def display_year(self) -> int | None:
         if self.match and self.match.year:
@@ -115,7 +117,7 @@ class MovieFile:
         più, l'abbinamento è sbagliato: non è un corto."""
         if self.kind != "film":
             return False
-        if self.local:
+        if self.local or (self.short_set and self.match is None and not self.manual_title):
             return True
         too_long = self.video is not None and self.video.duration_ms > SHORT_MAX_MINUTES * 1.5 * 60_000
         return self.match is not None and self.match.is_short and not too_long
@@ -134,7 +136,8 @@ class MovieFile:
         """La raccolta di un corto: Looney Tunes, Disney, Pixar o gli altri."""
         if self.local:
             return LOONEY
-        return (self.match.studio if self.match else "") or OTHER_SHORTS
+        studio = self.match.studio if self.match else ""
+        return studio if studio and studio != OTHER_SHORTS else self.short_set or OTHER_SHORTS
 
     def genres(self) -> list[str]:
         """I due generi del film (principale + secondario), usati dai filtri.
@@ -275,27 +278,40 @@ def scan_folder(root: Path, recursive: bool = True, should_stop: Callable[[], bo
 
 
 # --------------------------------------------------------- Raccolte di corti
-_NUMBERED = re.compile(r"^(\d{1,2})[._ -]+\d{2}[._ -]+(?=[^\W\d])")
+_NUMBERED = re.compile(r"^\d{1,2}[._ -]+\d{2}[._ -]+(?=[^\W\d])")
+_BONUS = re.compile(r"[._ -]+bonus\s?\d*(?=[._ -]|$)", re.I)
+_SHORT_MAX_BYTES = 700 * 1024 ** 2     # un corto non pesa di più: oltre è un film vero
 
 
-def mostly_shorts(movies: list[MovieFile]) -> list[tuple[str, list[tuple[MovieFile, str]]]]:
-    """Le raccolte numerate («1_01 …», «1_02 …» nella stessa cartella) fatte quasi solo di corti
-    di uno studio: [(studio, [(file che stona, titolo senza numeri)])]."""
-    groups: dict[tuple, list[MovieFile]] = {}
+def in_numbered_set(movie: MovieFile) -> bool:
+    """Il nome è quello di una raccolta: «1_01_Titolo…», «2.04.Titolo…» o «Titolo.BONUS1…»."""
+    return bool(_NUMBERED.match(movie.path.stem) or _BONUS.search(movie.path.stem))
+
+
+def set_title(movie: MovieFile) -> str:
+    """Il titolo senza i numeri della raccolta: «2 02 Un maritozzo» → «Un maritozzo»."""
+    return re.sub(r"\s+bonus\s?\d*$", "", re.sub(r"^\d{1,2}\s+\d{2}\s+", "", movie.parsed.title), flags=re.I)
+
+
+def numbered_shorts(movies: list[MovieFile]) -> list[tuple[str, list[MovieFile]]]:
+    """Le raccolte numerate («1_01 …», «2_01 …» nella stessa cartella) fatte per almeno metà di
+    corti di uno studio: [(studio, file da controllare)]. Le scelte dell'utente non si toccano."""
+    groups: dict[Path, list[MovieFile]] = {}
     for m in movies:
-        found = _NUMBERED.match(m.path.stem) if m.kind == "film" and not m.elsewhere else None
-        if found:
-            groups.setdefault((m.path.parent, found.group(1)), []).append(m)
+        if m.kind == "film" and not m.elsewhere and not m.local and in_numbered_set(m):
+            groups.setdefault(m.path.parent, []).append(m)
     result = []
     for members in groups.values():
-        studios = Counter(m.match.studio for m in members if m.match and m.match.is_short)
+        numbered = [m for m in members if _NUMBERED.match(m.path.stem)]
+        studios = Counter(m.match.studio for m in numbered if m.match and m.match.is_short)
+        studios.pop(OTHER_SHORTS, None)
         studio, n = studios.most_common(1)[0] if studios else ("", 0)
-        if n < 5 or n < len(members) * 0.7 or studio == OTHER_SHORTS:
+        if n < 5 or n < len(numbered) * 0.5:
             continue
-        odd = [(m, re.sub(r"^\d{1,2}\s+\d{2}\s+", "", m.parsed.title)) for m in members
-               if not m.is_manual and not m.manual_kind and not (m.match and m.match.is_short)]
-        if odd:
-            result.append((studio, odd))
+        others = set(studios) - {studio}   # nella stessa cartella c'è anche una raccolta Disney
+        result.append((studio, [m for m in members if not m.is_manual and not m.manual_title and not m.manual_kind
+                                and m.size <= _SHORT_MAX_BYTES
+                                and not (m.match and m.match.is_short and m.match.studio in others)]))
     return result
 
 

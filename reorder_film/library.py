@@ -529,6 +529,9 @@ class Library:
                 dropped.append((rel.lower(),))  # i corti: via le voci vecchie (abbinamenti sbagliati)
                 continue
             kind = manual_kind_code(m)
+            if m.short_set and not (m.match or m.is_manual or kind):
+                dropped.append((rel.lower(),))  # corto non trovato: via l'abbinamento sbagliato di prima
+                continue
             if not (m.match or m.is_manual or kind):
                 continue
             rows.append((rel.lower(), rel, m.size, db_id(m.match) if m.match else None,

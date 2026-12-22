@@ -10,6 +10,7 @@ import shutil
 import threading
 import time
 import unicodedata
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, fields
 from difflib import SequenceMatcher
 from pathlib import Path
@@ -147,6 +148,21 @@ LOONEY = "Looney Tunes e Merrie Melodies"
 OTHER_SHORTS = "Altri corti"
 SHORT_FILTERS = (SHORT_GENRE, LOONEY, "Corti Disney", "Corti Pixar", OTHER_SHORTS)
 ANIMATION_ID = 16
+# Case di produzione dei Looney Tunes su TMDb: Warner Bros. Pictures, Warner Bros. Cartoons (due), Leon Schlesinger
+LOONEY_COMPANIES = "174|8298|305605|134798"
+# Titoli del doppiaggio che TMDb non conosce, verificati sul cartello iniziale del cartone
+LOONEY_TITLES = {
+    "mi piace cantare": 83797,               # I Love to Singa
+    "uno strano concerto": 34712,            # A Corny Concerto
+    "il cavaliere bugs": 106927,             # Knighty Knight Bugs
+    "un maritozzo scarlatto": 88766,         # The Scarlet Pumpernickel
+    "fur of the flying": 48741,              # Fur of Flying (2010)
+}
+
+
+def looney_alias(title: str) -> int | None:
+    """L'ID di un Looney Tunes con un titolo italiano che TMDb non conosce."""
+    return LOONEY_TITLES.get(_norm(title))
 
 
 def short_studio(companies: list[str], animation: bool, year: int | None) -> str:
@@ -244,6 +260,9 @@ class TMDbClient:
         self._tv_genres: dict[int, str] | None = None
         self._seasons_path = cache_dir() / "stagioni.json"
         self._seasons: dict[str, dict] = self._load_json_cache(self._seasons_path)
+        # Tutti i Looney Tunes di TMDb (vedi looney_index), scaricati solo se servono
+        self._looney_path = cache_dir() / "looney.json"
+        self._looney: list[dict] | None = None
 
     # ------------------------------------------------------------------ HTTP
     @property
@@ -641,6 +660,60 @@ class TMDbClient:
         with self._cache_lock:
             self._cache[key] = {"t": time.time(), "v": found.to_dict() if found else None, "rv": SEARCH_RULES}
         return True, found
+
+    def looney_index(self, offline: bool = False) -> list[dict]:
+        """Tutti i Looney Tunes e Merrie Melodies del cinema secondo TMDb (circa mille): cercare
+        fra questi non può dare per sbaglio la locandina di un altro film."""
+        if self._looney is not None:
+            return self._looney
+        saved = self._load_json_cache(self._looney_path).get("looney")
+        if saved and saved.get("v"):
+            self._looney = saved["v"]
+            return self._looney
+        if offline:
+            return []
+        params = {"with_companies": LOONEY_COMPANIES, "with_genres": ANIMATION_ID, "language": LANGUAGE,
+                  "primary_release_date.gte": "1930-01-01", "primary_release_date.lte": "1969-12-31",
+                  "with_runtime.lte": SHORT_MAX_MINUTES, "sort_by": "primary_release_date.asc"}
+        first = self._get("/discover/movie", page=1, **params)
+        pages = min(int(first.get("total_pages") or 1), 100)
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            rest = list(pool.map(lambda n: self._get("/discover/movie", page=n, **params), range(2, pages + 1)))
+        items = list({i["id"]: i for page in (first, *rest) for i in page.get("results", [])}.values())
+        self._looney = items
+        try:
+            self._looney_path.write_text(json.dumps({"looney": {"t": time.time(), "v": items}}, ensure_ascii=False),
+                                         encoding="utf-8")
+        except OSError:
+            pass
+        return items
+
+    def looney_short(self, title: str, offline: bool = False) -> MovieMatch | None:
+        """Il Looney Tunes con quel titolo italiano, anche scritto un po' diverso («Cerco padrone»
+        è «Cercasi padrone»). Se nessuno somiglia abbastanza: None, meglio niente che uno a caso."""
+        wanted = looney_alias(title)
+        items = {i["id"]: i for i in self.looney_index(offline)}
+        if wanted and wanted not in items:
+            return None if offline else self.details(wanted)
+        best = items.get(wanted)
+        if best is None and items:
+            ranked = sorted(((max(_similarity(title, i.get("title") or ""),
+                                  _similarity(title, i.get("original_title") or "")), i)
+                             for i in items.values()), key=lambda pair: -pair[0])
+            if ranked[0][0] >= 0.75:
+                best = ranked[0][1]
+        if best is None and items and not offline:
+            # TMDb cerca anche fra i titoli alternativi: vale solo se indica un Looney Tunes soltanto
+            query = re.sub(r"^(?:il|lo|la|i|gli|le|un|uno|una|l)[ '’]\s*", "", title, flags=re.I)
+            hits = [i for i in self._get("/search/movie", query=query, language=LANGUAGE,
+                                         include_adult="false").get("results", []) if i["id"] in items]
+            best = hits[0] if len(hits) == 1 else None
+        if best is None:
+            return None
+        match = self._to_match(best)
+        match.fetched = time.time()
+        self.fill_collection(match, offline=offline)
+        return match
 
     def studio_short(self, title: str, studio: str) -> MovieMatch | None:
         """Il corto di quello studio con quel titolo, anche se il più famoso con lo stesso

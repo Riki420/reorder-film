@@ -7,6 +7,13 @@ Le versioni seguono lo schema `MAGGIORE.MINORE.CORREZIONE`:
 
 Ogni versione ha il suo exe nella pagina **Releases** del repository GitHub.
 
+## 4.38.1 — 22 dicembre 2026
+
+### 🔧 Looney Tunes con la locandina sbagliata
+- Nelle raccolte numerate («2_05_Le_avventure_di_Robin_Hood…») alcuni cartoni prendevano la locandina di un film qualsiasi. Ora si cercano solo fra i Looney Tunes e Merrie Melodies di TMDb, anche quando il titolo italiano è un po' diverso o scritto male.
+- Riconosciuti anche alcuni titoli del doppiaggio che TMDb non ha: «Mi piace cantare», «Uno strano concerto», «Il cavaliere Bugs», «Un maritozzo scarlatto».
+- Un cartone che non si trova resta fra i Corti senza locandina, invece di averne una a caso. Un titolo scelto a mano non viene più ricontrollato.
+
 ## 4.38.0 — 22 dicembre 2026
 
 ### 🎞 La scheda Corti

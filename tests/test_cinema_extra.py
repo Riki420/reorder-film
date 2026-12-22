@@ -2415,34 +2415,99 @@ def test_corto_cercato_con_il_giorno_di_uscita(monkeypatch):
     assert c.short_match("Titolo ignoto", "", (1950, 1, 1)) == (True, None)
 
 
+def _looney_item(tmdb_id, title, original, date="1950-01-01"):
+    return {"id": tmdb_id, "title": title, "original_title": original, "release_date": date, "genre_ids": [16]}
+
+
 def test_raccolta_numerata_corregge_gli_intrusi(tmp_path, qt_app):
     from reorder_film.gui.workers import AnalyzeWorker
+    from reorder_film.library import Library
     from reorder_film.tmdb import LOONEY
-    names = ["Il Coniglio di Siviglia", "Duck Dogers", "Solo per te", "La fifa", "Eccoli", "Un coniglietto", "Pazzo di te"]
-    make_files(tmp_path, [f"1_{i:02d}_{n.replace(' ', '_')}_H264_ita.mkv" for i, n in enumerate(names, 1)] + ["Heat (1995).mkv"])
+    good = ["Il Coniglio di Siviglia", "Solo per te", "La fifa", "Eccoli", "Un coniglietto"]
+    names = [f"1_{i:02d}_{n.replace(' ', '_')}_H264_ita.mkv" for i, n in enumerate(good, 1)] + [
+        "2_01_Tuffi_spericolari_H264_ita.mkv", "2_02_Titolo_ignoto_H264_ita.mkv", "2_03_Il_cavaliere_Bugs_H264.mkv",
+        "2_04_Scelto_da_me_H264_ita.mkv", "2.05.Mi.piace.cantare.H264.mkv", "Fur.of.the.flying.BONUS2.H264.mkv",
+        "Heat (1995).mkv"]
+    make_files(tmp_path, names)
     movies = scan_folder(tmp_path)
-    by = {m.parsed.title: m for m in movies}
-    for i, (title, m) in enumerate(by.items()):
-        if "Duck" not in title:
-            m.match = _short(i + 1, title, 1950, LOONEY)
-    by["1 07 Pazzo di te"].match = match(10472, "Pazzo di te", 2000, ["Commedia"])
+    by = {m.path.name[:4]: m for m in movies}
+    for i in range(1, 6):
+        by[f"1_{i:02d}"].match = _short(i, "ok", 1950, LOONEY)
+    for key in ("2_01", "2_02", "2_04", "2.05", "Fur."):     # metà appena sono corti giusti: 5 su 10
+        by[key].match = match(900, "Film a caso", 2004, ["Dramma"])
+    by["2_03"].match = _short(77, "Il cavaliere sconfitto", 1949, LOONEY)   # corto sì, ma un altro
+    by["2_04"].manual_kind = "film"                          # scelto dall'utente: non si tocca
     by["Heat"].match = heat = match(949, "Heat", 1995, ["Crime"])
+    lib = Library(tmp_path)
+    lib.open()
+    lib.save(movies)
 
     class Client:
         asked = []
 
-        def studio_short(self, title, studio):
-            self.asked.append((title, studio))
-            return _short(235813, "Pazzo di te", 1953, LOONEY) if "Pazzo" in title else None
+        def looney_short(self, title, offline=False):
+            self.asked.append(title)
+            return {"Tuffi spericolari": _short(57814, "Tuffi spericolati", 1949, LOONEY),
+                    "Il cavaliere Bugs": _short(106927, "Riccardo", 1958, LOONEY),
+                    "Mi piace cantare": _short(83797, "Nato per cantare", 1936, LOONEY),
+                    "Fur of the flying": _short(48741, "Fur of Flying", 2010, "Altri corti", 3)}.get(title)
     w = AnalyzeWorker(Client(), tmp_path, True)
     w._fix_shorts(movies)
-    assert sorted(Client.asked) == [("Duck Dogers", LOONEY), ("Pazzo di te", LOONEY)]
-    assert by["1 07 Pazzo di te"].match.tmdb_id == 235813 and by["Heat"].match is heat
-    Client.asked.clear()
-    by["1 07 Pazzo di te"].match = match(10472, "Pazzo di te", 2000, ["Commedia"])
-    by["1 07 Pazzo di te"].manual_genre = "Commedia"        # scelto dall'utente: non si tocca
-    w._fix_shorts(movies)
-    assert [t for t, _s in Client.asked] == ["Duck Dogers"]
+    assert sorted(Client.asked) == ["Fur of the flying", "Il cavaliere Bugs", "Mi piace cantare", "Titolo ignoto",
+                                    "Tuffi spericolari"]
+    assert [by[k].match.tmdb_id for k in ("2_01", "2_03", "2.05", "Fur.")] == [57814, 106927, 83797, 48741]
+    assert by["Fur."].short_group() == LOONEY                # anche il bonus del 2010 sta con gli altri
+    lost = by["2_02"]                                        # non trovato: niente locandina a caso
+    assert lost.match is None and lost.is_short and lost.short_group() == LOONEY
+    assert lost.display_title() == "Titolo ignoto" and lost.needs_review
+    assert by["2_04"].match.title == "Film a caso" and by["Heat"].match is heat and not by["Heat"].is_short
+    lib.save(movies)
+    again = scan_folder(tmp_path)
+    lib.load_into(again)
+    assert next(m for m in again if m.path == lost.path).match is None   # quello sbagliato è sparito dall'archivio
+    lib.close()
+
+
+def test_raccolte_di_studi_diversi_non_si_mescolano(tmp_path):
+    from reorder_film.organizer import numbered_shorts
+    from reorder_film.tmdb import LOONEY
+    make_files(tmp_path, [f"1_{i:02d}_Bugs_H264.mkv" for i in range(1, 7)] + [f"2_{i:02d}_Paperino_H264.mkv" for i in range(1, 4)])
+    movies = scan_folder(tmp_path)
+    for m in movies:
+        m.match = _short(1, "x", 1950, LOONEY if m.path.name[0] == "1" else "Corti Disney")
+    [(studio, members)] = numbered_shorts(movies)
+    assert studio == LOONEY and all(m.path.name[0] == "1" for m in members) and len(members) == 6
+    for m in movies[:4]:
+        m.match = match(3, "Un film", 2000, ["Dramma"])
+    assert numbered_shorts(movies) == []                     # troppo pochi corti: non è una raccolta
+
+
+def test_looney_cercati_solo_fra_i_looney(monkeypatch):
+    c = TMDbClient("chiave-finta")
+    c._genres = {16: "Animazione"}
+    pages = {1: [_looney_item(1, "Cercasi padrone", "Often an Orphan"), _looney_item(88766, "La maschera scarlatta", "The Scarlet Pumpernickel")],
+             2: [_looney_item(3, "Uno spuntino veloce", "Daffy's Diner"), _looney_item(4, "Altro nome", "Something")]}
+    calls = []
+
+    def get(path, **p):
+        calls.append(path)
+        if path == "/discover/movie":
+            return {"total_pages": 2, "results": pages[p["page"]]}
+        if path == "/search/movie":
+            return {"results": [{"id": 999}, {"id": 4}] if p["query"] == "vecchio doppiaggio" else [{"id": 999}]}
+        return {"runtime": 7, "release_date": "1950-01-01", "genres": [{"id": 16}],
+                "production_companies": [{"name": "Warner Bros. Cartoons"}]}
+    monkeypatch.setattr(c, "_get", get)
+    assert c.looney_short("Cerco padrone", offline=True) is None and not calls
+    m = c.looney_short("Cerco padrone")
+    assert m.tmdb_id == 1 and m.is_short and m.complete
+    assert c.looney_short("Un maritozzo scarlatto").tmdb_id == 88766      # titolo del doppiaggio
+    assert c.looney_short("Un vecchio doppiaggio").tmdb_id == 4           # titolo alternativo su TMDb
+    assert c.looney_short("Uno strano caso") is None                      # somiglia poco: niente a caso
+    assert calls.count("/discover/movie") == 2
+    d = TMDbClient("chiave-finta")                                        # la volta dopo, dal disco
+    d._genres = c._genres
+    assert len(d.looney_index(offline=True)) == 4
 
 
 def test_righe_dei_corti():

@@ -13,11 +13,11 @@ from PySide6.QtGui import QImage
 
 from .. import organizer
 from ..library import Library
-from ..organizer import OFFLINE_STATUS, SHORT_STATUS, MovieFile, mostly_shorts
+from ..organizer import OFFLINE_STATUS, SHORT_STATUS, MovieFile, numbered_shorts, set_title
 from ..parser import (deleet_variants, folder_hint, loose_fallbacks, parse_filename, parse_short, title_fallbacks,
                       title_has_part)
 from ..videoinfo import VideoInfo, read_video_info
-from ..tmdb import InvalidKeyError, OfflineError, TMDbClient, title_likeness
+from ..tmdb import LOONEY, InvalidKeyError, OfflineError, TMDbClient, looney_alias, title_likeness
 
 # Riferimenti a tutti i thread avviati. Un QThread distrutto mentre gira ancora fa
 # chiudere di colpo l'intera applicazione (qFatal), quindi li teniamo vivi qui finché
@@ -230,6 +230,7 @@ class AnalyzeWorker(QThread):
                 self._run_offline(movies, known)
                 self._unify_series(movies)
                 self._fill_collections(movies, offline=True)
+                self._fix_shorts(movies, offline=True)
                 self._episode_titles(movies, offline=True)
                 self._save_library(movies)
                 self._read_video(movies)
@@ -342,22 +343,33 @@ class AnalyzeWorker(QThread):
                 if throttle.ready(n, len(todo)):
                     self.progress.emit(n, len(todo), f"Cerco saghe e registi {n}/{len(todo)}")
 
-    def _fix_shorts(self, movies: list[MovieFile]) -> None:
-        """In una raccolta numerata di corti («1_01 Il coniglio di Siviglia», «1_02 …») il file
-        che non è un corto è riconosciuto male: si cerca di nuovo fra quelli dello stesso studio."""
-        for studio, outliers in mostly_shorts(movies):
-            for movie, title in outliers:
+    def _fix_shorts(self, movies: list[MovieFile], offline: bool = False) -> None:
+        """In una raccolta numerata di corti («1_01 Il coniglio di Siviglia», «1_02 …») ogni file è
+        un corto dello stesso studio: chi ha preso un altro film si cerca solo fra quelli. Se non
+        si trova resta senza locandina, invece di averne una a caso."""
+        for studio, members in numbered_shorts(movies):
+            for movie in members:
                 if self._stop.is_set():
                     return
+                before = movie.match
+                movie.short_set = studio
+                title = set_title(movie)
+                right = before is not None and before.is_short and before.studio == studio
+                if right and looney_alias(title) in (None, before.tmdb_id):
+                    continue
                 try:
-                    match = self.client.studio_short(title, studio)
+                    match = (self.client.looney_short(title, offline) if studio == LOONEY
+                             else None if offline else self.client.studio_short(title, studio))
                 except InvalidKeyError:
                     return
-                except Exception:  # noqa: BLE001 - resta il riconoscimento di prima
+                except Exception:  # noqa: BLE001 - rete assente: resta il riconoscimento di prima
                     continue
-                if match is not None:
-                    movie.match, movie.status = match, "Riconosciuto"
-                    self.movie_updated.emit(movies.index(movie))
+                if match is None and (offline or right or (
+                        before is not None and before.is_short and title_likeness(title, before) >= 0.9)):
+                    continue  # un corto di un altro studio con proprio quel titolo
+                movie.match = match
+                movie.status = "Riconosciuto" if match else "Non trovato"
+                self.movie_updated.emit(movies.index(movie))
 
     def _read_video(self, movies: list[MovieFile]) -> None:
         """Qualità, durata e lingue dal file video: dall'archivio se già lette (anche

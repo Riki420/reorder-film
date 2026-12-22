@@ -83,8 +83,10 @@ class ActionsMixin:
         """Il file diventa il film scelto (anche se sembrava un episodio)."""
         was_episode = movie.kind == "episode"
         movie.manual_title = movie.manual_year = None
-        # se il nome o le cartelle dicono «episodio» bisogna ricordare che è un film
-        movie.manual_kind = "film" if was_episode or parse_episode(movie.path, self.root) else None
+        # se il nome o le cartelle dicono «episodio» bisogna ricordare che è un film; in una
+        # raccolta numerata, che lo ha scelto l'utente (altrimenti l'analisi lo ricontrolla)
+        movie.manual_kind = "film" if (was_episode or parse_episode(movie.path, self.root)
+                                         or organizer.in_numbered_set(movie)) else None
         movie.manual_season = movie.manual_episode = None
         organizer.apply_manual_kind(movie)
         movie.match = film
