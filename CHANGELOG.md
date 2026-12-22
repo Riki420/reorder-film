@@ -7,6 +7,12 @@ Le versioni seguono lo schema `MAGGIORE.MINORE.CORREZIONE`:
 
 Ogni versione ha il suo exe nella pagina **Releases** del repository GitHub.
 
+## 4.39.0 — 22 dicembre 2026
+
+### 📁 Una cartella per ogni raccolta di corti
+- In Riorganizza i corti vanno in `Film\Corti\Looney Tunes e Merrie Melodies`, `Film\Corti\Corti Disney`, `Film\Corti\Corti Pixar` e `Film\Corti\Altri corti`. Le cartelle si creano solo se servono.
+- L'app riconosce la raccolta anche dalla cartella: un cartone messo a mano in una di queste viene cercato fra quelli di quella raccolta.
+
 ## 4.38.1 — 22 dicembre 2026
 
 ### 🔧 Looney Tunes con la locandina sbagliata

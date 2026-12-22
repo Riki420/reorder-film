@@ -2392,7 +2392,7 @@ def test_i_corti_hanno_genere_e_cartella(tmp_path):
     assert [m.content for m in (a, b, c)] == ["short", "film", "film"]
     assert a.genres() == ["Corti", "Corti Disney"] and c.genre() == "Animazione"
     plan([a, b, c], tmp_path, rename=True, organize=True, unmatched_folder=True)
-    assert a.target == tmp_path / "Film" / "Corti" / "Il giardino di Paperino (1942).mkv"
+    assert a.target == tmp_path / "Film" / "Corti" / "Corti Disney" / "Il giardino di Paperino (1942).mkv"
     a.manual_genre, b.manual_genre = "Commedia", "Corti"    # la scelta a mano vince, nei due sensi
     assert not a.is_short and b.is_short and b.genres() == ["Corti", "Altri corti"]
 
@@ -2574,3 +2574,51 @@ def test_scheda_corti_nella_finestra(tmp_path, qt_app):
     win.close()
     win.deleteLater()
     qt_app.processEvents()
+
+
+def test_cartelle_dei_corti(tmp_path, qt_app):
+    """Film\\Corti\\<raccolta>: una volta sistemati i file non si spostano più, e chi viene messo
+    a mano nella cartella di una raccolta ne fa parte."""
+    from reorder_film.gui.workers import AnalyzeWorker
+    from reorder_film.organizer import plan
+    from reorder_film.tmdb import LOONEY
+    names = [f"1_{i:02d}_Corto_{c}_H264.mkv" for i, c in enumerate("abcdef", 1)] + [
+        "Fur.of.the.flying.BONUS2.H264.mkv", "Paperino (1942).mkv", "Luxo (1986).mkv", "Altro (2001).mkv"]
+    make_files(tmp_path, names)
+    corti = tmp_path / "Film" / "Corti"
+
+    class Client:
+        def looney_short(self, title, offline=False):
+            return _short(48741, "Fur of Flying", 2010, "Altri corti", 3) if "Fur" in title else None
+
+        def studio_short(self, title, studio):
+            return None
+
+    def give(movies):
+        for m in movies:
+            n = m.path.name
+            m.match = (_short(48741, "Fur of Flying", 2010, "Altri corti", 3) if n.startswith("Fur")
+                       else _short(1, "Paperino", 1942, "Corti Disney") if "Paperino" in n
+                       else _short(2, "Luxo", 1986, "Corti Pixar") if "Luxo" in n
+                       else _short(3, "Altro", 2001, "Altri corti") if "Altro" in n
+                       else _short(ord(m.parsed.title[-1]), m.parsed.title[-7:], 1950, LOONEY))
+        AnalyzeWorker(Client(), tmp_path, True)._fix_shorts(movies)
+        plan(movies, tmp_path, rename=True, organize=True, unmatched_folder=True)
+        return movies
+    first = give(scan_folder(tmp_path))
+    where = {m.target.name: m.target.parent for m in first}
+    assert where["Fur of Flying (2010).mkv"] == where["Corto a (1950).mkv"] == corti / LOONEY
+    assert where["Paperino (1942).mkv"] == corti / "Corti Disney" and where["Luxo (1986).mkv"] == corti / "Corti Pixar"
+    assert where["Altro (2001).mkv"] == corti / "Altri corti"
+    for m in first:
+        m.target.parent.mkdir(parents=True, exist_ok=True)
+        m.path.rename(m.target)
+    make_files(corti / "Corti Disney", ["Sconosciuto.mkv"])
+    second = scan_folder(tmp_path)
+    lost = next(m for m in second if m.path.name == "Sconosciuto.mkv")
+    give([m for m in second if m is not lost])
+    lost.match = match(5, "Film a caso", 2000, ["Dramma"])
+    AnalyzeWorker(Client(), tmp_path, True)._fix_shorts(second)
+    plan(second, tmp_path, rename=True, organize=True, unmatched_folder=True)
+    assert all(m.target == m.path for m in second), [(m.path, m.target) for m in second if m.target != m.path]
+    assert lost.match is None and lost.short_group() == "Corti Disney"

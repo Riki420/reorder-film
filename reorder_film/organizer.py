@@ -19,7 +19,7 @@ from .parser import (
     parse_episode, parse_filename, parse_path, parse_short,
     safe_filename, title_has_part,
 )
-from .tmdb import LOONEY, OTHER_SHORTS, SHORT_GENRE, SHORT_MAX_MINUTES, MovieMatch
+from .tmdb import LOONEY, OTHER_SHORTS, SHORT_FILTERS, SHORT_GENRE, SHORT_MAX_MINUTES, MovieMatch
 from .videoinfo import VideoInfo, media_key
 
 _log = logging.getLogger(__name__)
@@ -293,14 +293,34 @@ def set_title(movie: MovieFile) -> str:
     return re.sub(r"\s+bonus\s?\d*$", "", re.sub(r"^\d{1,2}\s+\d{2}\s+", "", movie.parsed.title), flags=re.I)
 
 
+def short_folder(path: Path) -> str | None:
+    """La raccolta secondo la cartella: «Film\\Corti\\Corti Disney\\…» → «Corti Disney»."""
+    if path.parent.parent.name.lower() != SHORT_GENRE.lower():
+        return None
+    return next((name for name in SHORT_FILTERS[1:] if name.lower() == path.parent.name.lower()), None)
+
+
 def numbered_shorts(movies: list[MovieFile]) -> list[tuple[str, list[MovieFile]]]:
     """Le raccolte numerate («1_01 …», «2_01 …» nella stessa cartella) fatte per almeno metà di
-    corti di uno studio: [(studio, file da controllare)]. Le scelte dell'utente non si toccano."""
+    corti di uno studio, e i file già nella cartella di una raccolta («Corti\\Corti Disney»):
+    [(studio, file da controllare)]. Le scelte dell'utente non si toccano."""
+    def ours(m: MovieFile) -> bool:
+        return (not m.is_manual and not m.manual_title and not m.manual_kind and m.size <= _SHORT_MAX_BYTES)
+
+    placed: dict[str, list[MovieFile]] = {}
     groups: dict[Path, list[MovieFile]] = {}
     for m in movies:
-        if m.kind == "film" and not m.elsewhere and not m.local and in_numbered_set(m):
+        if m.kind != "film" or m.elsewhere or m.local:
+            continue
+        folder = short_folder(m.path)
+        if folder:
+            # la cartella l'ha scelta l'app o l'utente: un corto di un altro studio però si sposta
+            known = m.match.studio if m.match and m.match.is_short else ""
+            if folder != OTHER_SHORTS and ours(m) and known in ("", OTHER_SHORTS, folder):
+                placed.setdefault(folder, []).append(m)
+        elif in_numbered_set(m):
             groups.setdefault(m.path.parent, []).append(m)
-    result = []
+    result = list(placed.items())
     for members in groups.values():
         numbered = [m for m in members if _NUMBERED.match(m.path.stem)]
         studios = Counter(m.match.studio for m in numbered if m.match and m.match.is_short)
@@ -309,9 +329,7 @@ def numbered_shorts(movies: list[MovieFile]) -> list[tuple[str, list[MovieFile]]
         if n < 5 or n < len(numbered) * 0.5:
             continue
         others = set(studios) - {studio}   # nella stessa cartella c'è anche una raccolta Disney
-        result.append((studio, [m for m in members if not m.is_manual and not m.manual_title and not m.manual_kind
-                                and m.size <= _SHORT_MAX_BYTES
-                                and not (m.match and m.match.is_short and m.match.studio in others)]))
+        result.append((studio, [m for m in members if ours(m) and not (m.match and m.match.is_short and m.match.studio in others)]))
     return result
 
 
@@ -493,7 +511,8 @@ def _sagas(movies: list[MovieFile]) -> dict[int, tuple[str, str]]:
 
 def _plan_film(movie: MovieFile, root: Path, rename: bool, organize: bool, unmatched_folder: bool,
                known: set[str], sagas: dict) -> tuple[Path, str]:
-    """Film: <radice>\\Film\\<Genere>[\\<Saga>][\\<Titolo (Anno)> se in più file]\\Titolo (Anno).ext"""
+    """Film: <radice>\\Film\\<Genere>[\\<Saga>][\\<Titolo (Anno)> se in più file]\\Titolo (Anno).ext
+    Corti: <radice>\\Film\\Corti\\<Raccolta>\\Titolo (Anno).ext"""
     films = root / FILM_DIR
     do_rename = rename and movie.identified
     base = new_base_name(movie) if do_rename else movie.path.stem
@@ -506,6 +525,8 @@ def _plan_film(movie: MovieFile, root: Path, rename: bool, organize: bool, unmat
         folder = parent
     elif saga:
         folder = films / saga[0] / saga[1]
+    elif movie.is_short:
+        folder = films / SHORT_GENRE / movie.short_group()
     elif genre:
         folder = films / safe_filename(genre)
     elif movie.identified:
