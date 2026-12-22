@@ -8,17 +8,18 @@ import os
 import re
 import shutil
 import time
+from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Iterable
 
 from .config import app_data_dir, undo_dir
 from .parser import (
-    SHORTS_SERIES, SIDECAR_EXTENSIONS, VIDEO_EXTENSIONS, EpisodeInfo, ParsedName, is_extra, is_tv_episode,
+    SIDECAR_EXTENSIONS, VIDEO_EXTENSIONS, EpisodeInfo, ParsedName, is_extra, is_tv_episode,
     parse_episode, parse_filename, parse_path, parse_short,
     safe_filename, title_has_part,
 )
-from .tmdb import MovieMatch
+from .tmdb import LOONEY, OTHER_SHORTS, SHORT_GENRE, SHORT_MAX_MINUTES, MovieMatch
 from .videoinfo import VideoInfo, media_key
 
 _log = logging.getLogger(__name__)
@@ -29,6 +30,7 @@ FILM_DIR = "Film"
 SERIES_DIR = "Serie TV"
 # Analizzato senza internet e mai riconosciuto prima: resta dov'è finché non si torna online
 OFFLINE_STATUS = "Offline"
+SHORT_STATUS = "Cortometraggio"   # riconosciuto dal nome del file, anche senza TMDb
 SAMPLE_MAX_BYTES = 150 * 1024 * 1024
 
 
@@ -67,7 +69,7 @@ class MovieFile:
     added: float = 0.0
     mtime: float = 0.0
     video: VideoInfo | None = None
-    # Un corto di una raccolta riconosciuta dal nome (Looney Tunes): niente TMDb, resta dov'è
+    # Un corto riconosciuto dal nome del file (Looney Tunes «LT_02_11_1946_…»): resta dov'è
     local: bool = False
     short_date: tuple | None = None   # (anno, mese, giorno) di uscita
     # Dal catalogo: il film sta su un altro disco (il suo nome); None = disco aperto
@@ -104,16 +106,44 @@ class MovieFile:
         """Genere principale: decide la cartella sull'hard disk."""
         if self.manual_genre:
             return self.manual_genre
-        if self.local and not self.match:
-            return "Animazione"
+        if self._short_by_nature():
+            return SHORT_GENRE
         return self.match.genre if self.match else None
+
+    def _short_by_nature(self) -> bool:
+        """Un corto secondo il nome del file o la durata di TMDb. Se però il file dura molto di
+        più, l'abbinamento è sbagliato: non è un corto."""
+        if self.kind != "film":
+            return False
+        if self.local:
+            return True
+        too_long = self.video is not None and self.video.duration_ms > SHORT_MAX_MINUTES * 1.5 * 60_000
+        return self.match is not None and self.match.is_short and not too_long
+
+    @property
+    def is_short(self) -> bool:
+        """Sta fra i Corti (anche perché l'utente ha scelto a mano il genere «Corti»)."""
+        return self.kind == "film" and self.genre() == SHORT_GENRE
+
+    @property
+    def content(self) -> str:
+        """La scheda del Cineportale in cui sta: "film", "short" (Corti) o "tv"."""
+        return "tv" if self.kind == "episode" else "short" if self.is_short else "film"
+
+    def short_group(self) -> str:
+        """La raccolta di un corto: Looney Tunes, Disney, Pixar o gli altri."""
+        if self.local:
+            return LOONEY
+        return (self.match.studio if self.match else "") or OTHER_SHORTS
 
     def genres(self) -> list[str]:
         """I due generi del film (principale + secondario), usati dai filtri.
 
         Il file sta solo nella cartella del principale: niente doppioni sul disco.
         """
-        found = list(self.match.genres) if self.match else (["Animazione"] if self.local else [])
+        if self.is_short:  # la categoria e la raccolta: così si filtra per «Corti Disney»
+            return [SHORT_GENRE, self.short_group()]
+        found = list(self.match.genres) if self.match else []
         if self.manual_genre:
             found = [self.manual_genre] + [g for g in found if g != self.manual_genre]
         return found[:2]
@@ -197,12 +227,10 @@ def scan_folder(root: Path, recursive: bool = True, should_stop: Callable[[], bo
             short = parse_short(path.stem)
             info = None if short else parse_episode(path, root)
             if short is not None:
-                # corto Looney Tunes / Merrie Melodies: una «serie» locale, un anno per stagione
-                movie = MovieFile(path=path, parsed=ParsedName(title=SHORTS_SERIES, year=None, part=None),
-                                  kind="episode", episode=EpisodeInfo(SHORTS_SERIES, None, short.year, [0]),
-                                  local=True, status="Cortometraggio",
+                # corto Looney Tunes / Merrie Melodies: titolo e giorno di uscita sono nel nome
+                movie = MovieFile(path=path, parsed=ParsedName(title=short.title, year=short.year, part=None),
+                                  local=True, status=SHORT_STATUS,
                                   short_date=(short.year, short.month, short.day))
-                movie.episode_title = f"{short.title}" + (f"  ({short.label})" if short.label else "")
             elif info is not None:
                 if episodes is not None:
                     episodes.append(path)
@@ -243,20 +271,32 @@ def scan_folder(root: Path, recursive: bool = True, should_stop: Callable[[], bo
                 orphans.append(directory / fname)  # nessun video con lo stesso nome qui
     movies.sort(key=lambda m: m.path.name.lower())
     restore_manual(movies)
-    number_shorts(movies)
     return movies
 
 
-def number_shorts(movies: list[MovieFile]) -> None:
-    """I corti di ogni anno, in ordine di uscita, diventano gli «episodi» 1, 2, 3…"""
-    by_year: dict[int, list[MovieFile]] = {}
+# --------------------------------------------------------- Raccolte di corti
+_NUMBERED = re.compile(r"^(\d{1,2})[._ -]+\d{2}[._ -]+(?=[^\W\d])")
+
+
+def mostly_shorts(movies: list[MovieFile]) -> list[tuple[str, list[tuple[MovieFile, str]]]]:
+    """Le raccolte numerate («1_01 …», «1_02 …» nella stessa cartella) fatte quasi solo di corti
+    di uno studio: [(studio, [(file che stona, titolo senza numeri)])]."""
+    groups: dict[tuple, list[MovieFile]] = {}
     for m in movies:
-        if m.local and m.short_date and m.episode:
-            by_year.setdefault(m.short_date[0], []).append(m)
-    for shorts in by_year.values():
-        shorts.sort(key=lambda m: (m.short_date, (m.episode_title or "").lower()))
-        for n, m in enumerate(shorts, 1):
-            m.episode.episodes = [n]
+        found = _NUMBERED.match(m.path.stem) if m.kind == "film" and not m.elsewhere else None
+        if found:
+            groups.setdefault((m.path.parent, found.group(1)), []).append(m)
+    result = []
+    for members in groups.values():
+        studios = Counter(m.match.studio for m in members if m.match and m.match.is_short)
+        studio, n = studios.most_common(1)[0] if studios else ("", 0)
+        if n < 5 or n < len(members) * 0.7 or studio == OTHER_SHORTS:
+            continue
+        odd = [(m, re.sub(r"^\d{1,2}\s+\d{2}\s+", "", m.parsed.title)) for m in members
+               if not m.is_manual and not m.manual_kind and not (m.match and m.match.is_short)]
+        if odd:
+            result.append((studio, odd))
+    return result
 
 
 # ------------------------------------------------------------ Scelte manuali
@@ -421,7 +461,7 @@ def _sagas(movies: list[MovieFile]) -> dict[int, tuple[str, str]]:
     """
     groups: dict[int, list[MovieFile]] = {}
     for m in movies:
-        if m.kind == "film" and m.match and m.match.collection_id and m.match.collection:
+        if m.kind == "film" and m.match and m.match.collection_id and m.match.collection and not m.is_short:
             groups.setdefault(m.match.collection_id, []).append(m)
     result: dict[int, tuple[str, str]] = {}
     for cid, members in groups.items():
@@ -444,7 +484,8 @@ def _plan_film(movie: MovieFile, root: Path, rename: bool, organize: bool, unmat
     genre = movie.genre()
     parent = movie.path.parent
     already_sorted = parent.parent in (root, films) and parent.name.lower() in known
-    saga = sagas.get(movie.match.collection_id) if movie.match and movie.match.collection_id else None
+    saga = (sagas.get(movie.match.collection_id)
+            if movie.match and movie.match.collection_id and not movie.is_short else None)
     if not organize:
         folder = parent
     elif saga:

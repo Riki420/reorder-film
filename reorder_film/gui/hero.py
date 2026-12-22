@@ -43,7 +43,7 @@ def hero_picks(movies: list[MovieFile], content: str = "", n: int = SLIDES,
             continue
         if (split_part(m) or 1) > 1 or not m.match or not m.match.backdrop_path or not m.match.overview:
             continue
-        if (content == "film" and m.kind != "film") or (content == "tv" and m.kind != "episode"):
+        if m.content != content if content else m.is_short:  # i corti solo nella loro scheda
             continue
         key = (m.kind, m.match.tmdb_id)
         if key in seen:

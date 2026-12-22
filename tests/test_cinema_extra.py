@@ -1749,7 +1749,7 @@ def test_scansione_salta_i_contenuti_speciali(tmp_path):
 # ------------------------------------------------ 4.23: corti Looney Tunes e altri nomi
 def test_corti_looney_tunes(tmp_path):
     from reorder_film.organizer import mark_series, scan_folder
-    from reorder_film.parser import SHORTS_SERIES, parse_short, season_name
+    from reorder_film.parser import parse_short, season_name
     s = parse_short("LT_02_11_1946_La_minaccia_del_topo_Mouse")
     assert (s.label, s.year, s.month, s.day, s.title, s.original) == ("Looney Tunes", 1946, 11, 2,
                                                                        "La minaccia del topo", "Mouse")
@@ -1761,18 +1761,14 @@ def test_corti_looney_tunes(tmp_path):
     make_files(folder, ["LT_02_11_1946_La_minaccia_del_topo_Mouse.avi", "LT_02_02_1946_L'imbattibile_coniglio_Baseball.avi",
                         "MM_03_05_1952_Silvestro_e_cappuccetto.avi"])
     movies = scan_folder(tmp_path)
-    assert all(m.local and m.identified and m.kind == "episode" and m.genre() == "Animazione" for m in movies)
-    groups = mark_series(movies)
-    assert len(groups) == 1                                       # una scheda sola
-    rep = next(m for m in movies if m.series_rep)
-    assert rep.display_title() == SHORTS_SERIES
-    by = {m.episode_title.split("  (")[0]: m for m in movies}
-    assert by["L'imbattibile coniglio"].episode.code == "1946 · 01"   # in ordine di uscita nell'anno
-    assert by["La minaccia del topo"].episode.code == "1946 · 02"
-    assert by["Silvestro e cappuccetto"].episode.season == 1952
+    assert all(m.local and m.identified and m.is_short and m.kind == "film" for m in movies)
+    assert all(m.genres() == ["Corti", "Looney Tunes e Merrie Melodies"] for m in movies)   # una raccolta sola
+    assert mark_series(movies) == {}                              # non sono più una serie
+    by = {m.display_title(): m for m in movies}
+    assert by["La minaccia del topo"].display_year() == 1946 and by["Silvestro e cappuccetto"].display_year() == 1952
 
 
-def test_i_corti_non_si_cercano_ne_si_spostano(tmp_path):
+def test_i_corti_con_la_data_nel_nome_non_si_spostano(tmp_path):
     from reorder_film.organizer import plan, scan_folder
     make_files(tmp_path / "Corti", ["LT_02_11_1946_La_minaccia_del_topo_Mouse.avi"])
     movies = scan_folder(tmp_path)
@@ -1824,7 +1820,7 @@ def test_i_corti_ignorano_gli_abbinamenti_vecchi(tmp_path):
     non deve rimetterlo, e salvando la voce sbagliata va via."""
     import sqlite3
     from reorder_film.library import Library
-    from reorder_film.organizer import mark_series, scan_folder
+    from reorder_film.organizer import scan_folder
     make_files(tmp_path / "Corti", ["LT_01-01-1966_Gli.astrologi_The.astro-duck_@CartoonAnimeITA.avi",
                                     "LT_02_11_1946_La_minaccia_del_topo_Mouse.avi"])
     movies = scan_folder(tmp_path)
@@ -1837,8 +1833,7 @@ def test_i_corti_ignorano_gli_abbinamenti_vecchi(tmp_path):
     movies = scan_folder(tmp_path)         # di nuovo, con la versione nuova
     loaded, _stale = lib.load_into(movies)
     assert loaded == [] and all(m.match is None and m.local for m in movies)
-    groups = mark_series(movies)
-    assert len(groups) == 1                # tutti nella scheda unica
+    assert all(m.short_group() == "Looney Tunes e Merrie Melodies" for m in movies)
     lib.save(movies)
     rows = sqlite3.connect(tmp_path / ".reorderfilm" / "collezione.db").execute("SELECT count(*) FROM film").fetchone()[0]
     lib.close()
@@ -2358,3 +2353,159 @@ def test_interruttore_colori_dal_film(qt_app):
     dlg.ambient_colors.click()
     dlg._verify()
     assert st.extra["colori_dal_film"] is False
+
+
+# ------------------------------------------------ 4.38: la scheda Corti
+def _short(tmdb_id, title, year, studio, minutes=7):
+    m = match(tmdb_id, title, year, ["Animazione", "Commedia"])
+    m.runtime, m.studio = minutes, studio
+    return m
+
+
+def test_di_chi_e_un_corto():
+    from reorder_film.tmdb import LOONEY, OTHER_SHORTS, MovieMatch, short_studio
+    assert short_studio(["Warner Bros. Cartoons"], True, 1950) == LOONEY
+    assert short_studio(["Warner Bros. Pictures"], True, 1955) == LOONEY
+    assert short_studio(["Warner Bros. Pictures"], True, 2010) == OTHER_SHORTS       # non è un corto classico
+    assert short_studio(["Warner Bros. Pictures"], False, 1950) == OTHER_SHORTS      # non è un cartone
+    assert short_studio(["Walt Disney Pictures", "Pixar"], True, 2015) == "Corti Pixar"
+    assert short_studio(["Walt Disney Productions"], True, 1942) == "Corti Disney"
+    info = TMDbClient._extra_info({"runtime": 8, "release_date": "1950-12-16", "genres": [{"id": 16}],
+                                   "production_companies": [{"name": "Warner Bros. Cartoons"}]})
+    m = MovieMatch(1, "Il coniglio di Siviglia", "Rabbit of Seville", 1950, "Animazione", ["Animazione"], None, "", 8.0)
+    assert not m.is_short                                   # finché la durata non si sa è un film
+    TMDbClient._apply_extra(m, info)
+    assert m.is_short and m.studio == LOONEY and m.complete
+    TMDbClient._apply_extra(m, {**info, "rt": 91})
+    assert not m.is_short and m.studio == ""
+
+
+def test_i_corti_hanno_genere_e_cartella(tmp_path):
+    from reorder_film.organizer import plan
+    from reorder_film.videoinfo import VideoInfo
+    make_files(tmp_path, ["a.mkv", "b.mkv", "c.mkv"])
+    a, b, c = scan_folder(tmp_path)
+    a.match = _short(1, "Il giardino di Paperino", 1942, "Corti Disney")
+    b.match = match(2, "Alien", 1979, ["Horror"])
+    c.match = _short(3, "Primos", 2010, "Altri corti", 3)
+    c.video = VideoInfo(duration_ms=95 * 60_000)            # un film vero abbinato per sbaglio a un corto
+    assert [m.content for m in (a, b, c)] == ["short", "film", "film"]
+    assert a.genres() == ["Corti", "Corti Disney"] and c.genre() == "Animazione"
+    plan([a, b, c], tmp_path, rename=True, organize=True, unmatched_folder=True)
+    assert a.target == tmp_path / "Film" / "Corti" / "Il giardino di Paperino (1942).mkv"
+    a.manual_genre, b.manual_genre = "Commedia", "Corti"    # la scelta a mano vince, nei due sensi
+    assert not a.is_short and b.is_short and b.genres() == ["Corti", "Altri corti"]
+
+
+def test_corto_cercato_con_il_giorno_di_uscita(monkeypatch):
+    c = TMDbClient("chiave-finta")
+    c._genres = {16: "Animazione"}
+    items = {"Orme nella sabbia": [], "Sandy claws": [
+        {"id": 8, "title": "Un documentario", "release_date": "1955-04-02", "genre_ids": [99]},
+        {"id": 9, "title": "Attenti al cane", "original_title": "Sandy Claws", "release_date": "1955-04-02",
+         "genre_ids": [16]}]}
+    calls = []
+    monkeypatch.setattr(c, "_get", lambda path, **p: calls.append(p["query"]) or {"results": items.get(p["query"], [])})
+    assert c.short_match("Orme nella sabbia", "Sandy claws", (1955, 4, 2), offline=True) == (False, None)
+    found, m = c.short_match("Orme nella sabbia", "Sandy claws", (1955, 4, 2))
+    assert found and m.tmdb_id == 9                         # titolo italiano diverso, giorno uguale
+    n = len(calls)
+    assert c.short_match("Orme nella sabbia", "Sandy claws", (1955, 4, 2), offline=True)[1].tmdb_id == 9
+    assert len(calls) == n                                  # la seconda volta dalla memoria
+    assert c.short_match("Titolo ignoto", "", (1950, 1, 1)) == (True, None)
+
+
+def test_raccolta_numerata_corregge_gli_intrusi(tmp_path, qt_app):
+    from reorder_film.gui.workers import AnalyzeWorker
+    from reorder_film.tmdb import LOONEY
+    names = ["Il Coniglio di Siviglia", "Duck Dogers", "Solo per te", "La fifa", "Eccoli", "Un coniglietto", "Pazzo di te"]
+    make_files(tmp_path, [f"1_{i:02d}_{n.replace(' ', '_')}_H264_ita.mkv" for i, n in enumerate(names, 1)] + ["Heat (1995).mkv"])
+    movies = scan_folder(tmp_path)
+    by = {m.parsed.title: m for m in movies}
+    for i, (title, m) in enumerate(by.items()):
+        if "Duck" not in title:
+            m.match = _short(i + 1, title, 1950, LOONEY)
+    by["1 07 Pazzo di te"].match = match(10472, "Pazzo di te", 2000, ["Commedia"])
+    by["Heat"].match = heat = match(949, "Heat", 1995, ["Crime"])
+
+    class Client:
+        asked = []
+
+        def studio_short(self, title, studio):
+            self.asked.append((title, studio))
+            return _short(235813, "Pazzo di te", 1953, LOONEY) if "Pazzo" in title else None
+    w = AnalyzeWorker(Client(), tmp_path, True)
+    w._fix_shorts(movies)
+    assert sorted(Client.asked) == [("Duck Dogers", LOONEY), ("Pazzo di te", LOONEY)]
+    assert by["1 07 Pazzo di te"].match.tmdb_id == 235813 and by["Heat"].match is heat
+    Client.asked.clear()
+    by["1 07 Pazzo di te"].match = match(10472, "Pazzo di te", 2000, ["Commedia"])
+    by["1 07 Pazzo di te"].manual_genre = "Commedia"        # scelto dall'utente: non si tocca
+    w._fix_shorts(movies)
+    assert [t for t, _s in Client.asked] == ["Duck Dogers"]
+
+
+def test_righe_dei_corti():
+    from pathlib import Path
+    from reorder_film.gui.hero import hero_picks
+    from reorder_film.gui.home import build_sections
+    from reorder_film.organizer import MovieFile
+    from reorder_film.parser import ParsedName
+    from reorder_film.tmdb import LOONEY
+    films = []
+    for i, (title, year, mt) in enumerate([
+            ("Alien", 1979, match(1, "Alien", 1979, ["Horror"])),
+            ("Siviglia", 1950, _short(2, "Siviglia", 1950, LOONEY)), ("Opera", 1957, _short(3, "Opera", 1957, LOONEY)),
+            ("Paperino", 1942, _short(4, "Paperino", 1942, "Corti Disney")), ("Primo", 2001, _short(5, "Primo", 2001, "Altri corti"))]):
+        m = MovieFile(path=Path(f"{i}.mkv"), parsed=ParsedName(title=title, year=year, part=None), match=mt)
+        m.match.backdrop_path, m.match.overview = "/b.jpg", "trama"
+        films.append(m)
+    home = {s.title: s for s in build_sections(films)}
+    assert home["Corti"].total == 4 and home["Corti"].see_all == {"content": "short"}
+    assert home["Aggiunti di recente"].rows == [0] and "Anni 1950" not in home
+    rows = build_sections(films, "short")
+    assert [(s.title, s.total) for s in rows] == [(LOONEY, 2), ("Corti Disney", 1), ("Altri corti", 1)]
+    assert rows[0].rows == [1, 2]                            # dal più vecchio
+    assert [s.title for s in build_sections(films, "film")] == ["Aggiunti di recente", "Anni 1970"]
+    assert hero_picks(films) == [films[0]] and films[0] not in hero_picks(films, "short")
+
+
+def test_catalogo_converte_i_corti_di_prima(tmp_path):
+    from reorder_film.catalog import _deserialize
+    old = {"rel": "LT_02_11_1946_La_minaccia_del_topo_Mouse.avi", "kind": "episode", "local": True,
+           "parsed": {"title": "Looney Tunes e Merrie Melodies", "year": None, "part": None},
+           "episode": {"series": "Looney Tunes e Merrie Melodies", "year": None, "season": 1946, "episodes": [1]},
+           "episode_title": "La minaccia del topo  (Looney Tunes)", "short_date": [1946, 11, 2]}
+    m = _deserialize(old, tmp_path, "Disco", {})
+    assert m.is_short and m.display_title() == "La minaccia del topo" and m.display_year() == 1946
+
+
+def test_scheda_corti_nella_finestra(tmp_path, qt_app):
+    from reorder_film.gui.main_window import MainWindow
+    from reorder_film.tmdb import LOONEY
+    make_files(tmp_path, ["Alien (1979).mkv", "Siviglia (1950).mkv"])
+    movies = scan_folder(tmp_path)
+    alien, siv = sorted(movies, key=lambda m: m.path.name)
+    alien.match = match(1, "Alien", 1979, ["Horror"])
+    win = MainWindow()
+    win._on_scanned(movies)
+    win._refresh_genres()
+    assert win.nav_btns["short"].isHidden()                  # nessun corto: la scheda non c'è
+    siv.match = _short(2, "Siviglia", 1950, LOONEY)
+    win._refresh_genres()
+    assert not win.nav_btns["short"].isHidden()
+    win._nav("short")
+    assert win.nav_btns["short"].isChecked() and win._view_mode() == "home"
+    win._see_all({"content": "short", "genre": LOONEY})      # «Vedi tutti» della raccolta
+    assert win.proxy.rowCount() == 1 and win.nav_btns["short"].isChecked()
+    win._nav("film")                                         # il filtro dei corti non resta acceso
+    assert win.proxy.rowCount() == 1 and win.proxy.index(0, 0).data() is not None
+    assert win.genre_combo.currentIndex() == 0
+    siv.match = None
+    win._nav("short")
+    win._refresh_genres()
+    assert win.nav_btns["home"].isChecked()                  # spariti i corti si torna alla Home
+    win.loader.pool.waitForDone(5000)
+    win.close()
+    win.deleteLater()
+    qt_app.processEvents()

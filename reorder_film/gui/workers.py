@@ -13,8 +13,8 @@ from PySide6.QtGui import QImage
 
 from .. import organizer
 from ..library import Library
-from ..organizer import OFFLINE_STATUS, MovieFile
-from ..parser import (deleet_variants, folder_hint, loose_fallbacks, parse_filename, title_fallbacks,
+from ..organizer import OFFLINE_STATUS, SHORT_STATUS, MovieFile, mostly_shorts
+from ..parser import (deleet_variants, folder_hint, loose_fallbacks, parse_filename, parse_short, title_fallbacks,
                       title_has_part)
 from ..videoinfo import VideoInfo, read_video_info
 from ..tmdb import InvalidKeyError, OfflineError, TMDbClient, title_likeness
@@ -64,6 +64,10 @@ def lookup_movie(client: TMDbClient, movie: MovieFile, offline: bool = False):
     p = movie.parsed
     if movie.kind == "episode":
         return _lookup_series(client, movie, offline)
+    if movie.local and movie.short_date:  # i corti con il giorno di uscita nel nome
+        info = parse_short(movie.path.stem)
+        found, match = client.short_match(p.title, info.original if info else "", movie.short_date, offline)
+        return (found, match) if offline else match
     if p.ambiguous_part:
         if offline:
             found, match = client.cached_match(p.title_with_part, p.year)
@@ -111,6 +115,10 @@ def lookup_movie(client: TMDbClient, movie: MovieFile, offline: bool = False):
         tv = client.best_match(p.title, p.year, media="tv")
         match = _plausible(_same_year(tv, p.year), p.title, 0.85) if p.year or len(p.title) >= 10 else None
     return match
+
+
+def _status(movie: MovieFile) -> str:
+    return "Riconosciuto" if movie.match else SHORT_STATUS if movie.local else "Non trovato"
 
 
 def _plausible(match, query: str, minimum: float = 0.5):
@@ -256,6 +264,7 @@ class AnalyzeWorker(QThread):
                         self.client.save_cache()  # un'analisi interrotta non perde il lavoro fatto
             self._unify_series(movies)
             self._fill_collections(movies)
+            self._fix_shorts(movies)
             self._episode_titles(movies)
             self.client.save_cache()
             self._save_library(movies)
@@ -309,10 +318,7 @@ class AnalyzeWorker(QThread):
 
     def _fill_collections(self, movies: list[MovieFile], offline: bool = False) -> None:
         """Saghe: una chiamata a TMDb per film, una volta sola (poi resta in cache/archivio)."""
-        todo = [m for m in movies if m.match and not (
-            m.match.collection_checked and m.match.directors is not None and m.match.sport is not None
-            and m.match.similar is not None and m.match.trailer is not None and m.match.backdrop_path is not None
-            and m.match.logo_path is not None)]
+        todo = [m for m in movies if m.match and not m.match.complete]
         if not todo or self._stop.is_set():
             return
         if offline:
@@ -335,6 +341,23 @@ class AnalyzeWorker(QThread):
                     pass
                 if throttle.ready(n, len(todo)):
                     self.progress.emit(n, len(todo), f"Cerco saghe e registi {n}/{len(todo)}")
+
+    def _fix_shorts(self, movies: list[MovieFile]) -> None:
+        """In una raccolta numerata di corti («1_01 Il coniglio di Siviglia», «1_02 …») il file
+        che non è un corto è riconosciuto male: si cerca di nuovo fra quelli dello stesso studio."""
+        for studio, outliers in mostly_shorts(movies):
+            for movie, title in outliers:
+                if self._stop.is_set():
+                    return
+                try:
+                    match = self.client.studio_short(title, studio)
+                except InvalidKeyError:
+                    return
+                except Exception:  # noqa: BLE001 - resta il riconoscimento di prima
+                    continue
+                if match is not None:
+                    movie.match, movie.status = match, "Riconosciuto"
+                    self.movie_updated.emit(movies.index(movie))
 
     def _read_video(self, movies: list[MovieFile]) -> None:
         """Qualità, durata e lingue dal file video: dall'archivio se già lette (anche
@@ -410,23 +433,24 @@ class AnalyzeWorker(QThread):
     def _run_offline(self, movies: list[MovieFile], known: set[int] = frozenset()) -> None:
         """Senza internet: solo i riconoscimenti già salvati; gli altri film non si toccano."""
         for idx, movie in enumerate(movies):
-            if idx in known or movie.local:
+            if idx in known:
                 continue
             found, match = lookup_movie(self.client, movie, offline=True)
             if found:
                 movie.match = match
-                movie.status = "Riconosciuto" if match else "Non trovato"
+                movie.status = _status(movie)
+            elif movie.local:
+                movie.status = SHORT_STATUS
             else:
                 movie.status = OFFLINE_STATUS
             self.movie_updated.emit(idx)
         self.offline.emit(sum(1 for m in movies if m.status == OFFLINE_STATUS))
 
     def _lookup(self, movie: MovieFile) -> None:
-        if self._stop.is_set() or movie.local:
-            return  # (i corti riconosciuti dal nome non si cercano su TMDb)
-        match = lookup_movie(self.client, movie)
-        movie.match = match
-        movie.status = "Riconosciuto" if match else "Non trovato"
+        if self._stop.is_set():
+            return
+        movie.match = lookup_movie(self.client, movie)
+        movie.status = _status(movie)
 
 
 class ApplyWorker(QThread):

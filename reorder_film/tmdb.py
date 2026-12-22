@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime
 import json
 import os
 import re
@@ -70,6 +71,19 @@ class MovieMatch:
     # Immagine di scena orizzontale (sfondo della scheda): "" = nessuna, None = non ancora cercata
     backdrop_path: str | None = None
     logo_path: str | None = None    # logo del titolo (PNG trasparente): None = non cercato, "" = nessuno
+    runtime: int | None = None      # durata in minuti: None = non ancora scaricata, 0 = TMDb non la sa
+    studio: str = ""                # solo per i corti: «Corti Disney», «Looney Tunes e Merrie Melodies»…
+
+    @property
+    def is_short(self) -> bool:
+        """Un cortometraggio: per TMDb è un film come gli altri, lo dice solo la durata."""
+        return not self.is_tv and 0 < (self.runtime or 0) <= SHORT_MAX_MINUTES
+
+    @property
+    def complete(self) -> bool:
+        """C'è già tutto quello che dà la scheda di TMDb (saga, regia, trailer, durata…)."""
+        return (self.collection_checked and None not in (
+            self.directors, self.sport, self.similar, self.trailer, self.backdrop_path, self.logo_path, self.runtime))
 
     @property
     def is_tv(self) -> bool:
@@ -124,6 +138,29 @@ SPORT_KEYWORDS = {
     "baseball", "ice hockey", "hockey", "tennis", "golf", "rugby", "volleyball", "cycling", "motorsport",
     "formula one (f1)", "olympic games", "surfing", "skateboarding", "marathon", "wrestling",
 }
+
+
+# TMDb non ha un genere «corti»: si ricava dalla durata (il limite è quello degli Oscar)
+SHORT_GENRE = "Corti"
+SHORT_MAX_MINUTES = 40
+LOONEY = "Looney Tunes e Merrie Melodies"
+OTHER_SHORTS = "Altri corti"
+SHORT_FILTERS = (SHORT_GENRE, LOONEY, "Corti Disney", "Corti Pixar", OTHER_SHORTS)
+ANIMATION_ID = 16
+
+
+def short_studio(companies: list[str], animation: bool, year: int | None) -> str:
+    """Di chi è un corto: Pixar, Disney, oppure i Looney Tunes e Merrie Melodies, cioè i
+    cartoni della Warner usciti al cinema fra il 1930 e il 1969."""
+    names = [c.lower() for c in companies]
+    if any("pixar" in n for n in names):
+        return "Corti Pixar"
+    if any("disney" in n for n in names):
+        return "Corti Disney"
+    if animation and year and 1930 <= year <= 1969 and any(
+            n.startswith(("warner bros", "leon schlesinger")) for n in names):
+        return LOONEY
+    return OTHER_SHORTS
 
 
 _KEY_RE = re.compile(r"\b[0-9a-f]{32}\b")
@@ -310,7 +347,11 @@ class TMDbClient:
         return {"t": time.time(), "id": coll.get("id"), "name": coll.get("name"), "dirs": directors,
                 "sport": bool(keywords & SPORT_KEYWORDS), "sim": similar, "trl": trailer, "trl_lang": lang,
                 "seasons_n": counts or None, "bd": item.get("backdrop_path") or "",
-                "lg": best_logo((item.get("images") or {}).get("logos", []))}
+                "lg": best_logo((item.get("images") or {}).get("logos", [])),
+                "rt": 0 if "created_by" in item else int(item.get("runtime") or 0),
+                "st": short_studio([c.get("name") or "" for c in item.get("production_companies") or []],
+                                   any(g.get("id") == ANIMATION_ID for g in item.get("genres") or []),
+                                   int(date[:4]) if (date := item.get("release_date") or "")[:4].isdigit() else None)}
 
     @staticmethod
     def _apply_extra(match: MovieMatch, info: dict) -> None:
@@ -325,22 +366,23 @@ class TMDbClient:
             match.backdrop_path = info.get("bd") or ""
         if "lg" in info:
             match.logo_path = info.get("lg") or ""
+        if "rt" in info:
+            match.runtime = info.get("rt") or 0
+            match.studio = (info.get("st") or OTHER_SHORTS) if match.is_short else ""
         if match.is_tv:
             match.season_counts = info.get("seasons_n") or {}
         apply_sport_genre(match)
 
     def fill_collection(self, match: MovieMatch, offline: bool = False) -> bool:
         """Aggiunge al film saga e regia (dalla cache o, se online, da TMDb: una chiamata)."""
-        if (match.collection_checked and match.directors is not None and match.sport is not None
-                and match.similar is not None and match.trailer is not None and match.backdrop_path is not None
-                and match.logo_path is not None):
+        if match.complete:
             return True
         key = f"tv{match.tmdb_id}" if match.is_tv else str(match.tmdb_id)
         with self._cache_lock:
             info = self._collections.get(key)
         usable = info is not None and "trl" in info  # voci vecchie: mancano regia, sport, simili o trailer
-        # (prima della 3.5 mancava lo sfondo, prima della 4.15 il logo del titolo)
-        if not usable or "bd" not in info or "lg" not in info:
+        # (prima della 3.5 mancava lo sfondo, prima della 4.15 il logo, prima della 4.38 la durata)
+        if not usable or "bd" not in info or "lg" not in info or "rt" not in info:
             if offline:
                 if usable:
                     self._apply_extra(match, info)  # senza internet: tutto quello che c'è già
@@ -556,6 +598,69 @@ class TMDbClient:
             params["year"] = year
         data = self._get("/search/movie", **params)
         return [self._to_match(item) for item in data.get("results", [])]
+
+    # ---------------------------------------------------------- cortometraggi
+    def short_match(self, title: str, original: str, date: tuple[int, int, int],
+                    offline: bool = False) -> tuple[bool, MovieMatch | None]:
+        """Un corto di cui il nome del file dice il giorno di uscita: (trovato in cache, film).
+        Vale solo un cartone uscito proprio quel giorno (±2), o quell'anno con lo stesso titolo."""
+        day = datetime.date(*date)
+        key = f"corto|{_norm(title)}|{day.isoformat()}"
+        with self._cache_lock:
+            entry = self._cache.get(key)
+        if self._usable(entry):
+            match = MovieMatch.from_dict(entry["v"]) if entry["v"] else None
+            if match:
+                match.fetched = entry["t"]
+            return True, match
+        if offline:
+            return False, None
+        # il titolo intero, quello inglese, poi le parole più lunghe (i titoli italiani cambiano)
+        words = sorted({w for w in _norm(f"{title} {original}").split() if len(w) >= 5}, key=lambda w: (-len(w), w))
+        found = None
+        for query in dict.fromkeys(q for q in (title, original, *words[:3]) if q):
+            exact, similar = None, None
+            for item in self._get("/search/movie", query=query, year=day.year, language=LANGUAGE,
+                                  include_adult="false").get("results", []):
+                if ANIMATION_ID not in (item.get("genre_ids") or []):
+                    continue
+                try:
+                    released = datetime.date.fromisoformat(item.get("release_date") or "")
+                except ValueError:
+                    continue
+                if exact is None and abs((released - day).days) <= 2:
+                    exact = item
+                elif similar is None and released.year == day.year and max(
+                        _similarity(title, item.get("title") or ""),
+                        _similarity(original or title, item.get("original_title") or "")) >= 0.8:
+                    similar = item
+            if exact or similar:
+                found = self._to_match(exact or similar)
+                found.fetched = time.time()
+                break
+        with self._cache_lock:
+            self._cache[key] = {"t": time.time(), "v": found.to_dict() if found else None, "rv": SEARCH_RULES}
+        return True, found
+
+    def studio_short(self, title: str, studio: str) -> MovieMatch | None:
+        """Il corto di quello studio con quel titolo, anche se il più famoso con lo stesso
+        titolo è un altro film («Pazzo di te») o il nome è scritto male («Duck Dogers…»)."""
+        words = title.split()
+        queries = [title] + ([" ".join(words[-3:]), " ".join(words[:3]), " ".join(words[-2:])] if len(words) > 3 else [])
+        tried: set[int] = set()
+        for query in dict.fromkeys(queries):
+            items = [i for i in self._get("/search/movie", query=query, language=LANGUAGE,
+                                          include_adult="false").get("results", [])
+                     if ANIMATION_ID in (i.get("genre_ids") or []) and i["id"] not in tried]
+            ranked = sorted((self._to_match(i) for i in items), key=lambda m: -title_likeness(title, m))
+            for cand in ranked[:3]:
+                tried.add(cand.tmdb_id)
+                if title_likeness(title, cand) < 0.6:
+                    break
+                full = self.details(cand.tmdb_id)
+                if full is not None and full.is_short and full.studio == studio:
+                    return full
+        return None
 
     @staticmethod
     def _key(title: str, year: int | None, media: str) -> str:

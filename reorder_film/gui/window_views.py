@@ -9,6 +9,7 @@ from PySide6.QtCore import QEvent, QModelIndex, Qt
 from PySide6.QtWidgets import QAbstractItemView, QApplication, QLabel, QMessageBox, QPushButton
 
 from .. import diskhealth, organizer
+from ..tmdb import SHORT_FILTERS
 from ..organizer import MovieFile
 from ..videoinfo import QUALITIES
 from . import theme
@@ -44,15 +45,18 @@ class ViewsMixin:
     def _nav(self, key: str) -> None:
         """Cineportale: Home, oppure tutti i film / tutte le serie in griglia (dalla A alla Z).
         Riorganizza: le stesse schede mostrano l'Elenco (Tutti, solo film, solo serie)."""
-        content = {"home": "", "film": "film", "tv": "tv"}[key]
+        content = "" if key == "home" else key
         if self.sort_combo.currentIndex() != 0:
             self.sort_combo.setCurrentIndex(0)  # dalla A alla Z («Vedi tutti» può averlo cambiato)
+        if content in ("film", "tv") and self.genre_combo.currentData() in SHORT_FILTERS:
+            self.genre_combo.setCurrentIndex(0)  # dai Corti ai Film: quel filtro li nasconderebbe tutti
         if self.proxy.content != content:
             self._set_content(content)
         if self.organize_btn.isChecked():
             self._set_view("list")
         else:
-            self._set_view("home" if key == "home" else "grid")
+            # i Corti hanno una riga per raccolta (Looney Tunes, Disney, Pixar…), come la Home
+            self._set_view("home" if key in ("home", "short") else "grid")
 
     def _sync_nav(self) -> None:
         """La scheda accesa segue vista e contenuto (anche dopo «Vedi tutti» o un filtro)."""
@@ -66,11 +70,11 @@ class ViewsMixin:
             set_icon(first, ic, theme.MUTED, theme.GOLD)
         content = self.proxy.content
         if organize:
-            key = {"": "home", "film": "film", "tv": "tv"}.get(content)
+            key = content or "home"
         elif self._view_mode() == "home":
-            key = "home"
+            key = "short" if content == "short" else "home"
         else:
-            key = {"film": "film", "tv": "tv"}.get(content)  # griglia di tutto: nessuna scheda
+            key = content or None  # griglia di tutto: nessuna scheda
         self.nav_group.setExclusive(False)
         for k, b in self.nav_btns.items():
             b.setChecked(k == key)
@@ -99,6 +103,9 @@ class ViewsMixin:
 
     def _see_all(self, spec: dict) -> None:
         """«Vedi tutti» di una riga della Home: le locandine con quel filtro/ordinamento."""
+        if spec == {"content": "short"}:
+            self._nav("short")
+            return
         self.reset_filters()
         for key, combo in (("genre", self.genre_combo), ("director", self.director_combo),
                            ("period", self.period_combo), ("quality", self.quality_combo),
@@ -484,10 +491,8 @@ class ViewsMixin:
         # una scheda per film e una per serie (non per episodio)
         organizer.mark_series(self.model.movies)
         movies = [m for m in self.model.movies if (m.kind == "film" or m.series_rep) and not m.elsewhere]
-        if self.proxy.content == "film":
-            movies = [m for m in movies if m.kind == "film"]
-        elif self.proxy.content == "tv":
-            movies = [m for m in movies if m.kind == "episode"]
+        if self.proxy.content:
+            movies = [m for m in movies if m.content == self.proxy.content]
         self.stat_total.set_value(len(movies))
         if not movies:
             for card in (self.stat_matched, self.stat_unmatched, self.stat_genres):
@@ -511,6 +516,10 @@ class ViewsMixin:
         organizer.mark_series(self.model.movies)
         organizer.mark_duplicates(self.model.movies)
         self.model.refresh_all()
+        has_shorts = any(m.is_short for m in self.model.movies)
+        self.nav_btns["short"].setVisible(has_shorts)
+        if not has_shorts and self.proxy.content == "short":
+            self._nav("home")
         current = self.genre_combo.currentData()
         # si contano i film, non i file: "Avatar - CD1" e "- CD2" valgono uno
         # e ogni film conta in entrambi i suoi generi (principale e secondario)

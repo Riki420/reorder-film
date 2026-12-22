@@ -223,7 +223,8 @@ class UiMixin:
         sl.setSpacing(2)
         self.nav_group = QButtonGroup(self)
         self.nav_btns: dict[str, QPushButton] = {}
-        for key, label, ic in (("home", "Home", "home"), ("film", "Film", "film"), ("tv", "Serie TV", "tv")):
+        for key, label, ic in (("home", "Home", "home"), ("film", "Film", "film"),
+                               ("short", "Corti", "clapper"), ("tv", "Serie TV", "tv")):
             b = QPushButton(label, objectName="segment", checkable=True)
             set_icon(b, ic, theme.MUTED, theme.GOLD)
             b.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -232,6 +233,7 @@ class UiMixin:
             self.nav_group.addButton(b)
             sl.addWidget(b)
             self.nav_btns[key] = b
+        self.nav_btns["short"].hide()  # compare quando nella collezione c'è almeno un corto
         tools.addWidget(seg)
 
         self.search_edit = QLineEdit()
@@ -270,7 +272,7 @@ class UiMixin:
         kind_group = QButtonGroup(self)
         kind_group.setExclusive(True)
         self.content_btns = {}
-        for key, label in (("", "Tutti"), ("film", "Film"), ("tv", "Serie TV")):
+        for key, label in (("", "Tutti"), ("film", "Film"), ("short", "Corti"), ("tv", "Serie TV")):
             b = QPushButton(label, checkable=True)
             b.clicked.connect(lambda _c=False, k=key: self._set_content(k))
             kind_group.addButton(b)

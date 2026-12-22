@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Iterable
 
 from .config import app_data_dir
-from .organizer import MovieFile
+from .organizer import SHORT_STATUS, MovieFile
 from .parser import EpisodeInfo, ParsedName
 from .tmdb import CACHE_MAX_AGE, MovieMatch
 from .videoinfo import VideoInfo
@@ -107,6 +107,10 @@ def _deserialize(d: dict, root: Path, label: str, matches: dict[int, MovieMatch]
      movie.manual_season, movie.manual_episode) = (list(d.get("manual") or []) + [None] * 6)[:6]
     movie.local = bool(d.get("local"))
     movie.short_date = tuple(d["short_date"]) if d.get("short_date") else None
+    if movie.local and movie.kind == "episode":   # prima della 4.38 i corti erano una «serie»
+        title = (movie.episode_title or "").split("  (")[0].strip()
+        movie.kind, movie.episode, movie.episode_title = "film", None, None
+        movie.parsed = ParsedName(title=title, year=movie.short_date[0] if movie.short_date else None, part=None)
     movie.added, movie.mtime = d.get("added") or 0.0, d.get("mtime") or 0.0
     movie.known_size = d.get("size") or 0
     if d.get("video"):
@@ -116,7 +120,7 @@ def _deserialize(d: dict, root: Path, label: str, matches: dict[int, MovieMatch]
         movie.match = matches[tid]
         movie.status = "Riconosciuto"
     elif movie.local:
-        movie.status = "Cortometraggio"
+        movie.status = SHORT_STATUS
     else:
         movie.status = "Non trovato"
     movie.selected = False          # niente spostamenti per i film degli altri dischi

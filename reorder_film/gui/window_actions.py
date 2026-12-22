@@ -98,11 +98,13 @@ class ActionsMixin:
         if not pool:
             QMessageBox.information(self, APP_NAME, "Nessun titolo con questi filtri: prova ad azzerarli.")
             return
+        if not self.proxy.content and not self.proxy.genre:
+            pool = [m for m in pool if not m.is_short] or pool   # una serata non è un corto da 7 minuti
         active = [combo.currentText() for combo in (self.genre_combo, self.director_combo, self.period_combo,
                                                     self.quality_combo, self.status_combo)
                   if combo.currentIndex() > 0]
         if self.proxy.content:
-            active.insert(0, "solo film" if self.proxy.content == "film" else "solo serie TV")
+            active.insert(0, {"film": "solo film", "short": "solo corti"}.get(self.proxy.content, "solo serie TV"))
         if self.proxy.text:
             active.append(f"«{self.proxy.text}»")
         noun = "titolo" if len(pool) == 1 else "titoli"
@@ -138,7 +140,9 @@ class ActionsMixin:
                 continue
             if dlg.result_genre:
                 # se coincide con quello di TMDb non serve ricordarlo come scelta manuale
-                m.manual_genre = None if (m.match and m.match.genre == dlg.result_genre) else dlg.result_genre
+                m.manual_genre = None
+                if not m.match or m.genre() != dlg.result_genre:  # (uguale a quello di TMDb: niente da ricordare)
+                    m.manual_genre = dlg.result_genre
             if dlg.editable_identity:
                 m.manual_title = dlg.result_title
                 m.manual_year = dlg.result_year if dlg.result_title else None

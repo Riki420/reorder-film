@@ -382,7 +382,7 @@ class ManualSearchDialog(QDialog):
 
 # Generi di TMDb in italiano: usati se la lista non è ancora stata scaricata.
 DEFAULT_GENRES = [
-    "Azione", "Avventura", "Animazione", "Commedia", "Crime", "Documentario", "Dramma",
+    "Azione", "Avventura", "Animazione", "Commedia", "Corti", "Crime", "Documentario", "Dramma",
     "Famiglia", "Fantasy", "Fantascienza", "Guerra", "Horror", "Musica", "Mistero",
     "Romance", "Sportivo", "Storia", "Televisione film", "Thriller", "Western",
 ]

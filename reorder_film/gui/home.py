@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..organizer import MovieFile, split_part
+from ..tmdb import OTHER_SHORTS
 from . import theme
 from .hero import HomeHero
 from .icons import set_icon
@@ -87,6 +88,19 @@ def unfinished_sagas(movies: list[MovieFile], films: list[int], watched_when) ->
     return [i for _t, i in sorted(found, reverse=True)]
 
 
+def short_sections(movies: list[MovieFile], films: list[int]) -> list[Section]:
+    """La scheda Corti: una riga per raccolta, dal corto più vecchio al più nuovo."""
+    groups: dict[str, list[int]] = {}
+    for i in films:
+        groups.setdefault(movies[i].short_group(), []).append(i)
+    result = []
+    for name in sorted(groups, key=lambda g: (g == OTHER_SHORTS, -len(groups[g]), g)):
+        rows = sorted(groups[name], key=lambda i: (movies[i].display_year() or 9999,
+                                                   movies[i].display_title().lower()))
+        result.append(Section(name, rows[:ROW_LIMIT], len(rows), {"content": "short", "genre": name}))
+    return result
+
+
 def build_sections(movies: list[MovieFile], content: str = "", lists: dict[str, list[str]] | None = None,
                    list_key=None, continue_rows: list[int] | None = None,
                    watched_when=None, file_watched=None) -> list[Section]:
@@ -99,7 +113,7 @@ def build_sections(movies: list[MovieFile], content: str = "", lists: dict[str, 
                                                       movies[i].path.name.lower()))
     for i in order:
         m = movies[i]
-        if (content == "film" and m.kind != "film") or (content == "tv" and m.kind != "episode"):
+        if content and m.content != content:
             continue
         key = _film_key(m)
         if key not in seen:
@@ -114,10 +128,15 @@ def build_sections(movies: list[MovieFile], content: str = "", lists: dict[str, 
     by = movies.__getitem__
     sections: list[Section | None] = []
     # dal lettore integrato: i titoli iniziati e non finiti, per primi
-    resume = [i for i in (continue_rows or []) if (content == "film" and movies[i].kind == "film")
-              or (content == "tv" and movies[i].kind == "episode") or not content]
+    resume = [i for i in (continue_rows or []) if not content or movies[i].content == content]
     if resume:
         sections.append(Section("Continua a guardare", resume[:ROW_LIMIT], len(resume), {}))
+    if content == "short":
+        return [s for s in sections + short_sections(movies, films) if s is not None]
+    # nella Home i corti hanno una riga sola: decine di titoli da 7 minuti coprirebbero i film
+    everything = films
+    shorts = sorted((i for i in films if by(i).is_short), key=lambda i: -_added(by(i)))
+    films = [i for i in films if not by(i).is_short]
     if file_watched is not None:
         in_resume = {by(i).match.tmdb_id for i in resume if by(i).kind == "episode" and by(i).match}
         sections.append(section("Serie da finire", unfinished_series(movies, films, file_watched, in_resume), {}))
@@ -131,9 +150,11 @@ def build_sections(movies: list[MovieFile], content: str = "", lists: dict[str, 
         top = sorted(voted, key=lambda i: (-by(i).match.vote, by(i).display_title().lower()))[:TOP_N]
         sections.append(Section("I più votati", top, len(voted), {"sort": "vote"}, ranked=True))
 
+    sections.append(section("Corti", shorts, {"content": "short"}))
+
     if lists and list_key is not None:
         by_key: dict[str, int] = {}
-        for i in films:
+        for i in everything:
             key = list_key(by(i))
             if key is not None:
                 by_key.setdefault(key, i)
@@ -144,7 +165,7 @@ def build_sections(movies: list[MovieFile], content: str = "", lists: dict[str, 
 
     # I titoli già visti, dall'ultimo guardato
     if watched_when is not None:
-        seen = [(t, i) for i in films if (t := watched_when(by(i)))]
+        seen = [(t, i) for i in everything if (t := watched_when(by(i)))]
         rows = [i for _t, i in sorted(seen, reverse=True)]
         sections.append(section("Già visti", rows, {"status": "watched"}))
 

@@ -547,7 +547,6 @@ def is_tv_episode(path, root=None) -> bool:
 
 
 # ------------------------------------------------------------- cortometraggi
-SHORTS_SERIES = "Looney Tunes e Merrie Melodies"
 SHORT_LABELS = {"lt": "Looney Tunes", "mm": "Merrie Melodies"}
 SHORT_RE = re.compile(r"^(LT|MM)[\s._-]+(\d{1,2})[\s._-]+(\d{1,2})[\s._-]+((?:19|20)\d\d)[\s._-]+(.+)$", re.IGNORECASE)
 

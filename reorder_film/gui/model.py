@@ -266,7 +266,7 @@ class MovieFilter(QSortFilterProxyModel):
         self.genre = ""
         self.director = ""
         self.quality = ""  # "" | 4K | 1080p | 720p | SD | noita | unknown
-        self.content = ""  # "" tutto | "film" | "tv"
+        self.content = ""  # "" tutto | "film" | "short" (Corti) | "tv"
         # Locandine e Home: una scheda per serie (il primo episodio); l'Elenco mostra ogni file
         self.cards = True
         self.sort_mode = "column"  # "column" = clic sull'intestazione dell'elenco
@@ -309,9 +309,7 @@ class MovieFilter(QSortFilterProxyModel):
             return False  # in Riorganizza solo il disco aperto
         if self.cards and movie.kind == "episode" and movie.series_group and not movie.series_rep:
             return False
-        if self.content == "film" and movie.kind != "film":
-            return False
-        if self.content == "tv" and movie.kind != "episode":
+        if self.content and movie.content != self.content:
             return False
         if self.status == "matched" and (movie.needs_review or movie.status == "Ricerca…"):
             return False

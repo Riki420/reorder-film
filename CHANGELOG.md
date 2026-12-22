@@ -7,6 +7,18 @@ Le versioni seguono lo schema `MAGGIORE.MINORE.CORREZIONE`:
 
 Ogni versione ha il suo exe nella pagina **Releases** del repository GitHub.
 
+## 4.38.0 — 22 dicembre 2026
+
+### 🎞 La scheda Corti
+- **Corti** è una nuova scheda accanto a Film e Serie TV (compare quando nella collezione c'è almeno un corto), anche in modalità TV. Dentro c'è una riga per raccolta: **Looney Tunes e Merrie Melodies**, **Corti Disney**, **Corti Pixar** e gli altri.
+- Per TMDb i vecchi corti sono film come gli altri: l'app li riconosce dalla durata (fino a 40 minuti) e da chi li ha prodotti, qualunque sia il nome del file. La prima analisi dopo l'aggiornamento è un po' più lunga, perché scarica questi dati.
+- I corti con la data nel nome (`LT_02_11_1946_…`, `MM_03_05_1952_…`) non sono più una serie: stanno nella stessa raccolta degli altri e, quando TMDb li conosce, hanno locandina e trama. I file restano dove sono.
+- Nella Home i corti hanno una riga sola e non coprono più i film appena aggiunti; «Cosa guardo stasera?» li propone solo se li scegli.
+- In Riorganizza gli altri corti vanno in `Film\Corti`. Con «Cambia genere…» puoi mettere o togliere un titolo dai Corti.
+
+### 🔧 Riconoscimento
+- Nelle raccolte numerate di corti (`1_01 …`, `1_02 …`) un file abbinato al film sbagliato o non trovato viene cercato di nuovo fra i corti dello stesso studio: «Pazzo di te» è il cartone del 1953, non la commedia del 2000.
+
 ## 4.37.0 — 21 dicembre 2026
 
 ### 🎨 Colori dal film

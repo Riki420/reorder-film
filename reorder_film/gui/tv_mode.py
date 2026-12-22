@@ -42,7 +42,7 @@ def tv_rows(movies: list[MovieFile], sections) -> list[TvRow]:
 @dataclass
 class TvFilters:
     text: str = ""
-    content: str = ""   # "" | film | tv
+    content: str = ""   # "" | film | short | tv
     genre: str = ""
     period: str = ""    # "" | d1990 | none
     list: str = ""      # nome della lista
@@ -58,6 +58,7 @@ class TvChoices:
     genre: list[tuple[str, str]] = field(default_factory=list)
     period: list[tuple[str, str]] = field(default_factory=list)
     list: list[tuple[str, str]] = field(default_factory=list)
+    shorts: bool = False   # c'è almeno un corto: la barra mostra anche «Corti»
 
 
 def result_rows(movies: list[MovieFile], title: str) -> list[TvRow]:
@@ -272,6 +273,7 @@ class TvView(QWidget):
             ("search", search, bool(text)),
             ("content:", "Tutti", f.content == ""),
             ("content:film", "🎬  Film", f.content == "film"),
+            *([("content:short", "🎞  Corti", f.content == "short")] if ch.shorts or f.content == "short" else []),
             ("content:tv", "📺  Serie TV", f.content == "tv"),
             ("random", "🎲  A caso", False),
             ("genre", _choice_label(ch.genre, f.genre, "Genere") + "  ▾", bool(f.genre)),

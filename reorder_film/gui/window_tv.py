@@ -113,7 +113,7 @@ class TvMixin:
         lists = [("Nessuna lista", "")]
         lists += [(list_label(name), name) for name, items in self.lists.items() if items or name == FAVORITES]
         return TvChoices(genre=[("Tutti i generi", "")] + [(f"{g}  ({n})", g) for g, n in sorted(genres.items())],
-                         period=period, list=lists)
+                         period=period, list=lists, shorts=any(m.is_short for m in films.values()))
 
     def _tv_activate(self, movie: MovieFile) -> None:
         """Invio in modalità TV: un film parte, una serie apre stagioni ed episodi."""
