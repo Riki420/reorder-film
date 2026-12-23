@@ -203,8 +203,7 @@ class AnalyzeWorker(QThread):
             else:
                 movies = self.existing
             if not movies or self._stop.is_set():
-                self.done.emit()
-                return
+                return              # «done» parte dal finally, una volta sola
 
             # 1) l'archivio sull'hard disk: i film già noti compaiono subito, senza internet
             known: set[int] = set()

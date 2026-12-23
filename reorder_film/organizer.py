@@ -76,6 +76,7 @@ class MovieFile:
     short_set: str | None = None
     # Dal catalogo: il film sta su un altro disco (il suo nome); None = disco aperto
     elsewhere: str | None = None
+    disk_cid: str | None = None       # l'impronta di quel disco (la lettera può cambiare)
     known_size: int = 0               # dimensione ricordata, per quando il file non è raggiungibile
     disk_online: bool = False         # quel disco è collegato adesso (il film si può guardare)
     # calcolati dal piano

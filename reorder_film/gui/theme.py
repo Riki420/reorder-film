@@ -324,6 +324,11 @@ QPushButton#orgChip, QPushButton#optChip {{
 QPushButton#orgChip:hover, QPushButton#optChip:hover {{ border-color: {GOLD}; color: {TEXT}; }}
 QPushButton#orgChip:checked {{ background: rgba(233, 180, 76, 38); border-color: {GOLD}; color: {GOLD}; }}
 QPushButton#optChip:checked {{ background: rgba(233, 180, 76, 30); border-color: rgba(233, 180, 76, 140); color: {TEXT}; }}
+QPushButton#diskChip {{ background: {SURFACE_2}; border: 1px solid {BTN_BORDER}; border-radius: 10px;
+    padding: 7px 14px; text-align: left; color: {TEXT}; font-weight: 600; }}
+QPushButton#diskChip:hover {{ border-color: {GOLD}; }}
+QPushButton#diskChip:checked {{ background: rgba(233, 180, 76, 38); border-color: {GOLD}; }}
+QPushButton#diskChip[offline="true"] {{ color: {MUTED}; background: transparent; }}
 QPushButton#optChip:disabled {{ color: #4d4a58; border-color: #24242e; background: transparent; }}
 QFrame#reviewBanner {{ background: rgba(233, 180, 76, 22); border: 1px solid rgba(233, 180, 76, 120);
     border-radius: 10px; }}

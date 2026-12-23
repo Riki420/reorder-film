@@ -243,8 +243,14 @@ class Catalog:
             "SELECT cid, label, root, films, updated FROM disks ORDER BY label").fetchall()) or []
         return [{"cid": r[0], "label": r[1], "root": r[2], "films": r[3], "updated": r[4]} for r in rows]
 
-    def load_others(self, exclude: str | None = None) -> list[MovieFile]:
-        """I film degli altri dischi (non quello aperto), pronti da mostrare."""
+    def set_root(self, cid: str, root: Path) -> None:
+        """Il disco ha cambiato lettera."""
+        self._run(lambda c: c.execute("UPDATE disks SET root = ? WHERE cid = ?", (str(root), cid)))
+
+    def load_others(self, exclude: str | None = None, places: dict[str, Path | None] | None = None) -> list[MovieFile]:
+        """I film degli altri dischi (non quello aperto), pronti da mostrare. `places`: dove
+        sono adesso i dischi (None = non collegato), se è già stato controllato."""
+        places = places or {}
         limit = time.time() - CACHE_MAX_AGE
 
         def read(c: sqlite3.Connection):
@@ -269,7 +275,10 @@ class Catalog:
             if cid == exclude or cid not in disks:
                 continue
             label, root = disks[cid]
-            if cid not in online:  # una volta per disco, non per ogni film
+            if cid in places:
+                online[cid] = places[cid] is not None
+                root = places[cid] or root
+            elif cid not in online:  # una volta per disco, non per ogni film
                 try:
                     online[cid] = Path(root).is_dir()
                 except OSError:
@@ -279,6 +288,7 @@ class Catalog:
             except (ValueError, TypeError, KeyError):
                 continue
             movie.disk_online = online[cid]
+            movie.disk_cid = cid
             out.append(movie)
         out.sort(key=lambda m: m.path.name.lower())
         return out

@@ -7,6 +7,16 @@ Le versioni seguono lo schema `MAGGIORE.MINORE.CORREZIONE`:
 
 Ogni versione ha il suo exe nella pagina **Releases** del repository GitHub.
 
+## 4.40.0 — 23 dicembre 2026
+
+### 💽 Più dischi insieme
+- In **Riorganizza** c'è l'elenco dei dischi analizzati (compare quando sono almeno due), con nome, spazio libero e numero di file. Un clic apre un disco collegato; quelli scollegati sono in grigio.
+- **Analizza tutti** aggiorna uno dopo l'altro i dischi collegati e alla fine torna a quello aperto. «Interrompi» ferma tutto. Nessun file viene spostato: «Ciak, si gira!» lavora sempre solo sul disco aperto.
+- Un disco già analizzato viene **riconosciuto appena lo colleghi**, anche se Windows gli ha cambiato lettera: i suoi film si possono guardare subito, e all'avvio si riapre l'ultimo disco dove si trova adesso.
+
+### 🔧 Corretto
+- Un disco scollegato poteva risultare collegato se un altro disco aveva preso la sua lettera.
+
 ## 4.39.0 — 22 dicembre 2026
 
 ### 📁 Una cartella per ogni raccolta di corti

@@ -76,10 +76,15 @@ class AnalysisMixin:
         if cid and self.root is not None:
             lists = {name: list(items) for name, items in self.lists.items()}
             progress = dict(getattr(self, "watch_progress", {}) or {})
-            threading.Thread(target=self.catalog.update_disk, name="catalogo",
-                             args=(cid, self.root, list(own), lib.posters),
-                             kwargs={"lists": lists, "progress": progress}, daemon=True).start()
-        others = self.catalog.load_others(exclude=cid)
+            self._catalog_thread = threading.Thread(
+                target=self.catalog.update_disk, name="catalogo", args=(cid, self.root, list(own), lib.posters),
+                kwargs={"lists": lists, "progress": progress}, daemon=True)
+            self._catalog_thread.start()
+            if self.settings.extra.get("ultimo_disco") != cid:
+                self.settings.extra["ultimo_disco"] = cid
+                self.settings.save()
+        self._refresh_disks()
+        others = self.catalog.load_others(exclude=cid, places=self._disk_places())
         if not others:
             return
         self.model.set_movies(own + others, self.root)
@@ -102,7 +107,7 @@ class AnalysisMixin:
         """Nessun disco aperto (o scollegato): la collezione dal catalogo, per guardarla e cercarla."""
         if self.model.movies or self.busy:
             return
-        others = self.catalog.load_others(exclude=None)
+        others = self.catalog.load_others(exclude=None, places=self._disk_places())
         if not others:
             return
         root = Path(self.settings.last_folder) if self.settings.last_folder else Path.home()
@@ -171,6 +176,7 @@ class AnalysisMixin:
 
     def analyze(self) -> None:
         if isinstance(self.worker, AnalyzeWorker) and self.worker.isRunning():
+            self._stop_queue()
             self.worker.stop()
             self.progress_label.setText("Interruzione…")
             return
@@ -229,6 +235,7 @@ class AnalysisMixin:
         self._update_stats()
 
     def _on_analysis_failed(self, message: str) -> None:
+        self._stop_queue()
         QMessageBox.critical(self, APP_NAME, f"Problema con TMDb:\n\n{message}")
         if "chiave" in message.lower():
             self.open_settings()
@@ -239,11 +246,12 @@ class AnalysisMixin:
     def _on_backup_available(self, info) -> None:
         self._pending_backup = info  # si chiede alla fine dell'analisi
 
-    def _offer_backup(self) -> None:
+    def _offer_backup(self) -> bool:
+        """True se si ripristina una copia (e quindi l'analisi riparte)."""
         info = getattr(self, "_pending_backup", None)
         self._pending_backup = None
         if info is None or self.library is None:
-            return
+            return False
         when = time.strftime("%d/%m/%Y alle %H:%M", time.localtime(info.created))
         answer = QMessageBox.question(
             self, "Copia di sicurezza trovata",
@@ -253,6 +261,8 @@ class AnalysisMixin:
         )
         if answer == QMessageBox.StandardButton.Yes:
             self._restore_backup(info)
+            return True
+        return False
 
     def _restore_backup(self, info) -> None:
         n = self.library.restore(info)
@@ -282,6 +292,9 @@ class AnalysisMixin:
     def _on_write_blocked(self, reason: str) -> None:
         """La cartella dei film non è modificabile: lo si dice subito, non dopo gli errori."""
         key = str(self.root).lower()
+        if self._queue_running:         # con «Analizza tutti» si dice alla fine, senza fermarsi
+            self._queue_problems.append(f"in {self.root} i file non si possono modificare")
+            return
         if key in self._warned_blocked:
             return
         self._warned_blocked.add(key)
@@ -355,7 +368,11 @@ class AnalysisMixin:
                 text += f", {unknown} da verificare"
             self.progress_label.setText(self.progress_label.text().rstrip(".") + text + ".")
         self._show_detail(self._current_movie())
-        QTimer.singleShot(0, self._offer_backup)
+        QTimer.singleShot(0, self._after_analysis)
+
+    def _after_analysis(self) -> None:
+        if not self._offer_backup():    # una copia ripristinata rifà prima l'analisi di questo disco
+            self._next_disk()
 
     def apply(self) -> None:
         self._replan()

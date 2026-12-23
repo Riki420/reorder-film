@@ -221,6 +221,7 @@ class ViewsMixin:
         needed = self.organize_btn.isChecked() or not self.model.movies
         self.source_box.setVisible(needed)
         self.status_row.setVisible(needed or self.busy)
+        self._sync_disks_bar()
 
     def _status_changed(self, text: str) -> None:
         """Se la riga di stato è nascosta il messaggio compare in basso a destra."""
@@ -260,6 +261,8 @@ class ViewsMixin:
         if total:
             self.progress.setRange(0, total)
             self.progress.setValue(done)
+        if self._queue_running and self._queue_done:
+            text = f"«{self._queue_done[-1]}» ({len(self._queue_done)} di {self._queue_total})  ·  {text}"
         self.progress_label.setText(text)
 
     def _changes(self) -> list[MovieFile]:

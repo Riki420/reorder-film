@@ -173,6 +173,7 @@ class UiMixin:
         src.addWidget(self.analyze_btn)
         prog_row.addWidget(self.source_box)
         bl.addWidget(self.status_row)
+        bl.addWidget(self._build_disks_bar())   # i dischi conosciuti, se sono più di uno
         self.toast = Toast(central)
         self.progress_label.changed.connect(self._status_changed)
 
